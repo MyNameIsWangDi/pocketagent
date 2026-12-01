@@ -1,6 +1,12 @@
 package com.pocketagent.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,7 +59,9 @@ fun DrawerEntry(
     val extra = LocalPocketColors.current
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (highlighted) extra.surfaceSoft else androidx.compose.ui.graphics.Color.Transparent,
+        // 高亮态用品牌浅底（深色下是低透明品牌蓝，不是中性灰）
+        color = if (highlighted) extra.selectionFill else androidx.compose.ui.graphics.Color.Transparent,
+        border = if (highlighted) BorderStroke(1.dp, extra.navBarBorder) else null,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
@@ -71,7 +79,8 @@ fun DrawerEntry(
                     imageVector = icon,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurface
+                    tint = if (highlighted) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -138,6 +147,10 @@ fun DrawerConversationRow(
     title: String,
     selected: Boolean,
     pinned: Boolean,
+    /** 该对话是否有任务在跑：显示脉冲圆点。 */
+    running: Boolean = false,
+    /** 排队中的消息条数。 */
+    queuedCount: Int = 0,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
     onDelete: () -> Unit
@@ -148,7 +161,8 @@ fun DrawerConversationRow(
     Box {
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = if (selected) extra.surfaceSoft else androidx.compose.ui.graphics.Color.Transparent,
+            // 选中态用品牌浅底，替代原来的中性灰块
+            color = if (selected) extra.selectionFill else androidx.compose.ui.graphics.Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
@@ -162,14 +176,24 @@ fun DrawerConversationRow(
                     modifier = Modifier
                         .size(26.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (pinned) extra.successContainer else extra.thinkingBg),
+                        .background(
+                            when {
+                                pinned -> extra.successContainer
+                                selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                else -> extra.thinkingBg
+                            }
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (pinned) Icons.Outlined.PushPin else Icons.Outlined.ChatBubbleOutline,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = if (pinned) extra.toolAccent else MaterialTheme.colorScheme.primary
+                        tint = when {
+                            pinned -> extra.toolAccent
+                            selected -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
                 }
                 Spacer(Modifier.width(10.dp))
@@ -183,6 +207,42 @@ fun DrawerConversationRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                // 运行中 / 排队中状态徽标
+                if (running || queuedCount > 0) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 2.dp)
+                    ) {
+                        if (running) {
+                            val infinite = rememberInfiniteTransition(label = "run")
+                            val pulse by infinite.animateFloat(
+                                initialValue = 0.35f,
+                                targetValue = 1f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(900),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "pulse"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = pulse)
+                                    )
+                            )
+                        }
+                        if (queuedCount > 0) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "$queuedCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extra.warning
+                            )
+                        }
+                    }
+                }
                 IconButton(
                     onClick = { menuOpen = true },
                     modifier = Modifier.size(26.dp)

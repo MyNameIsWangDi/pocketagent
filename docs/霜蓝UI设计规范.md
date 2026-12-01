@@ -59,5 +59,53 @@
 1. 普通卡片使用 `PocketCard`，不要在页面里散落硬编码圆角和描边。
 2. 主行动用 `PocketPrimaryButton`；次行动用 `PocketOutlinedButton`；筛选与角色用 `PocketChip`。
 3. 珊瑚橙不铺满卡片，只出现在按钮、状态点或少量提示。
-4. 深色模式保留中性深灰层级，品牌色降低亮度与面积，不使用高饱和霓虹渐变。
-5. 新增页面优先复用 `PocketTopBar`、`PocketSectionHeader` 和 `PocketCard`，保证子页面与对话页同一套层级。
+4. 深色模式用「冷调深蓝黑 + 低透品牌蓝描边」，不用中性灰；文字与描边按可读阈值提亮。
+5. 新增页面优先复用 `PocketTopBar`、`FrostTopBar`、`PocketSectionHeader` 和 `PocketCard`，保证子页面与对话页同一套层级。
+
+## 6. 顶栏毛玻璃（对照 lvyou `.theme-next .nav-bar`）
+
+小程序原值：
+
+```css
+border: 1rpx solid rgba(46,52,110,.10);
+border-radius: 999rpx;
+background: rgba(255,255,255,.82);
+backdrop-filter: blur(20rpx) saturate(150%);
+box-shadow: 0 18rpx 46rpx rgba(46,52,110,.14);
+```
+
+Android 侧对应实现 `ui/components/FrostTopBar.kt`：
+
+| 项 | 浅色 | 深色 |
+|---|---|---|
+| 胶囊填充 `navBarFill` | `#D1FFFFFF`（82% 白） | `#E8161B26`（冷蓝玻璃） |
+| 描边 `navBarBorder` | `rgba(46,52,110,.10)` | `rgba(143,163,255,.20)` |
+| 投影 `navBarShadow` | `rgba(46,52,110,.14)` | `rgba(0,0,0,.40)` |
+| 模糊 | `Modifier.blur(26dp)`（API 31+ 真实高斯模糊） | 同左 |
+| 形状 | 全圆胶囊 56dp | 同左 |
+
+结构：`FrostTopBar { FrostBarIconButton + FrostTopBarTitle + FrostBarIconButton }`。
+栏内按钮不带独立底色，靠胶囊玻璃承托，避免暗色下叠出灰方块。
+
+## 7. 深色模式色板
+
+| 语义 | 值 | 说明 |
+|---|---:|---|
+| 页面底 | `#0B0D14 → #101522` | 冷调深蓝黑，带纵向层次 |
+| 主表面 | `#171B26` | 卡片、浮层 |
+| 次表面 | `#1C212F` | 冷灰蓝，替代中性灰 |
+| 普通描边 | `rgba(143,163,255,.24)` | 冷蓝描边，暗色下可见 |
+| 浅描边 | `rgba(143,163,255,.12)` | 分隔线 |
+| 主文本 | `#F1F3FA` | |
+| 次文本 | `#A7AFC4` | 提亮，保证暗底可读 |
+| 品牌主色 | `#9AABFF` | 亮蓝紫，压暗背景上更醒目 |
+| 选中态 | `rgba(143,163,255,.18)` | 品牌蓝浅底，不用灰 |
+| 玻璃（顶栏/侧栏） | `#E8161B26` / `#F0141822` | 冷调玻璃 |
+
+## 8. 侧栏规则
+
+- 容器：`drawerFill` 冷调玻璃渐变 + 右侧 28dp 大圆角 + 冷蓝 1dp 描边 + 柔和投影。
+- 搜索框 / 新建按钮：玻璃填充 `glassFill` + 冷蓝描边，不再铺灰底。
+- 功能入口高亮、会话选中：`selectionFill`（浅色品牌浅底 `#E9EBFD`，深色 18% 品牌蓝）。
+- 会话图标底板：置顶用 `successContainer`，选中用 16% 品牌蓝，其余用 `thinkingBg`。
+- 分区标题、会话次数等次级信息统一用 `onSurfaceVariant`。

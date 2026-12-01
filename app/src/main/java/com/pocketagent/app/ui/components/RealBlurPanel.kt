@@ -26,7 +26,7 @@ import com.pocketagent.app.ui.theme.LocalPocketColors
  * 原理：Compose 的 `Modifier.blur()` 在 API 31+ 会走 `RenderEffect.createBlurEffect`
  * （真正的 GPU 高斯模糊），低版本自动降级为无操作。
  *
- * 这里模糊的是「面板背后那张背景层」——即霜蓝渐变 + 两处径向光晕，
+ * 这里模糊的是「面板背后那张背景层」——即霜蓝渐变 + 光晕，
  * 再叠一层半透明玻璃色，得到类似 CSS `backdrop-filter: blur()` 的观感。
  *
  * 注意：Compose 无法直接采样「正在滚动的列表内容」做 backdrop-filter，
@@ -42,13 +42,17 @@ fun RealBlurPanel(
     /** 玻璃色透明度叠加（0f 完全透明，1f 完全不透明） */
     tintAlpha: Float = 0.72f,
     borderWidth: Dp = 1.dp,
+    /** 自定义玻璃填色（自带 alpha，传入后忽略 tintAlpha） */
+    tintColor: Color? = null,
+    /** 自定义描边色 */
+    borderColor: Color? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val extra = LocalPocketColors.current
     val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Box(modifier = modifier.clip(shape)) {
-        // ---- 底层：被模糊的背景（渐变 + 双光晕）
+        // ---- 底层：被模糊的背景（渐变 + 光晕）
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -58,38 +62,45 @@ fun RealBlurPanel(
                     else Modifier
                 )
                 .background(extra.pageBackground)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            extra.thinkingBg.copy(alpha = 0.95f),
-                            Color.Transparent
-                        ),
-                        center = Offset(0.06f, -0.06f),
-                        radius = 1200f
-                    )
-                )
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            extra.coralSoft.copy(alpha = 0.7f),
-                            Color.Transparent
-                        ),
-                        center = Offset(0.98f, 0f),
-                        radius = 900f
-                    )
+                // 深浅色都铺一层极淡品牌光晕，暗色下避免玻璃发死黑
+                .background(extra.pageGlow)
+                .then(
+                    if (!extra.isDark) {
+                        Modifier
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        extra.thinkingBg.copy(alpha = 0.95f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(0.06f, -0.06f),
+                                    radius = 1200f
+                                )
+                            )
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        extra.coralSoft.copy(alpha = 0.7f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(0.98f, 0f),
+                                    radius = 900f
+                                )
+                            )
+                    } else Modifier
                 )
         )
 
-        // ---- 上层：玻璃色 + 白色内高光描边
+        // ---- 上层：玻璃色 + 描边
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    extra.cardElevated.copy(
+                    tintColor ?: extra.cardElevated.copy(
                         alpha = if (supported) tintAlpha else (tintAlpha + 0.2f).coerceAtMost(1f)
                     )
                 )
-                .border(borderWidth, extra.glassBorder, shape)
+                .border(borderWidth, borderColor ?: extra.glassBorder, shape)
         )
 
         content()
@@ -104,7 +115,9 @@ fun RealBlurPanel(
 fun RealBlurBackdrop(
     modifier: Modifier = Modifier,
     blurRadius: Dp = 24.dp,
-    tintAlpha: Float = 0.7f
+    tintAlpha: Float = 0.7f,
+    /** 自定义玻璃填色（自带 alpha） */
+    tintColor: Color? = null
 ) {
     val extra = LocalPocketColors.current
     val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -115,22 +128,34 @@ fun RealBlurBackdrop(
                 else Modifier
             )
             .background(extra.pageBackground)
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(extra.thinkingBg.copy(alpha = 0.95f), Color.Transparent),
-                    center = Offset(0.06f, -0.06f),
-                    radius = 1200f
-                )
+            .background(extra.pageGlow)
+            .then(
+                if (!extra.isDark) {
+                    Modifier
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    extra.thinkingBg.copy(alpha = 0.95f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(0.06f, -0.06f),
+                                radius = 1200f
+                            )
+                        )
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    extra.coralSoft.copy(alpha = 0.7f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(0.98f, 0f),
+                                radius = 900f
+                            )
+                        )
+                } else Modifier
             )
             .background(
-                Brush.radialGradient(
-                    colors = listOf(extra.coralSoft.copy(alpha = 0.7f), Color.Transparent),
-                    center = Offset(0.98f, 0f),
-                    radius = 900f
-                )
-            )
-            .background(
-                extra.cardElevated.copy(
+                tintColor ?: extra.cardElevated.copy(
                     alpha = if (supported) tintAlpha else (tintAlpha + 0.2f).coerceAtMost(1f)
                 )
             )

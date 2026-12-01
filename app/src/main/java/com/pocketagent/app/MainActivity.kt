@@ -6,7 +6,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -14,18 +20,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.NavType
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.pocketagent.app.agent.AgentActionBus
 import com.pocketagent.app.ui.MainViewModel
+import com.pocketagent.app.ui.screens.AgentHooksScreen
 import com.pocketagent.app.ui.screens.ApiSettingsScreen
 import com.pocketagent.app.ui.screens.ChatScreen
-import com.pocketagent.app.ui.screens.CustomModuleScreen
 import com.pocketagent.app.ui.screens.McpScreen
 import com.pocketagent.app.ui.screens.MiniAppScreen
 import com.pocketagent.app.ui.screens.ReminderScreen
 import com.pocketagent.app.ui.screens.RolesAndNotesScreen
-import com.pocketagent.app.ui.screens.TripPlanScreen
+import com.pocketagent.app.ui.screens.ToolsOverviewScreen
 import com.pocketagent.app.ui.screens.UsageScreen
-import com.pocketagent.app.ui.screens.WorkbenchScreen
 import com.pocketagent.app.ui.theme.PocketAgentTheme
+import com.pocketagent.app.ui.theme.ThemeMode
 
 class MainActivity : ComponentActivity() {
 
@@ -41,9 +48,58 @@ class MainActivity : ComponentActivity() {
             val viewModel: MainViewModel = viewModel()
             viewModelRef = viewModel
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val popupRequest by AgentActionBus.popupRequests.collectAsStateWithLifecycle()
+            val clipboard = LocalClipboardManager.current
+
+            // 状态栏 / 导航栏图标跟随实际深浅色：暗色下用亮色图标，避免“深色屏幕上深色图标”看不见
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val darkUi = when (themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            androidx.compose.runtime.SideEffect {
+                val controller =
+                    androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !darkUi
+                controller.isAppearanceLightNavigationBars = !darkUi
+            }
 
             PocketAgentTheme(mode = themeMode) {
                 val navController = rememberNavController()
+
+                popupRequest?.let { req ->
+                    AlertDialog(
+                        onDismissRequest = { AgentActionBus.dismissPopup() },
+                        title = { Text(req.title) },
+                        text = { Text(req.message) },
+                        dismissButton = {
+                            if (!req.copyText.isNullOrBlank()) {
+                                TextButton(onClick = {
+                                    clipboard.setText(AnnotatedString(req.copyText))
+                                    AgentActionBus.dismissPopup()
+                                }) {
+                                    Text("复制")
+                                }
+                            } else if (!req.cancelLabel.isNullOrBlank()) {
+                                TextButton(onClick = { AgentActionBus.dismissPopup() }) {
+                                    Text(req.cancelLabel)
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                val nextPrompt = req.actionPrompt?.takeIf { it.isNotBlank() }
+                                AgentActionBus.dismissPopup()
+                                if (nextPrompt != null) {
+                                    viewModel.sendMessage(nextPrompt)
+                                }
+                            }) {
+                                Text(req.confirmLabel)
+                            }
+                        }
+                    )
+                }
 
                 NavHost(
                     navController = navController,
@@ -78,12 +134,11 @@ class MainActivity : ComponentActivity() {
                             viewModel = viewModel,
                             onOpenApiSettings = { navController.navigate("api_settings") },
                             onOpenRolesAndNotes = { navController.navigate("roles_notes") },
-                            onOpenWorkbench = { navController.navigate("workbench") },
                             onOpenMcp = { navController.navigate("mcp") },
                             onOpenUsage = { navController.navigate("usage") },
-                            onOpenTrip = { navController.navigate("trip") },
-                            onOpenModules = { navController.navigate("modules") },
                             onOpenMiniApps = { navController.navigate("mini_apps") },
+                        onOpenAgentHooks = { navController.navigate("agent_hooks") },
+                        onOpenToolsOverview = { navController.navigate("tools_overview") },
                         onOpenMiniApp = { appId -> navController.navigate("mini_apps?appId=$appId") },
                             onOpenReminders = { navController.navigate("reminders") }
                         )
@@ -103,12 +158,6 @@ class MainActivity : ComponentActivity() {
                             onBack = { navController.popBackStack() }
                         )
                     }
-                    composable("workbench") {
-                        WorkbenchScreen(
-                            viewModel = viewModel,
-                            onBack = { navController.popBackStack() }
-                        )
-                    }
                     composable("mcp") {
                         McpScreen(
                             viewModel = viewModel,
@@ -121,21 +170,19 @@ class MainActivity : ComponentActivity() {
                             onBack = { navController.popBackStack() }
                         )
                     }
-                    composable("trip") {                        TripPlanScreen(
-                            viewModel = viewModel,
-                            onBack = { navController.popBackStack() },
-                            onAskAiToPlan = {
-                                navController.popBackStack("chat", inclusive = false)
-                            }
-                        )
-                    }
-                    composable("modules") {                        CustomModuleScreen(
-                            viewModel = viewModel,
-                            onBack = { navController.popBackStack() },
-                            onAskAi = { navController.popBackStack("chat", inclusive = false) }
-                        )
-                    }
                     composable("reminders") {                        ReminderScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable("agent_hooks") {
+                        AgentHooksScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable("tools_overview") {
+                        ToolsOverviewScreen(
                             viewModel = viewModel,
                             onBack = { navController.popBackStack() }
                         )
@@ -153,8 +200,7 @@ class MainActivity : ComponentActivity() {
                             viewModel = viewModel,
                             initialAppId = entry.arguments?.getLong("appId") ?: 0L,
                             onBack = { navController.popBackStack() },
-                            onAskAi = { navController.popBackStack("chat", inclusive = false) },
-                            onOpenModules = { navController.navigate("modules") }
+                            onAskAi = { navController.popBackStack("chat", inclusive = false) }
                         )
                     }
                 }

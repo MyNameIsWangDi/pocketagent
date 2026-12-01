@@ -107,6 +107,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -141,8 +142,10 @@ import com.pocketagent.app.ui.components.DrawerConversationRow
 import com.pocketagent.app.ui.components.DrawerEntry
 import com.pocketagent.app.ui.components.DrawerSectionHeader
 import com.pocketagent.app.ui.components.MessageActionSheetContent
+import com.pocketagent.app.ui.components.FrostBarIconButton
+import com.pocketagent.app.ui.components.FrostTopBar
+import com.pocketagent.app.ui.components.FrostTopBarTitle
 import com.pocketagent.app.ui.components.RealBlurBackdrop
-import com.pocketagent.app.ui.components.RealBlurPanel
 import com.pocketagent.app.ui.components.RichCard
 import com.pocketagent.app.ui.components.StepKind
 import com.pocketagent.app.ui.components.TokenRing
@@ -710,13 +713,22 @@ fun ChatScreen(
         drawerState = drawerState,
         gesturesEnabled = true,
         drawerContent = {
-            // 参考「豆包」侧栏：霜蓝玻璃底、分层列表、右侧柔和阴影
-            Surface(
+            // 霜蓝侧栏：冷调玻璃渐变（深色下不再是整块脏灰）+ 右侧大圆角 + 柔和冷蓝投影
+            val drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+            Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(300.dp),
-                color = extra.glassFillStrong,
-                shadowElevation = 16.dp
+                    .width(304.dp)
+                    .shadow(
+                        elevation = 18.dp,
+                        shape = drawerShape,
+                        clip = false,
+                        ambientColor = extra.navBarShadow,
+                        spotColor = extra.navBarShadow
+                    )
+                    .clip(drawerShape)
+                    .background(extra.drawerFill)
+                    .border(1.dp, extra.navBarBorder, drawerShape)
             ) {
                 Column(modifier = Modifier.fillMaxHeight()) {
 
@@ -730,7 +742,8 @@ fun ChatScreen(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = extra.surfaceSoft,
+                            color = extra.glassFill,
+                            border = BorderStroke(1.dp, extra.navBarBorder),
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(CircleShape)
@@ -757,7 +770,8 @@ fun ChatScreen(
                         Spacer(Modifier.width(8.dp))
                         Surface(
                             shape = CircleShape,
-                            color = extra.surfaceSoft,
+                            color = extra.glassFill,
+                            border = BorderStroke(1.dp, extra.navBarBorder),
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
@@ -960,75 +974,26 @@ fun ChatScreen(
             containerColor = Color.Transparent,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                // 霜蓝设计稿：悬浮玻璃胶囊顶栏（圆形菜单按钮 + 头像组 + 右侧胶囊）
-                // 仅对话界面持有；通栏模糊底与分割线已移除。
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    // 左：48dp 正圆玻璃菜单按钮（霜蓝规范：可点按钮全圆）
-                    RealBlurPanel(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable { scope.launch { drawerState.open() } },
-                        shape = CircleShape,
-                        blurRadius = 18.dp,
-                        tintAlpha = 0.72f
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Outlined.Menu,
-                                contentDescription = "菜单",
-                                modifier = Modifier.size(22.dp),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
+                // 霜蓝顶栏：整条玻璃胶囊（对标 lvyou .nav-bar 的毛玻璃）
+                FrostTopBar {
+                    // 左：菜单（无独立底色，靠胶囊玻璃承托）
+                    FrostBarIconButton(
+                        icon = Icons.Outlined.Menu,
+                        contentDescription = "菜单",
+                        onClick = { scope.launch { drawerState.open() } },
+                        size = 44.dp
+                    )
 
-                    // 中：圆形头像 + 名字胶囊，点击查看/切换 API profile
-                    Box {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.clickable {
+                    // 中：头像 + 名字 + 当前模型，点按切换 API profile
+                    Box(modifier = Modifier.weight(1f)) {
+                        FrostTopBarTitle(
+                            title = activeProfile?.name ?: "PocketAgent",
+                            subtitle = activeProfile?.model ?: "未配置 API",
+                            onClick = {
                                 if (profiles.isEmpty()) onOpenApiSettings()
                                 else showProfileMenu = true
                             }
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(extra.accentGradient),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "P",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = extra.glassFillStrong,
-                                border = BorderStroke(1.dp, extra.glassBorder)
-                            ) {
-                                Text(
-                                    text = activeProfile?.name ?: "PocketAgent",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
+                        )
 
                         DropdownMenu(
                             expanded = showProfileMenu,
@@ -1067,49 +1032,23 @@ fun ChatScreen(
                         }
                     }
 
-                    // 右：玻璃胶囊，保留无障碍状态与清空/设置入口
-                    RealBlurPanel(
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clip(CircleShape),
-                        shape = CircleShape,
-                        blurRadius = 18.dp,
-                        tintAlpha = 0.72f
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            IconButton(
-                                onClick = { showAccessibilityDialog = true },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    Icons.Outlined.AccessibilityNew,
-                                    contentDescription = "无障碍状态",
-                                    modifier = Modifier.size(19.dp),
-                                    tint = if (accessibilityConnected) extra.toolAccent
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    if (messages.isNotEmpty()) viewModel.clearCurrentConversation()
-                                    else onOpenApiSettings()
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    if (messages.isNotEmpty()) Icons.Outlined.DeleteOutline else Icons.Outlined.Settings,
-                                    contentDescription = if (messages.isNotEmpty()) "清空对话" else "设置",
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
+                    // 右：无障碍状态 + 清空/设置（都在同一胶囊内，不再叠灰色底块）
+                    FrostBarIconButton(
+                        icon = Icons.Outlined.AccessibilityNew,
+                        contentDescription = "无障碍状态",
+                        onClick = { showAccessibilityDialog = true },
+                        tint = if (accessibilityConnected) extra.toolAccent
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FrostBarIconButton(
+                        icon = if (messages.isNotEmpty()) Icons.Outlined.DeleteOutline
+                        else Icons.Outlined.Settings,
+                        contentDescription = if (messages.isNotEmpty()) "清空对话" else "设置",
+                        onClick = {
+                            if (messages.isNotEmpty()) viewModel.clearCurrentConversation()
+                            else onOpenApiSettings()
                         }
-                    }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -1118,7 +1057,7 @@ fun ChatScreen(
                     .fillMaxSize()
                     .background(extra.pageBackground)
                     .drawBehind {
-                        // 浅色模式保留柔和双角落光晕；深色模式保持干净纯色背景，不铺花哨光晕
+                        // 浅色：双角落柔和光晕；深色：极淡冷蓝光晕，避免整屏死黑
                         if (!extra.isDark) {
                             drawRect(
                                 brush = Brush.radialGradient(
@@ -1138,6 +1077,17 @@ fun ChatScreen(
                                     ),
                                     center = Offset(size.width, 0f),
                                     radius = size.width * 0.95f
+                                )
+                            )
+                        } else {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0x33202C4E),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.08f, -size.height * 0.04f),
+                                    radius = size.width * 1.25f
                                 )
                             )
                         }
@@ -1292,11 +1242,12 @@ fun ChatScreen(
                 }
 
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    // 底部输入区：真实高斯模糊底 + 半透明玻璃
+                    // 底部输入区：真实高斯模糊底 + 半透明玻璃（深色用冷调玻璃，不发灰）
                     RealBlurBackdrop(
                         modifier = Modifier.matchParentSize(),
                         blurRadius = 28.dp,
-                        tintAlpha = 0.62f
+                        tintAlpha = 0.62f,
+                        tintColor = if (extra.isDark) extra.glassFillStrong else null
                     )
                     Column(
                         modifier = Modifier

@@ -123,10 +123,11 @@ private fun ThemeOption(
     val extra = LocalPocketColors.current
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) extra.thinkingBg else extra.surfaceSoft,
+        // 未选中不再铺灰底，直接透出卡片底色；选中用品牌浅底
+        color = if (selected) extra.selectionFill else Color.Transparent,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else extra.borderSoft
+            color = if (selected) MaterialTheme.colorScheme.primary else extra.borderSubtle
         ),
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))

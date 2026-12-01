@@ -55,8 +55,19 @@ data class PocketExtraColors(
     val glassBorder: Color,
     /** 玻璃顶部高光渐变 */
     val glassHighlight: Brush,
-    /** 页面角落的品牌色光晕（浅色保留柔和光晕，深色保持干净极简） */
-    val pageGlow: Brush
+    /** 页面角落的品牌色光晕（浅色保留柔和光晕，深色给一层极淡冷蓝，避免死黑） */
+    val pageGlow: Brush,
+    // ---- 霜蓝顶栏 / 侧栏（对应 lvyou `.nav-bar`）
+    /** 顶栏玻璃胶囊填充：浅色 rgba(255,255,255,.82)，深色冷蓝玻璃 */
+    val navBarFill: Color,
+    /** 顶栏玻璃胶囊描边：rgba(46,52,110,.10) */
+    val navBarBorder: Color,
+    /** 顶栏柔和投影：rgba(46,52,110,.14) */
+    val navBarShadow: Color,
+    /** 侧栏玻璃容器背景（渐变，避免整块灰） */
+    val drawerFill: Brush,
+    /** 列表/侧栏选中态填充（品牌浅底，替代中性灰） */
+    val selectionFill: Color
 )
 
 private val LightExtra = PocketExtraColors(
@@ -100,52 +111,71 @@ private val LightExtra = PocketExtraColors(
     pageGlow = Brush.radialGradient(
         colors = listOf(Color(0xFFE5E9FB), Color(0x00E5E9FB)),
         radius = 900f
-    )
+    ),
+    navBarFill = Color(0xD1FFFFFF),          // rgba(255,255,255,.82)
+    navBarBorder = Color(0x1A2E346E),        // rgba(46,52,110,.10)
+    navBarShadow = Color(0x242E346E),        // rgba(46,52,110,.14)
+    drawerFill = Brush.verticalGradient(
+        colors = listOf(Color(0xF7FFFFFF), Color(0xF2FAFBFF), Color(0xF0FFFFFF))
+    ),
+    selectionFill = Color(0xFFE9EBFD)        // brand-100
 )
 
-/** 极简克制的深色模式：中性深灰层级 + 细微描边 + 克制低饱和点缀，去除了高饱和霓虹蓝粉渐变与光晕。 */
+/**
+ * 深色模式：霜蓝的夜版。
+ *
+ * 用「冷调深蓝黑」而不是中性灰，层级靠亮度差 + 低透明品牌蓝描边拉开；
+ * 文字、图标、描边整体提亮到可读阈值，避免暗色下发灰、发糊。
+ */
 private val DarkExtra = PocketExtraColors(
     isDark = true,
-    borderSubtle = Color(0xFF2A2D35),
-    borderSoft = Color(0xFF20232A),
-    cardElevated = Color(0xFF181A1F),
-    surfaceSoft = Color(0xFF21242B),
-    assistantSurface = Color(0xFF17191E),
-    thinkingBg = Color(0xFF1E222D),
-    thinkingAccent = Color(0xFF8EA2FF),
-    toolBg = Color(0xFF182420),
-    toolAccent = Color(0xFF63C79B),
-    success = Color(0xFF63C79B),
-    successContainer = Color(0x2263C79B),
-    warning = Color(0xFFE2A866),
-    warningContainer = Color(0x22E2A866),
-    coral = Color(0xFFE07A62),
-    coralSoft = Color(0x22E07A62),
+    borderSubtle = Color(0x3D8FA3FF),   // 冷蓝描边，替代中性灰线
+    borderSoft = Color(0x1F8FA3FF),
+    cardElevated = Color(0xFF171B26),
+    surfaceSoft = Color(0xFF1C212F),    // 冷灰蓝，不再发脏灰
+    assistantSurface = Color(0xFF161A24),
+    thinkingBg = Color(0xFF1E2436),
+    thinkingAccent = Color(0xFF9AA9FF),
+    toolBg = Color(0xFF15251F),
+    toolAccent = Color(0xFF6FD3A6),
+    success = Color(0xFF6FD3A6),
+    successContainer = Color(0x2E6FD3A6),
+    warning = Color(0xFFE8B477),
+    warningContainer = Color(0x2EE8B477),
+    coral = Color(0xFFF08A6E),
+    coralSoft = Color(0x2EF08A6E),
     accentGradient = Brush.linearGradient(
-        colors = listOf(Color(0xFF4757A8), Color(0xFF3D4B94))
+        colors = listOf(Color(0xFF5A6BE0), Color(0xFF4453C6))
     ),
     coralGradient = Brush.linearGradient(
-        colors = listOf(Color(0xFFDC7860), Color(0xFFC9654E))
+        colors = listOf(Color(0xFFE8846A), Color(0xFFD06A52))
     ),
     userBubbleGradient = Brush.linearGradient(
-        colors = listOf(Color(0xFF2A3142), Color(0xFF242A39))
+        colors = listOf(Color(0xFF2F3A5C), Color(0xFF262E49))
     ),
     heroGradient = Brush.linearGradient(
-        colors = listOf(Color(0xFF1B1E26), Color(0xFF14171D))
+        colors = listOf(Color(0xFF182033), Color(0xFF10141F))
     ),
     pageBackground = Brush.verticalGradient(
-        colors = listOf(Color(0xFF101114), Color(0xFF111216))
+        colors = listOf(Color(0xFF0B0D14), Color(0xFF0E1119), Color(0xFF101522))
     ),
-    glassFill = Color(0xCC181A1F),
-    glassFillStrong = Color(0xF2181A1F),
-    glassBorder = Color(0xFF2A2D35),
+    glassFill = Color(0xD11A2130),
+    glassFillStrong = Color(0xF0141822),
+    glassBorder = Color(0x33FFFFFF),
     glassHighlight = Brush.verticalGradient(
-        colors = listOf(Color(0x14FFFFFF), Color(0x00FFFFFF))
+        colors = listOf(Color(0x1FFFFFFF), Color(0x00FFFFFF))
     ),
     pageGlow = Brush.radialGradient(
-        colors = listOf(Color.Transparent, Color.Transparent),
-        radius = 1f
-    )
+        colors = listOf(Color(0x33202C4E), Color(0x00202C4E)),
+        radius = 900f
+    ),
+    navBarFill = Color(0xE8161B26),        // 冷蓝玻璃，替代纯黑
+    navBarBorder = Color(0x338FA3FF),
+    navBarShadow = Color(0x66000000),
+    drawerFill = Brush.verticalGradient(
+        colors = listOf(Color(0xF60D1118), Color(0xF6141825), Color(0xF60C1017))
+    ),
+    selectionFill = Color(0x2E8FA3FF)      // 品牌蓝 18%，有色彩不是灰
 )
 
 val LocalPocketColors = staticCompositionLocalOf { LightExtra }
@@ -171,35 +201,51 @@ private val LightColors = lightColorScheme(
     onSurfaceVariant = Color(0xFF6A6E8C),
     outline = Color(0xFFCFD4F8),
     outlineVariant = Color(0xFFE9EBF7),
+    // 容器层级：统一成霜蓝冷白，避免 Material 默认灰调
+    surfaceDim = Color(0xFFE7E9F6),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFAFBFF),
+    surfaceContainer = Color(0xFFF7F8FD),
+    surfaceContainerHigh = Color(0xFFF2F4FC),
+    surfaceContainerHighest = Color(0xFFEDEFF9),
     error = Color(0xFFE0533F),
     errorContainer = Color(0xFFFDEDEA),
     onErrorContainer = Color(0xFF7A2418)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF8EA2FF),
-    onPrimary = Color(0xFF10131C),
-    primaryContainer = Color(0xFF232838),
-    onPrimaryContainer = Color(0xFFDDE3FF),
-    secondary = Color(0xFF9AA4B8),
-    onSecondary = Color(0xFF101114),
-    secondaryContainer = Color(0xFF21242B),
-    onSecondaryContainer = Color(0xFFDCE0E8),
-    tertiary = Color(0xFF63C79B),
-    onTertiary = Color(0xFF0C1D15),
-    tertiaryContainer = Color(0xFF182620),
-    onTertiaryContainer = Color(0xFFC8EEDF),
-    background = Color(0xFF101114),
-    onBackground = Color(0xFFECEEF2),
-    surface = Color(0xFF181A1F),
-    onSurface = Color(0xFFECEEF2),
-    surfaceVariant = Color(0xFF21242B),
-    onSurfaceVariant = Color(0xFF969CA8),
-    outline = Color(0xFF333741),
-    outlineVariant = Color(0xFF24272F),
-    error = Color(0xFFE57373),
-    errorContainer = Color(0xFF2C1B1E),
-    onErrorContainer = Color(0xFFF8C6C9)
+    primary = Color(0xFF9AABFF),
+    onPrimary = Color(0xFF0A0E1A),
+    primaryContainer = Color(0xFF242C46),
+    onPrimaryContainer = Color(0xFFDCE2FF),
+    secondary = Color(0xFFAFB9D4),
+    onSecondary = Color(0xFF0A0E1A),
+    secondaryContainer = Color(0xFF1F2534),
+    onSecondaryContainer = Color(0xFFE1E7F5),
+    tertiary = Color(0xFF6FD3A6),
+    onTertiary = Color(0xFF07211A),
+    tertiaryContainer = Color(0xFF172A23),
+    onTertiaryContainer = Color(0xFFCDF2E2),
+    background = Color(0xFF0B0D14),
+    onBackground = Color(0xFFF1F3FA),
+    surface = Color(0xFF171B26),
+    onSurface = Color(0xFFF1F3FA),
+    surfaceVariant = Color(0xFF1C212F),
+    onSurfaceVariant = Color(0xFFA7AFC4),   // 提亮：暗色下次要文字可读
+    outline = Color(0xFF3D4760),
+    outlineVariant = Color(0xFF262C3B),
+    // 容器层级：冷调深蓝黑，替换 Material 默认的紫灰，菜单/弹层不再是灰块
+    surfaceDim = Color(0xFF0B0D14),
+    surfaceBright = Color(0xFF232A3A),
+    surfaceContainerLowest = Color(0xFF0E1118),
+    surfaceContainerLow = Color(0xFF141823),
+    surfaceContainer = Color(0xFF171B26),
+    surfaceContainerHigh = Color(0xFF1B2030),
+    surfaceContainerHighest = Color(0xFF1F2536),
+    error = Color(0xFFF08C8C),
+    errorContainer = Color(0xFF33191C),
+    onErrorContainer = Color(0xFFFBD0D2)
 )
 
 private val PocketTypography = Typography(
