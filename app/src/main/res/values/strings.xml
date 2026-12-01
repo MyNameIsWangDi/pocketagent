@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PocketAgent</string>
+    <string name="accessibility_service_label">PocketAgent 手机操控助手</string>
+    <string name="accessibility_service_description">允许 PocketAgent 在您授权下读取当前屏幕界面元素并执行点击、输入、滑动、返回等自动化操作。所有 API 请求仅使用您自己配置的密钥直接发送。</string>
+</resources>
