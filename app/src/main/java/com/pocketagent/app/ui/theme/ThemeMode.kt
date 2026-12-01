@@ -43,7 +43,7 @@ object FrostLightPalette {
     val bg = Color(0xFFF3F4FC)
     val surface = Color(0xFFFFFFFF)
     val surface2 = Color(0xFFF7F8FD)
-    val line = Color(0xFFE2E4F1)
+    val line = Color(0x1F2E346E)
     val ink = Color(0xFF1B1D2E)
     val inkSub = Color(0xFF6A6E8C)
     val inkFaint = Color(0xFF9CA0BA)
@@ -52,9 +52,9 @@ object FrostLightPalette {
     val brandMid = Color(0xFF5B6BE8)
     val brandSoft = Color(0xFFF4F5FE)
     val coral = Color(0xFFFF7A5C)
-    val coralSoft = Color(0xFFFFEDE8)
-    val success = Color(0xFF4FC08A)
-    val danger = Color(0xFFD64545)
+    val coralSoft = Color(0xFFFFF0EB)
+    val success = Color(0xFF2E9C7E)
+    val danger = Color(0xFFE0533F)
     val track = Color(0xFFE9EBF7)
 
     val pageBackground: Brush = Brush.verticalGradient(

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
  */
 @Immutable
 data class PocketExtraColors(
+    val isDark: Boolean,
     val borderSubtle: Color,
     val borderSoft: Color,
     val cardElevated: Color,
@@ -45,35 +46,36 @@ data class PocketExtraColors(
     val userBubbleGradient: Brush,
     val heroGradient: Brush,
     val pageBackground: Brush,
-    // ---- 毛玻璃（frosted glass）token：参考 lvyou ui-next.wxss 的 rgba + backdrop-filter
+    // ---- 毛玻璃（frosted glass）token
     /** 玻璃面板填充（半透明） */
     val glassFill: Color,
     /** 更实的玻璃（菜单/弹层，避免文字糊在背景上） */
     val glassFillStrong: Color,
-    /** 玻璃描边（白色内高光） */
+    /** 玻璃描边 */
     val glassBorder: Color,
     /** 玻璃顶部高光渐变 */
     val glassHighlight: Brush,
-    /** 页面角落的品牌色光晕（径向渐变叠加层） */
+    /** 页面角落的品牌色光晕（浅色保留柔和光晕，深色保持干净极简） */
     val pageGlow: Brush
 )
 
 private val LightExtra = PocketExtraColors(
-    borderSubtle = Color(0xFFE2E4F1),
-    borderSoft = Color(0xFFEEF0F8),
+    isDark = false,
+    borderSubtle = Color(0x1F2E346E),
+    borderSoft = Color(0x122E346E),
     cardElevated = Color(0xFFFFFFFF),
     surfaceSoft = Color(0xFFF7F8FD),
     assistantSurface = Color(0xFFFFFFFF),
     thinkingBg = Color(0xFFF4F5FE),
     thinkingAccent = Color(0xFF4A5FE0),
-    toolBg = Color(0xFFF0FAF5),
+    toolBg = Color(0xFFE7F5F0),
     toolAccent = Color(0xFF2E9C7E),
-    success = Color(0xFF4FC08A),
-    successContainer = Color(0xFFEAF9F1),
+    success = Color(0xFF2E9C7E),
+    successContainer = Color(0xFFE7F5F0),
     warning = Color(0xFFE08A3C),
     warningContainer = Color(0xFFFDF0E3),
     coral = Color(0xFFFF7A5C),
-    coralSoft = Color(0xFFFFEDE8),
+    coralSoft = Color(0xFFFFF0EB),
     accentGradient = Brush.linearGradient(
         colors = listOf(Color(0xFF5B6BE8), Color(0xFF4A5FE0))
     ),
@@ -101,46 +103,48 @@ private val LightExtra = PocketExtraColors(
     )
 )
 
+/** 极简克制的深色模式：中性深灰层级 + 细微描边 + 克制低饱和点缀，去除了高饱和霓虹蓝粉渐变与光晕。 */
 private val DarkExtra = PocketExtraColors(
-    borderSubtle = Color(0x2996BEFF),
-    borderSoft = Color(0x1496BEFF),
-    cardElevated = Color(0xFF121A34),
-    surfaceSoft = Color(0xFF1E2A4C),
-    assistantSurface = Color(0xFF121A34),
-    thinkingBg = Color(0xFF1A2547),
-    thinkingAccent = Color(0xFF7CE7FF),
-    toolBg = Color(0xFF10291F),
-    toolAccent = Color(0xFF5FE3B0),
-    success = Color(0xFF5FE3B0),
-    successContainer = Color(0x245FE3B0),
-    warning = Color(0xFFFFC98A),
-    warningContainer = Color(0x24FFC98A),
-    coral = Color(0xFFFF9BC8),
-    coralSoft = Color(0x24FF9BC8),
+    isDark = true,
+    borderSubtle = Color(0xFF2A2D35),
+    borderSoft = Color(0xFF20232A),
+    cardElevated = Color(0xFF181A1F),
+    surfaceSoft = Color(0xFF21242B),
+    assistantSurface = Color(0xFF17191E),
+    thinkingBg = Color(0xFF1E222D),
+    thinkingAccent = Color(0xFF8EA2FF),
+    toolBg = Color(0xFF182420),
+    toolAccent = Color(0xFF63C79B),
+    success = Color(0xFF63C79B),
+    successContainer = Color(0x2263C79B),
+    warning = Color(0xFFE2A866),
+    warningContainer = Color(0x22E2A866),
+    coral = Color(0xFFE07A62),
+    coralSoft = Color(0x22E07A62),
     accentGradient = Brush.linearGradient(
-        colors = listOf(Color(0xFF7CE7FF), Color(0xFF4AA8FF))
+        colors = listOf(Color(0xFF4757A8), Color(0xFF3D4B94))
     ),
     coralGradient = Brush.linearGradient(
-        colors = listOf(Color(0xFFFFB3D6), Color(0xFFFF9BC8))
+        colors = listOf(Color(0xFFDC7860), Color(0xFFC9654E))
     ),
     userBubbleGradient = Brush.linearGradient(
-        colors = listOf(Color(0xFF2C6BE0), Color(0xFF1F4FB8))
+        colors = listOf(Color(0xFF2A3142), Color(0xFF242A39))
     ),
     heroGradient = Brush.linearGradient(
-        colors = listOf(Color(0xFF101A38), Color(0xFF203460))
+        colors = listOf(Color(0xFF1B1E26), Color(0xFF14171D))
     ),
     pageBackground = Brush.verticalGradient(
-        colors = listOf(Color(0xFF070B1A), Color(0xFF0A1024), Color(0xFF0D142C))
+        colors = listOf(Color(0xFF101114), Color(0xFF111216))
     ),
-    glassFill = Color(0x1F96BEFF),          // 12% 冷蓝
-    glassFillStrong = Color(0xE61A2547),    // 90% 深蓝（弹层）
-    glassBorder = Color(0x33FFFFFF),
+    glassFill = Color(0xCC181A1F),
+    glassFillStrong = Color(0xF2181A1F),
+    glassBorder = Color(0xFF2A2D35),
     glassHighlight = Brush.verticalGradient(
-        colors = listOf(Color(0x2AFFFFFF), Color(0x00FFFFFF))
+        colors = listOf(Color(0x14FFFFFF), Color(0x00FFFFFF))
     ),
     pageGlow = Brush.radialGradient(
-        colors = listOf(Color(0x337CE7FF), Color(0x007CE7FF)),
-        radius = 900f
+        colors = listOf(Color.Transparent, Color.Transparent),
+        radius = 1f
     )
 )
 
@@ -157,45 +161,45 @@ private val LightColors = lightColorScheme(
     onSecondaryContainer = Color(0xFF2C3378),
     tertiary = Color(0xFF2E9C7E),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFE4F6EF),
+    tertiaryContainer = Color(0xFFE7F5F0),
     onTertiaryContainer = Color(0xFF0C3B2C),
     background = Color(0xFFF3F4FC),
     onBackground = Color(0xFF1B1D2E),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF1B1D2E),
-    surfaceVariant = Color(0xFFF4F5FE),
+    surfaceVariant = Color(0xFFF7F8FD),
     onSurfaceVariant = Color(0xFF6A6E8C),
     outline = Color(0xFFCFD4F8),
-    outlineVariant = Color(0xFFE5E8F6),
+    outlineVariant = Color(0xFFE9EBF7),
     error = Color(0xFFE0533F),
     errorContainer = Color(0xFFFDEDEA),
     onErrorContainer = Color(0xFF7A2418)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF7CE7FF),
-    onPrimary = Color(0xFF04101C),
-    primaryContainer = Color(0x247CE7FF),
-    onPrimaryContainer = Color(0xFFBFF3FF),
-    secondary = Color(0xFF6FC3FF),
-    onSecondary = Color(0xFF04101C),
-    secondaryContainer = Color(0xFF1E2A4C),
-    onSecondaryContainer = Color(0xFFD8E3FF),
-    tertiary = Color(0xFF5FE3B0),
-    onTertiary = Color(0xFF04211A),
-    tertiaryContainer = Color(0x245FE3B0),
-    onTertiaryContainer = Color(0xFFC9F8E7),
-    background = Color(0xFF070B1A),
-    onBackground = Color(0xFFF3F7FF),
-    surface = Color(0xFF121A34),
-    onSurface = Color(0xFFF3F7FF),
-    surfaceVariant = Color(0xFF1E2A4C),
-    onSurfaceVariant = Color(0xFFA9B8E6),
-    outline = Color(0x4D96BEFF),
-    outlineVariant = Color(0x1F96BEFF),
-    error = Color(0xFFFF7FA0),
-    errorContainer = Color(0x24FF7FA0),
-    onErrorContainer = Color(0xFFFFD5E0)
+    primary = Color(0xFF8EA2FF),
+    onPrimary = Color(0xFF10131C),
+    primaryContainer = Color(0xFF232838),
+    onPrimaryContainer = Color(0xFFDDE3FF),
+    secondary = Color(0xFF9AA4B8),
+    onSecondary = Color(0xFF101114),
+    secondaryContainer = Color(0xFF21242B),
+    onSecondaryContainer = Color(0xFFDCE0E8),
+    tertiary = Color(0xFF63C79B),
+    onTertiary = Color(0xFF0C1D15),
+    tertiaryContainer = Color(0xFF182620),
+    onTertiaryContainer = Color(0xFFC8EEDF),
+    background = Color(0xFF101114),
+    onBackground = Color(0xFFECEEF2),
+    surface = Color(0xFF181A1F),
+    onSurface = Color(0xFFECEEF2),
+    surfaceVariant = Color(0xFF21242B),
+    onSurfaceVariant = Color(0xFF969CA8),
+    outline = Color(0xFF333741),
+    outlineVariant = Color(0xFF24272F),
+    error = Color(0xFFE57373),
+    errorContainer = Color(0xFF2C1B1E),
+    onErrorContainer = Color(0xFFF8C6C9)
 )
 
 private val PocketTypography = Typography(
@@ -299,6 +303,7 @@ fun PocketAgentTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = PocketTypography,
+            shapes = PocketShapes,
             content = content
         )
     }
