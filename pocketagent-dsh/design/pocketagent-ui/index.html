@@ -1,249 +1,252 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>PocketAgent · Aurora Glass</title>
-<link rel="stylesheet" href="style.css" />
+<html lang="zh-CN" data-page-node-id="nNRVldLAFmADs51iPkGv4g">
+<head data-page-node-id="nfHJRJlPWHO9zGtYnHVAlg">
+<meta charset="utf-8" data-page-node-id="Zw3DpwZYKKqc1vNTxwCSqS" />
+<meta name="viewport" content="width=device-width,initial-scale=1" data-page-node-id="k3s7jsX4t7rtcAFpyHTC3k" />
+<title>PocketAgent · Neon Flow</title>
+<link rel="stylesheet" href="style.css" data-page-node-id="HUrXWFayuZP9g2ledY9XZy" />
 </head>
-<body>
+<body data-page-node-id="NaD3PmSXo9FFgRw1iGFdft">
 
 <!-- 图标精灵 -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <defs>
-    <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></symbol>
-    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
-    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
-    <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
-    <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-8 8H8l-4 3v-6.5A8 8 0 0113 4a8 8 0 018 8z"/></symbol>
-    <symbol id="i-plug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0V8zM12 17v4"/></symbol>
-    <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4.5 13.5H11l-1 8.5L19.5 10H13l0-8z"/></symbol>
-    <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/></symbol>
-    <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M20 12a8 8 0 00-.1-1.3l2-1.5-2-3.4-2.3 1a8 8 0 00-2.2-1.3L15 3H9l-.4 2.5a8 8 0 00-2.2 1.3l-2.3-1-2 3.4 2 1.5A8 8 0 004 12c0 .4 0 .9.1 1.3l-2 1.5 2 3.4 2.3-1a8 8 0 002.2 1.3L9 21h6l.4-2.5a8 8 0 002.2-1.3l2.3 1 2-3.4-2-1.5c.1-.4.1-.9.1-1.3z"/></symbol>
-    <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
-    <symbol id="i-clip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-8.4 8.4a5 5 0 01-7-7l8.5-8.5a3.4 3.4 0 014.8 4.8l-8.5 8.5a1.8 1.8 0 01-2.5-2.5l7.8-7.8"/></symbol>
-    <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z"/><path d="M14 3v5h5"/></symbol>
-    <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/></symbol>
-    <symbol id="i-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3M13 15h4"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6"/></symbol>
-    <symbol id="i-panel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></symbol>
-    <symbol id="i-sidebar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
-    <symbol id="i-cmd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9 6a3 3 0 10-3 3h12a3 3 0 10-3-3v12a3 3 0 103-3H6a3 3 0 103 3V6z"/></symbol>
-    <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
-    <symbol id="i-brain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a3 3 0 00-3 3 3 3 0 00-1 5.8V16a3 3 0 003 3h2V4H9zM15 4a3 3 0 013 3 3 3 0 011 5.8V16a3 3 0 01-3 3h-2V4h1z"/></symbol>
-    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" data-page-node-id="z9690V5GWpKrmytXSTRO3V">
+  <defs data-page-node-id="1wQGo48M0reuTtRJNegA9z">
+    <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="t2Lh5ca9iTDCslbgvTv51S"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" data-page-node-id="zLefN95ZG05SGtOOypVHIw"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" data-page-node-id="9Dc2Kpw1itZNulJCID0ATX"><path d="M12 5v14M5 12h14" data-page-node-id="iPePkUfk6CK4c2IWmYbvxH"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" data-page-node-id="ZslCi5u1pRjp3XYW3sLdJ9"><circle cx="11" cy="11" r="7" data-page-node-id="ZoVK89SIrsT4GE461H0GbI"/><path d="M20 20l-3.5-3.5" data-page-node-id="v2D1RAkjzxT7HVczKnzukS"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" data-page-node-id="KLaOJSaulQXFhiPfo5c2lJ"><rect x="3" y="3" width="7" height="7" rx="2" data-page-node-id="RBh9IjRiTcGNew3Lb9e0GU"/><rect x="14" y="3" width="7" height="7" rx="2" data-page-node-id="E0xun25KgPTG1qgxky9GHz"/><rect x="3" y="14" width="7" height="7" rx="2" data-page-node-id="IFrw8IDU7v7GBnNYwQp1xM"/><rect x="14" y="14" width="7" height="7" rx="2" data-page-node-id="FzOy7RHbzHBowbpSuskLUW"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="lZf2vUDYCHtLhZmUVaqAaN"><path d="M21 12a8 8 0 01-8 8H8l-4 3v-6.5A8 8 0 0113 4a8 8 0 018 8z" data-page-node-id="mnroh7KULTJA85LUtFqRcM"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="txhNTwutvSx3ysBrGY5MMZ"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0V8zM12 17v4" data-page-node-id="HNbCa2LAgBcMA1nmwEiVfA"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="dEZr4G0CasRjcgHRFJ2rxb"><path d="M13 2L4.5 13.5H11l-1 8.5L19.5 10H13l0-8z" data-page-node-id="RZJBxRbPqhGgcIW1c2Ybcj"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor" data-page-node-id="sV1JZvZDOogXxaU51ZBsjP"><circle cx="6" cy="12" r="1.3" data-page-node-id="sIRXG6jn2Xo0SRlF9SX3rF"/><circle cx="12" cy="12" r="1.3" data-page-node-id="qy1AGIx37knnlUpl9Wyaqb"/><circle cx="18" cy="12" r="1.3" data-page-node-id="25sWfEJar9lyvGC84e2Q7t"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" data-page-node-id="r651nnXZGMRG9AccA5zD84"><circle cx="12" cy="12" r="3" data-page-node-id="g8xCD3Z01vxBQ1OkVoIWBb"/><path d="M20 12a8 8 0 00-.1-1.3l2-1.5-2-3.4-2.3 1a8 8 0 00-2.2-1.3L15 3H9l-.4 2.5a8 8 0 00-2.2 1.3l-2.3-1-2 3.4 2 1.5A8 8 0 004 12c0 .4 0 .9.1 1.3l-2 1.5 2 3.4 2.3-1a8 8 0 002.2 1.3L9 21h6l.4-2.5a8 8 0 002.2-1.3l2.3 1 2-3.4-2-1.5c.1-.4.1-.9.1-1.3z" data-page-node-id="SDLNe7kUhA6pZ1kF8cWoqn"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="XREbeJl5QDclOUBtBWr91j"><path d="M12 19V5M6 11l6-6 6 6" data-page-node-id="3ao8PVRplHBnQfvQFRLxri"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="vWLVEtuecCMPe6BiWjrXlH"><path d="M20 11.5l-8.4 8.4a5 5 0 01-7-7l8.5-8.5a3.4 3.4 0 014.8 4.8l-8.5 8.5a1.8 1.8 0 01-2.5-2.5l7.8-7.8" data-page-node-id="tXw6J9IkfGoa6i9Yvp0sfw"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="TMwzB5HcvRTFhhRg3MzevF"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z" data-page-node-id="5C18TNQCOvyFDV7AgkKDum"/><path d="M14 3v5h5" data-page-node-id="lF5VdaZ0aDEN7Jk2NvZPat"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="ECvAMoFJZbfquUUoXw2Xgl"><path d="M12 20h9" data-page-node-id="iI9TV36bS5s5LvIwLXeRC0"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z" data-page-node-id="ya14hFeaCkHE4HWwCeA1Sn"/></symbol>
+    <symbol id="i-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="sPT9uzzp1BJe3mZ02BCSjT"><rect x="3" y="4" width="18" height="16" rx="3" data-page-node-id="TBZHUb0reocxXbX2NgJk7j"/><path d="M7 9l3 3-3 3M13 15h4" data-page-node-id="doP8QEwa3cEtVxUaz6C8Fv"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="gSp4HBnEzPyafAUXPIPv4N"><path d="M4 12.5l5 5L20 6" data-page-node-id="E9UEIj6voc86m3EeIAt17J"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" data-page-node-id="K9R15NptipQmMWigpmMu2k"><rect x="3" y="4" width="18" height="16" rx="3" data-page-node-id="J60YQXAFQxefyDOjUaPMYI"/><path d="M15 4v16" data-page-node-id="lEZnhtI9etCbXlveffG7oi"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" data-page-node-id="Q023u64o8TEiRJtgwQLiMt"><rect x="3" y="4" width="18" height="16" rx="3" data-page-node-id="yNRfNP7udj94d4lfSXfRVz"/><path d="M9 4v16" data-page-node-id="TrcaD4StYnyRRK1XTBcVYX"/></symbol>
+    <symbol id="i-cmd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" data-page-node-id="91rLhXCf1rF2ayDDBeaQYY"><path d="M9 6a3 3 0 10-3 3h12a3 3 0 10-3-3v12a3 3 0 103-3H6a3 3 0 103 3V6z" data-page-node-id="qQRVCUsKSlJ4UBBugWez8K"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="dz1FcnW6fhtQKxDts9pEWA"><path d="M12 3l9 5-9 5-9-5 9-5z" data-page-node-id="wE7L6zYsiuje9smv2pFPzI"/><path d="M3 13l9 5 9-5" data-page-node-id="tNuVGRuJIGcrzDIJJW95HA"/></symbol>
+    <symbol id="i-brain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="smCBFWMraVdUCIFrCPtjxF"><path d="M9 4a3 3 0 00-3 3 3 3 0 00-1 5.8V16a3 3 0 003 3h2V4H9zM15 4a3 3 0 013 3 3 3 0 011 5.8V16a3 3 0 01-3 3h-2V4h1z" data-page-node-id="Nf2KdfycqKJhCkVHYrydAM"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="2HaU5I3yTFskOE4llxkwAx"><path d="M5 12h13M13 6l6 6-6 6" data-page-node-id="DTerqZdh8GM8sDpIW3uCNL"/></symbol>
   </defs>
 </svg>
 
-<div class="bg" aria-hidden="true">
-  <div class="aurora a1"></div>
-  <div class="aurora a2"></div>
-  <div class="aurora a3"></div>
-  <div class="grid"></div>
-  <canvas id="fx"></canvas>
-  <div class="spotlight"></div>
-  <div class="noise"></div>
-  <div class="vignette"></div>
+<div class="bg" aria-hidden="true" data-page-node-id="1x1Qu757Efx435VTFI9mOS">
+  <div class="aurora a1" data-page-node-id="ZRaDGBXDg19zLJHH1ZyARC"></div>
+  <div class="aurora a2" data-page-node-id="XOk4uMbJiAjv3s307GgSIr"></div>
+  <div class="aurora a3" data-page-node-id="IHECv1eZZG6b6eIYHTeuIc"></div>
+  <div class="grid" data-page-node-id="ZFcvAMslEfqh7SDgDunfPC"></div>
+  <canvas id="fx" data-page-node-id="1QTqyTXMEJ7lxztLLZ3X4Z"></canvas>
+  <div class="spotlight" data-page-node-id="TBM46YbhUvR6SZ0NHgiPij"></div>
+  <div class="noise" data-page-node-id="obAutZfMG8alCCjPWwMhBD"></div>
+  <div class="vignette" data-page-node-id="klVGhPKap9RZ8ApACnBatT"></div>
 </div>
 
-<div class="window">
-  <header class="titlebar">
-    <div class="tb-brand">
-      <span class="mark" style="width:16px;height:16px;border-radius:5px">
-        <svg width="10" height="10" style="color:#fff"><use href="#i-spark"/></svg>
+<div class="window" data-page-node-id="MyvdARhNFfahviETZiC4W5">
+  <header class="titlebar" data-page-node-id="bQG8e7PqBYmCaqykhIEe7v">
+    <div class="tb-lights" data-page-node-id="xnR0KPgw4r7r9UTYW9lixT"><i class="r" data-page-node-id="yrckixQZA1C3j2EiPMG7HK"></i><i class="y" data-page-node-id="wzkydeIcfebXkzYbf4P3jl"></i><i class="g" data-page-node-id="DgaiGXO1Rf8SCvPbd6AcMK"></i></div>
+    <div class="tb-brand" data-page-node-id="sOz3GURCPSyoll7NE9pWUj">
+      <span class="mark" style="width:17px;height:17px;border-radius:6px" data-page-node-id="rBLPcrLFyqhMtBnQeXC97W">
+        <svg width="11" height="11" style="color:#fff" data-page-node-id="Zww3DvYblBy5ir6bKBCnWl"><use href="#i-spark" data-page-node-id="w7W9F0ybk2qvPvAbWfEFzB"/></svg>
       </span>
       PocketAgent
-      <span class="tb-tag">0.2.3</span>
+      <span class="tb-tag" data-page-node-id="Dlx1DaOw3x0JG6XNc0LcCX">0.2.3 · Neon Flow</span>
     </div>
-    <div class="tb-center"><span class="live"></span> 本地沙箱 · 默认工作区</div>
-    <button class="wbtn" aria-label="最小化">—</button>
-    <button class="wbtn" aria-label="最大化">▢</button>
-    <button class="wbtn close" aria-label="关闭">✕</button>
+    <div class="tb-center" data-page-node-id="cqtUNTU4vpGpvsc1IUWbHY"><span class="live" data-page-node-id="qIUmXskOKfO6g0CvInYgNk"></span> 本地沙箱 · 默认工作区</div>
+    <button class="wbtn" aria-label="最小化" data-page-node-id="2NiG9L1OHSUGX2hEnXrOP5">—</button>
+    <button class="wbtn" aria-label="最大化" data-page-node-id="vR9wyLXduyhpChDCelSXzZ">▢</button>
+    <button class="wbtn close" aria-label="关闭" data-page-node-id="GGDrfGIn8mx1YMqZ7XLXGd">✕</button>
   </header>
 
-  <div class="shell">
+  <div class="shell" data-page-node-id="lgUUJbmMhCMCEbM52g7yYR">
     <!-- ================= 左栏 ================= -->
-    <aside class="rail">
-      <div class="rail-inner">
-        <div class="brand">
-          <span class="mark"><svg width="16" height="16" style="color:#fff"><use href="#i-spark"/></svg></span>
-          <span class="brand-txt"><b>PocketAgent</b><span>本地智能体工作台</span></span>
+    <aside class="rail" data-page-node-id="GyvWmdYIBMa3e8PRtAWoZI">
+      <div class="rail-inner" data-page-node-id="5Sjq741MTEtLIDtJyXZaYw">
+        <div class="brand" data-page-node-id="RsGWsJALkhdU8orSCjUvuh">
+          <span class="mark" data-page-node-id="1CyFtx2oDSvBGbBebMBQEh"><svg width="16" height="16" style="color:#fff" data-page-node-id="vR9nsmoNwOimVozQeNG6lp"><use href="#i-spark" data-page-node-id="khCkjPcbJhy9skT9GMKezB"/></svg></span>
+          <span class="brand-txt" data-page-node-id="NbiNnUSCHWHOjtskvEHpcZ"><b data-page-node-id="dgfSKx2rkL3SCLyxrG3gDN">PocketAgent</b><span data-page-node-id="UtNHPGmbBBmvLBuAwyaq1z">本地智能体工作台</span></span>
         </div>
 
-        <button class="btn-new" id="newBtn">
-          <svg width="14" height="14"><use href="#i-plus"/></svg>
+        <button class="btn-new" id="newBtn" data-page-node-id="iS306bI5Ix5zd34s3YBwXL">
+          <svg width="14" height="14" data-page-node-id="8Xjr10syTPM7xNRIdWtTPH"><use href="#i-plus" data-page-node-id="YKy3MFrAcoAQ9W2G3GDnUt"/></svg>
           新建会话
-          <span class="kbd">⌘N</span>
+          <span class="kbd" data-page-node-id="FHNybYlC7iWyCgcvDpqGNM">⌘N</span>
         </button>
-        <button class="btn-search" id="searchBtn">
-          <svg width="13" height="13"><use href="#i-search"/></svg>
+        <button class="btn-search" id="searchBtn" data-page-node-id="6C4slWc9EzyNat5vaVnC0M">
+          <svg width="13" height="13" data-page-node-id="nqSKBZdUM49h7YmoJKgkzo"><use href="#i-search" data-page-node-id="rlnkjIQwaTbr2X1AYq5erj"/></svg>
           搜索会话或命令
-          <span class="kbd">⌘K</span>
+          <span class="kbd" data-page-node-id="9LyquiNUdbTSzjYnz7e7zQ">⌘K</span>
         </button>
 
-        <a class="navlink" href="#" aria-current="true">
-          <svg width="14" height="14"><use href="#i-grid"/></svg> 工作区
-          <span class="cnt">3</span>
+        <a class="navlink" href="#" aria-current="true" data-page-node-id="3BgEJ077cgucbBIR2kDyHw">
+          <svg width="14" height="14" data-page-node-id="VLj8e5CYpWjl7GFnlvz7QE"><use href="#i-grid" data-page-node-id="iQjU4YLH8bQVNXAE8jhGDi"/></svg> 工作区
+          <span class="cnt" data-page-node-id="Y9q6UWGnPIUBV1Lv42GRaD">3</span>
         </a>
-        <a class="navlink" href="#">
-          <svg width="14" height="14"><use href="#i-chat"/></svg> 会话
-          <span class="cnt">12</span>
+        <a class="navlink" href="#" data-page-node-id="ZAGJkfiQqoOqHn6gHcB1F1">
+          <svg width="14" height="14" data-page-node-id="F1oeyX4znWW7MMDrwGUFpY"><use href="#i-chat" data-page-node-id="Tn1jH1zWtoET3GM4i0FfYT"/></svg> 会话
+          <span class="cnt" data-page-node-id="Y1Cghu5DistAZSqsdWzt7u">12</span>
         </a>
-        <a class="navlink" href="#">
-          <svg width="14" height="14"><use href="#i-plug"/></svg> 插件
-          <span class="cnt">6</span>
+        <a class="navlink" href="#" data-page-node-id="WnQM9N6zsYPnkdrXHDqbO7">
+          <svg width="14" height="14" data-page-node-id="C9A6IA2MTL3fL8suF01aoD"><use href="#i-plug" data-page-node-id="i05Xt81rzLIfsLUJG89Ci1"/></svg> 插件
+          <span class="cnt" data-page-node-id="n1pRiQPqGSLSFLbZhYYZHz">6</span>
         </a>
-        <a class="navlink" href="#">
-          <svg width="14" height="14"><use href="#i-bolt"/></svg> 自动化
+        <a class="navlink" href="#" data-page-node-id="7ui4Yli1NffFDMGzycCGAG">
+          <svg width="14" height="14" data-page-node-id="5GUElPNJ14Ha02DTrTBfDg"><use href="#i-bolt" data-page-node-id="6ooDWmNYpfSjiGa28oVaWg"/></svg> 自动化
         </a>
 
-        <div class="sec-label">最近会话 <span class="dots"><svg width="12" height="12"><use href="#i-more"/></svg></span></div>
-        <div class="sessions" id="sessions">
-          <button class="sess" aria-current="true">
-            <b>侧边栏折叠与搜索</b><span>刚刚 · 默认工作区</span><i class="dot"></i>
+        <div class="sec-label" data-page-node-id="ImJO9ctvOGEn0fpL1I7bSA">最近会话 <span class="dots" data-page-node-id="FKv5jWUSe5XIFRSpuBmGja"><svg width="12" height="12" data-page-node-id="beFCG7wNEzv05pXI9adGgD"><use href="#i-more" data-page-node-id="iuciIL0pcj9oYuUv9hF7Bn"/></svg></span></div>
+        <div class="sessions" id="sessions" data-page-node-id="tiwQHxfNGFmZX6q6u6j0Q0">
+          <button class="sess" aria-current="true" data-page-node-id="N0FsIqXLEVc7eiG9qq6jGk">
+            <b data-page-node-id="IBcoDLTD9HRDugLnlS2LVu">侧边栏折叠与搜索</b><span data-page-node-id="aI99G5ob6iXBcuaW7EmpAH">刚刚 · 默认工作区</span><i class="dot" data-page-node-id="NTX7tE59tPVvsxZR0lWbqc"></i>
           </button>
-          <button class="sess"><b>梳理 451 个包的依赖图</b><span>2 小时前 · pocketagent-dsh</span></button>
-          <button class="sess"><b>把霜蓝主题补进深色模式</b><span>昨天 · ui-theme</span></button>
-          <button class="sess"><b>MCP 连接器接入方案</b><span>周二 · 研究</span></button>
-          <button class="sess"><b>打包 0.2.3 unsigned 安装包</b><span>12-03 · release</span></button>
+          <button class="sess" data-page-node-id="nObdVuHTliJZHF1UgPI875"><b data-page-node-id="rYCekpm3JFJVMjrrfu76JT">梳理 451 个包的依赖图</b><span data-page-node-id="BzgWUBoGJPZCyuQo4lFcjf">2 小时前 · pocketagent-dsh</span></button>
+          <button class="sess" data-page-node-id="keBez6ht8CGgRrvbJptQ8J"><b data-page-node-id="nTrCYBogAKBt0RcgZhCQvX">把霜蓝主题补进深色模式</b><span data-page-node-id="NLpQsk7ddzhoHmYTnNBhQo">昨天 · ui-theme</span></button>
+          <button class="sess" data-page-node-id="apmimDPAwaYnmVjjB3PEUd"><b data-page-node-id="EOj8d81rb5NKbEfSZXzxcp">MCP 连接器接入方案</b><span data-page-node-id="cu7dMfoTJ4Hghj49w5Jd9I">周二 · 研究</span></button>
+          <button class="sess" data-page-node-id="Osc8XqnXs4CXtPuAeLyCUq"><b data-page-node-id="uP4WpMVk2VKnZmprkmBj0H">打包 0.2.3 unsigned 安装包</b><span data-page-node-id="Z4L3CLd0GRjfT86VfeOjDq">12-03 · release</span></button>
         </div>
 
-        <div class="rail-foot">
-          <button class="model-chip" id="modelChip"><span class="lamp"></span><b>Magpie · v4.1-flash</b></button>
-          <button class="icon-btn" aria-label="设置"><svg width="15" height="15"><use href="#i-settings"/></svg></button>
-          <span class="avatar"><i>PA</i></span>
+        <div class="rail-foot" data-page-node-id="wRJw7SlN125uCfDyjM0J2q">
+          <button class="model-chip" id="modelChip" data-page-node-id="7ZuqnfVPACo6ct3SPAjXe4"><span class="lamp" data-page-node-id="xO54yOvhL9OZagk4KyNtXl"></span><b data-page-node-id="jHe3RFenEQqz25CCoqevKF">Magpie · v4.1-flash</b></button>
+          <button class="icon-btn" aria-label="设置" data-page-node-id="y65cHY9OaC0rOekzxpS9Z3"><svg width="15" height="15" data-page-node-id="iE7h6lhoLhoOnXLie2BIAq"><use href="#i-settings" data-page-node-id="Evt5c6MzwDickBNFW7VFpA"/></svg></button>
+          <span class="avatar" data-page-node-id="LufYOzsesgiuh3BVgMqpLs"><i data-page-node-id="ifapEyu8jsluJVmXDUeQMN">PA</i></span>
         </div>
       </div>
     </aside>
 
     <!-- ================= 主舞台 ================= -->
-    <main class="stage" id="stage" data-mode="home">
-      <div class="topbar">
-        <button class="icon-btn" id="railToggle" aria-label="折叠侧栏"><svg width="15" height="15"><use href="#i-sidebar"/></svg></button>
-        <div class="crumbs">
-          <span>工作区</span><span class="sep">/</span><b>默认工作区</b>
+    <main class="stage" id="stage" data-mode="home" data-page-node-id="rqZnKr4dAZDjzD4YFqeQxj">
+      <div class="topbar" data-page-node-id="XE67IScBJMd3Hgf1vRNhk6">
+        <button class="icon-btn" id="railToggle" aria-label="折叠侧栏" data-page-node-id="Vc4mpL4uucqZEMWDBy4glZ"><svg width="15" height="15" data-page-node-id="qToPUI21JjSDH8i5qOzw06"><use href="#i-sidebar" data-page-node-id="NDSJSzE2FwTM5w9zEii7zZ"/></svg></button>
+        <div class="crumbs" data-page-node-id="P3gfKgjmsaPDtSy1KlWr1V">
+          <span data-page-node-id="uxrnbFNKlihKBT9fx0C96w">工作区</span><span class="sep" data-page-node-id="62b6DypKmsutUs0zBJeSrU">/</span><b data-page-node-id="p83KuaM1aEvphgCWFyThTH">默认工作区</b>
         </div>
 
-        <div class="mode-switch" id="modeSwitch">
-          <span class="thumb"></span>
-          <button aria-selected="true">标准</button>
-          <button>深度思考</button>
+        <div class="mode-switch" id="modeSwitch" data-page-node-id="nGiZkSrOhIsQSj3XBtboNT">
+          <span class="thumb" data-page-node-id="uPjVMLmml7Xbn3c9BKNAhR"></span>
+          <button aria-selected="true" data-page-node-id="PGkgpOB2YP1p7l1MzfjEzi">标准</button>
+          <button data-page-node-id="bO6PqToBVHAr1XLJgpbjKU">深度思考</button>
         </div>
 
-        <button class="icon-btn on" id="inspToggle" aria-label="运行面板"><svg width="15" height="15"><use href="#i-panel"/></svg></button>
-        <button class="icon-btn" id="paletteBtn" aria-label="命令面板"><svg width="15" height="15"><use href="#i-cmd"/></svg></button>
+        <button class="icon-btn on" id="inspToggle" aria-label="运行面板" data-page-node-id="yB4WmrD6JmDKwoj6NinDyH"><svg width="15" height="15" data-page-node-id="m37be0W8iSrCOywSd5Lpxj"><use href="#i-panel" data-page-node-id="XSPFhKqB9dn1cyOygAJlpK"/></svg></button>
+        <button class="icon-btn" id="paletteBtn" aria-label="命令面板" data-page-node-id="KMxNAHAIAxLoWriB0JDp3H"><svg width="15" height="15" data-page-node-id="hfVIgkl1ieXpfHp1fCq20D"><use href="#i-cmd" data-page-node-id="FjwDapAS3t8YICdAae8ZhW"/></svg></button>
       </div>
 
-      <div class="viewport">
+      <div class="viewport" data-page-node-id="TN1zMjtEN4Gg19gJXcJgzE">
         <!-- 首页 -->
-        <section class="view home" id="homeView">
-          <div class="hero">
-            <div class="orb">
-              <span class="halo"></span>
-              <span class="ring"></span>
-              <span class="ring mask"></span>
-              <span class="core"><svg width="26" height="26" style="color:#cfd6ff"><use href="#i-spark"/></svg></span>
+        <section class="view home" id="homeView" data-page-node-id="TLrGFktuaDgMhlZa3HWYKI">
+          <div class="hero" data-page-node-id="h3vbvlbWFhWUhi49z42eX1">
+            <div class="orb" data-page-node-id="O2ON0Tql1gDT6MRTHFvh9H">
+              <span class="halo" data-page-node-id="qcIXhYQvdh8PgtbAQaIbPE"></span>
+              <span class="ring2" data-page-node-id="2IeV7f3RtNXCbACqhBieXG"></span>
+              <span class="ring" data-page-node-id="DTjv3XLLsK3r7bUlkMdYuh"></span>
+              <span class="ring mask" data-page-node-id="VWq1lSrSnfFY4LN9WYNy6w"></span>
+              <span class="sat" data-page-node-id="wkGeJmk0cHOvxJg7moEjos"></span>
+              <span class="core" data-page-node-id="Uze3ndkxZlZ3D0Kkl72MhX"><svg width="42" height="42" style="color:#fff" data-page-node-id="rjecYiuGOWTNkfFfjQfewl"><use href="#i-spark" data-page-node-id="MaL5EjpsUEDUJ5A3Iotu6x"/></svg></span>
             </div>
-            <span class="badge"><span class="lamp"></span> 本地模型就绪 · 无需联网即可执行</span>
-            <h1 class="hero-title">探索<em>未至之境</em></h1>
-            <p>一个会自己动手的智能体 —— 读代码、改文件、跑命令，然后把结果交回来。</p>
+            <span class="badge" data-page-node-id="qa50S2bwcIeAPq7F5LbcOY"><span class="lamp" data-page-node-id="kxWoaFiA8GcgPzs792IPdp"></span> 本地模型就绪 · 无需联网即可执行</span>
+            <h1 class="hero-title" data-page-node-id="7vmh2Ft9FPmKv0MXDqJCxQ">探索<em data-page-node-id="azQqUMklAdQgB14A3Jpx7D">未至之境</em></h1>
+            <p data-page-node-id="jhdJqEthksi6CiVdL2owsT">一个会自己动手的智能体 —— 读代码、改文件、跑命令，然后把结果交回来。</p>
           </div>
 
-          <div class="suggestions">
-            <button class="sug"><span class="ic"><svg width="13" height="13"><use href="#i-layers"/></svg></span><b>重构侧边栏</b><span>拆分布局并加入折叠与搜索</span></button>
-            <button class="sug"><span class="ic"><svg width="13" height="13"><use href="#i-term"/></svg></span><b>修复构建失败</b><span>定位 10 道 gate 里挂掉的那一道</span></button>
-            <button class="sug"><span class="ic"><svg width="13" height="13"><use href="#i-brain"/></svg></span><b>梳理依赖图</b><span>451 个工作区包的引用关系</span></button>
-            <button class="sug"><span class="ic"><svg width="13" height="13"><use href="#i-plug"/></svg></span><b>接入 MCP</b><span>为本地工具注册一个连接器</span></button>
+          <div class="suggestions" data-page-node-id="JBN1ABkMcOup6PJHBFIfw4">
+            <button class="sug" data-page-node-id="qXtyFddLA4d90q0ZH7PHfK"><span class="ic" data-page-node-id="D5jpvHzuA6lNB6c3gyJhkq"><svg width="13" height="13" data-page-node-id="sr7tXDPJzaghFUXJK75EfS"><use href="#i-layers" data-page-node-id="rGZBLBgS62SoShqFVtVKEc"/></svg></span><b data-page-node-id="pe6ThsaCfyHHLodfYpagGA">重构侧边栏</b><span data-page-node-id="85tFTrgQvIwZeyf8R4TUMk">拆分布局并加入折叠与搜索</span></button>
+            <button class="sug" data-page-node-id="UbDBmMa3kLiOTOv82oS2B6"><span class="ic" data-page-node-id="VKrhnesERqtbSjxI2HHcOs"><svg width="13" height="13" data-page-node-id="tyvcFXTEYrJoswg3MwM0om"><use href="#i-term" data-page-node-id="hKIWq2NrkzwjFjfDuM9H64"/></svg></span><b data-page-node-id="Cc2SWGeuyGZGAUL3qTa8Kk">修复构建失败</b><span data-page-node-id="0Mo9lp5ANVNd2nhSTGRTXG">定位 10 道 gate 里挂掉的那一道</span></button>
+            <button class="sug" data-page-node-id="Qlyj7lwmR153c1jTdtwtZF"><span class="ic" data-page-node-id="KtLbhWzBzAmjg3BRlOu3cN"><svg width="13" height="13" data-page-node-id="e0JIjO9ApMYSCTQWTDDGxE"><use href="#i-brain" data-page-node-id="izxYdcfwjg6QwREzaG7zm8"/></svg></span><b data-page-node-id="Ne5z1NZvYSF0IQv4KMoChz">梳理依赖图</b><span data-page-node-id="DPSdTjhAG14qXY4Cfu4h7A">451 个工作区包的引用关系</span></button>
+            <button class="sug" data-page-node-id="CAs1I1RxoaabopKMHRS2Hn"><span class="ic" data-page-node-id="Dj1E5VeBujyDFSnhqYEewc"><svg width="13" height="13" data-page-node-id="8o5iAKBDrcPOUzknfXDoMy"><use href="#i-plug" data-page-node-id="b1q8FmAAB0KMankuERCU7O"/></svg></span><b data-page-node-id="CHjXZHbiIOzFxwye1tPFYM">接入 MCP</b><span data-page-node-id="jEFEn7ukhPc1icF4Ra0ucg">为本地工具注册一个连接器</span></button>
           </div>
         </section>
 
         <!-- 会话 -->
-        <section class="view chat" id="chatView" hidden>
-          <div class="thread" id="thread"><div class="thread-inner" id="threadInner"></div></div>
+        <section class="view chat" id="chatView" hidden data-page-node-id="GRl7ZrqWqRIKFLXxseUtms">
+          <div class="thread" id="thread" data-page-node-id="N01ImBtXCQexfYNHNxTLfC"><div class="thread-inner" id="threadInner" data-page-node-id="Xul6HWUdxWoffMdMZJ2xZl"></div></div>
         </section>
       </div>
 
       <!-- 输入区 -->
-      <div class="dock" id="dock">
-        <div class="composer-wrap">
-          <div class="composer" id="composer">
-            <div class="chips">
-              <span class="chip ok"><i></i> 自动执行</span>
-              <span class="chip"><i></i> 默认工作区</span>
-              <span class="chip"><i></i> 上下文 · 12 文件</span>
+      <div class="dock" id="dock" data-page-node-id="ws9Ap43dfP7Uuspkq4V8Hb">
+        <div class="composer-wrap" data-page-node-id="tbt7xDiM2oE4wwEgPIvmJI">
+          <div class="composer" id="composer" data-page-node-id="s2YSXxTslcOObfXe3L7Wds">
+            <div class="chips" data-page-node-id="vyRFUgC77QWMKDGdtU1336">
+              <span class="chip ok" data-page-node-id="JdFfRnFO1BlThBAAw8SO2E"><i data-page-node-id="VsrKq78CTJH2SBj7K5oZeS"></i> 自动执行</span>
+              <span class="chip" data-page-node-id="kBT4JYC78wTKWrAlVjTfRi"><i data-page-node-id="bUv4Kjl6uVJP9m6FwyCR5c"></i> 默认工作区</span>
+              <span class="chip" data-page-node-id="5uaJcvWg4pYY0xTQtgbgfx"><i data-page-node-id="ajjLQ2igZNfzVapuamW0bZ"></i> 上下文 · 12 文件</span>
             </div>
-            <div class="input-zone">
+            <div class="input-zone" data-page-node-id="twXtNmC0O3lW0lzMXfKOsd">
               <textarea id="input" rows="1" spellcheck="false"></textarea>
-              <div class="ph" id="ph">让我去做<span class="rot" id="rot">
-                <span class="on">把侧边栏改成可折叠的</span>
-                <span>跑一遍构建，把失败的那道 gate 修好</span>
-                <span>读一下 ui-theme，补全深色 token</span>
+              <div class="ph" id="ph" data-page-node-id="h6b930TBd63tB8gkaFD9a7">让我去做<span class="rot" id="rot" data-page-node-id="CGGZ6qJH9QgQOGN4exJeyI">
+                <span class="on" data-page-node-id="DDE52R0Uau180sjaoZWbMK">把侧边栏改成可折叠的</span>
+                <span data-page-node-id="VCCNHI4BNii5IfrtrrEsBL">跑一遍构建，把失败的那道 gate 修好</span>
+                <span data-page-node-id="PihxJLlKCAWdc2XrwmygUp">读一下 ui-theme，补全深色 token</span>
               </span></div>
             </div>
-            <div class="composer-bar">
-              <button class="tool-btn" aria-label="附件"><svg width="15" height="15"><use href="#i-clip"/></svg></button>
-              <button class="tool-btn" aria-label="命令"><svg width="14" height="14"><use href="#i-cmd"/></svg></button>
-              <div class="bar-right">
-                <span class="chip" id="modelMini"><i></i> Magpie v4.1</span>
-                <button class="send" id="send" disabled aria-label="发送">
-                  <span class="pulse"></span>
-                  <svg width="15" height="15"><use href="#i-send"/></svg>
+            <div class="composer-bar" data-page-node-id="HTVxKhDYCjJey7HBTmmupD">
+              <button class="tool-btn" aria-label="附件" data-page-node-id="oUAl40fjrYgx2FebwmXBV3"><svg width="15" height="15" data-page-node-id="VQ4gF55BAmV2XpGv47PPtl"><use href="#i-clip" data-page-node-id="wWCmoSqce5wjt5AZLE8dGJ"/></svg></button>
+              <button class="tool-btn" aria-label="命令" data-page-node-id="1vroLPDffInvh35Ea37xJF"><svg width="14" height="14" data-page-node-id="mMzqsyETcMQOdpan3W5dpj"><use href="#i-cmd" data-page-node-id="jHWjoP7cCOKKLNWaznSPLE"/></svg></button>
+              <div class="bar-right" data-page-node-id="WBMChA7dArUdUXE9TobiOj">
+                <span class="chip" id="modelMini" data-page-node-id="2YEPZCsD16veiL2bm1TrxD"><i data-page-node-id="stwI4IDpusoLPHdBwIGxGw"></i> Magpie v4.1</span>
+                <button class="send" id="send" disabled aria-label="发送" data-page-node-id="22nx4zLmbkA8SlWITdSBU2">
+                  <span class="pulse" data-page-node-id="yv5ODDtgDdPOi7KV3iSNem"></span>
+                  <svg width="15" height="15" data-page-node-id="V9xpxtgCGawtKIOJFbOlDU"><use href="#i-send" data-page-node-id="xHlqOuaD67f9qX7T4d6i5u"/></svg>
                 </button>
               </div>
             </div>
           </div>
-          <div class="hint">
-            <span><b>⏎</b> 发送</span><span><b>⇧⏎</b> 换行</span><span><b>⌘K</b> 命令</span><span><b>@</b> 引用文件</span>
+          <div class="hint" data-page-node-id="rNL2L3ncTqxmLvYEegezd5">
+            <span data-page-node-id="aBUAPpzgw06wFBXwZuhk9W"><b data-page-node-id="25Fiph4sieTKCjUw2kC6FR">⏎</b> 发送</span><span data-page-node-id="WpSUwV2NFhU1TIzXVSC2Un"><b data-page-node-id="tIjYUbMi4LerizUEdOZAbt">⇧⏎</b> 换行</span><span data-page-node-id="peZcaBNPEv6SHrhxl67yie"><b data-page-node-id="ASYnCQZT6dcCAnzNistB86">⌘K</b> 命令</span><span data-page-node-id="9oh77aKNUimcVlrpc3hCZI"><b data-page-node-id="W9OT8mpy5AVlXdYRFbHb5h">@</b> 引用文件</span>
           </div>
         </div>
       </div>
     </main>
 
     <!-- ================= 右栏 ================= -->
-    <aside class="inspector" id="inspector">
-      <div class="insp-inner">
-        <div class="insp-head">
-          <svg width="14" height="14" style="color:#aeb8ff"><use href="#i-panel"/></svg>
+    <aside class="inspector" id="inspector" data-page-node-id="nQUNL4mFDicktek6CaAxsZ">
+      <div class="insp-inner" data-page-node-id="KKRkrzyfmNS7cADY1thwbw">
+        <div class="insp-head" data-page-node-id="uQDHoyryLsjz2MK0GnAen6">
+          <svg width="14" height="14" style="color:#aeb8ff" data-page-node-id="NLeytULtaHys1BtHKG563v"><use href="#i-panel" data-page-node-id="yBYdy7nC9x7XHcPecMbg8r"/></svg>
           运行面板
-          <span class="pill" id="runPill"><i></i> 待命</span>
+          <span class="pill" id="runPill" data-page-node-id="CvwFRwwrMEDxvmJ3CMOcFG"><i data-page-node-id="0q4R7exvyC1JVWdq9EqYP5"></i> 待命</span>
         </div>
 
-        <div class="card">
-          <div class="card-title">当前任务 <span class="n" id="taskPct">0%</span></div>
-          <div class="todo" data-todo="0"><span class="box"><svg width="8" height="8"><use href="#i-check"/></svg></span>分析侧边栏结构</div>
-          <div class="todo" data-todo="1"><span class="box"><svg width="8" height="8"><use href="#i-check"/></svg></span>重构组件 + 折叠状态</div>
-          <div class="todo" data-todo="2"><span class="box"><svg width="8" height="8"><use href="#i-check"/></svg></span>构建验证 10 道 gate</div>
-          <div class="meter">
-            <div class="row"><span>进度</span><b id="pctText">0%</b></div>
-            <div class="track"><i id="pctBar"></i></div>
+        <div class="card" data-page-node-id="DEfXm1KK6b2PqVkNKf1Roa">
+          <div class="card-title" data-page-node-id="D2YXclRJsynKTXGJ8a9uIM">当前任务 <span class="n" id="taskPct" data-page-node-id="HAlp7GoDw80viM1TQlQcFD">0%</span></div>
+          <div class="todo" data-todo="0" data-page-node-id="7bpG96uqittVGfzFWktkRh"><span class="box" data-page-node-id="pI2QWwRMSXMrEiIBeOBhRa"><svg width="8" height="8" data-page-node-id="VrewMQqmx7dF5eHimdvOhN"><use href="#i-check" data-page-node-id="haFzEzW8yZEJekuii2jCZO"/></svg></span>分析侧边栏结构</div>
+          <div class="todo" data-todo="1" data-page-node-id="lw8W85O8kgglF2UB9UGn9j"><span class="box" data-page-node-id="NCs6lZnEKHuQtzyoosnWOM"><svg width="8" height="8" data-page-node-id="gEePUJFWKCzCDcedvmffFn"><use href="#i-check" data-page-node-id="mBI7C32yohQQwAhS2pypAL"/></svg></span>重构组件 + 折叠状态</div>
+          <div class="todo" data-todo="2" data-page-node-id="dxxUaLIgGstIy5lf0dj4Jt"><span class="box" data-page-node-id="gY5rWr05Qn9lbvv36AoLVi"><svg width="8" height="8" data-page-node-id="GVScqA0MbkoggtqCQS73St"><use href="#i-check" data-page-node-id="MN35JUMBEPDtCVOo5diQca"/></svg></span>构建验证 10 道 gate</div>
+          <div class="meter" data-page-node-id="RX8ks0sxVN7m4gk7LIPRer">
+            <div class="row" data-page-node-id="qK3AFCesSySfG95IYrHtRg"><span data-page-node-id="FImvX7EvcXYzwhoqxHy8Vw">进度</span><b id="pctText" data-page-node-id="XmuG0wtdJxoC2mZoyrH2ee">0%</b></div>
+            <div class="track" data-page-node-id="3IdTMkDgSwRaZaDt4CZlVU"><i id="pctBar" data-page-node-id="KDeHqMp2C6codKtzjnhvgL"></i></div>
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-title">工具调用 <span class="n" id="toolCount">0</span></div>
-          <div class="feed" id="feed">
-            <div class="feed-item" style="opacity:.5"><span class="dot" style="background:#4b526e;box-shadow:none"></span><b>等待任务开始</b></div>
+        <div class="card" data-page-node-id="piGm5Er6mNKd5bI79E7eDc">
+          <div class="card-title" data-page-node-id="WYMqmtSbrxCj4ziKAF9H9v">工具调用 <span class="n" id="toolCount" data-page-node-id="JjleSkeBROFabsNsfrmGWw">0</span></div>
+          <div class="feed" id="feed" data-page-node-id="NB7kVBHo5oITfesytcz7lZ">
+            <div class="feed-item" style="opacity:.5" data-page-node-id="fETbfHyyCapXUVDeUThBUz"><span class="dot" style="background:#4b526e;box-shadow:none" data-page-node-id="x1Ft3ChIpdBmg5tdOfVCN6"></span><b data-page-node-id="O0CbvCnrV87vxDbIHo5lFc">等待任务开始</b></div>
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-title">上下文</div>
-          <div class="files">
-            <span class="file">Sidebar.tsx</span>
-            <span class="file">SidebarRoot.module.css</span>
-            <span class="file">panel-pins.ts</span>
-            <span class="file">AppFrame.tsx</span>
+        <div class="card" data-page-node-id="lJ2z0axuZF9QCp4nNVoPQ9">
+          <div class="card-title" data-page-node-id="G9ubXFgmDWxoxR3pPygBPK">上下文</div>
+          <div class="files" data-page-node-id="mHXSLGjMimkLmVgCSyml4L">
+            <span class="file" data-page-node-id="Ucb4YJR0wyqpDtK90fSPYS">Sidebar.tsx</span>
+            <span class="file" data-page-node-id="pQRDpy7NMuXTgw9BwzJ9yL">SidebarRoot.module.css</span>
+            <span class="file" data-page-node-id="mZARsQjhWxkCYtU39EmTQy">panel-pins.ts</span>
+            <span class="file" data-page-node-id="tUsp5Rh1R4GTCBkfcI3RsO">AppFrame.tsx</span>
           </div>
-          <div class="meter">
-            <div class="row"><span>占用</span><b id="ctxText">12.4k / 200k</b></div>
-            <div class="track"><i id="ctxBar" style="width:6%"></i></div>
+          <div class="meter" data-page-node-id="nDeKb45E7pEcglry3FKJSV">
+            <div class="row" data-page-node-id="UHktyHPO7uf1UZVa8fueDG"><span data-page-node-id="lGCfzl9Kfla7icMOAIZIM2">占用</span><b id="ctxText" data-page-node-id="L7UbgOGpZjRljy8I4McWjE">12.4k / 200k</b></div>
+            <div class="track" data-page-node-id="1FOFXDvnYE2tGrc7m9AhyW"><i id="ctxBar" style="width:6%" data-page-node-id="Guvkv9E8doYJt58nxw6bEf"></i></div>
           </div>
         </div>
 
-        <div class="insp-foot">
-          <span>上下文</span>
-          <span class="bar-mini"><i id="footBar" style="width:6%"></i></span>
-          <span id="footPct">6%</span>
+        <div class="insp-foot" data-page-node-id="GX3gfgJaz4lo5f1DeLEbKr">
+          <span data-page-node-id="ifVx0GQcxqN1ZGRT6XIJvA">上下文</span>
+          <span class="bar-mini" data-page-node-id="dnRkiByKoIV1zMfANWFwEf"><i id="footBar" style="width:6%" data-page-node-id="pK6K8YEHuNbVp6K44vcDg4"></i></span>
+          <span id="footPct" data-page-node-id="lzqnPyTzZ8N6DrDiT0YDFI">6%</span>
         </div>
       </div>
     </aside>
@@ -251,23 +254,23 @@
 </div>
 
 <!-- 命令面板 -->
-<div class="palette" id="palette">
-  <div class="pal" role="dialog" aria-label="命令面板">
-    <div class="pal-input">
-      <svg width="15" height="15" style="color:#8d95c6"><use href="#i-search"/></svg>
-      <input id="palInput" placeholder="输入命令或搜索会话…" />
-      <span class="kbd" style="color:#6b7190;font-size:10px">ESC</span>
+<div class="palette" id="palette" data-page-node-id="4tg3JHNwBBMmAKVXauu8qo">
+  <div class="pal" role="dialog" aria-label="命令面板" data-page-node-id="AL9uAHamT78W1g0FuwJ9mV">
+    <div class="pal-input" data-page-node-id="wFuKS8V5D4Lq5s46hGdxYR">
+      <svg width="15" height="15" style="color:#8d95c6" data-page-node-id="whEjmpAeWrQdag3tNjoANz"><use href="#i-search" data-page-node-id="vPzE23Xoh2eXNI4rh7jlLy"/></svg>
+      <input id="palInput" placeholder="输入命令或搜索会话…" data-page-node-id="LZn1NxllacAwSC1eubSHo6" />
+      <span class="kbd" style="color:#6b7190;font-size:10px" data-page-node-id="0qg29uj4Q3zgjY2OG6on2q">ESC</span>
     </div>
-    <div class="pal-list" id="palList"></div>
-    <div class="pal-foot"><span>↑↓ 选择</span><span>⏎ 执行</span><span>⌘K 关闭</span></div>
+    <div class="pal-list" id="palList" data-page-node-id="l9TMfBtlTCDVg5RrPOKRLm"></div>
+    <div class="pal-foot" data-page-node-id="umnV7UxyRa02tIweBQpGpR"><span data-page-node-id="ZoyuZlR82WqLoPDEQwwlOm">↑↓ 选择</span><span data-page-node-id="eIzHnNnHzR20LqIWsNHqf9">⏎ 执行</span><span data-page-node-id="kXQnBYCxmtqaqOcbzNs2TD">⌘K 关闭</span></div>
   </div>
 </div>
 
 <!-- 动效说明 -->
-<button class="motion-fab" id="motionFab"><span class="lamp"></span> MOTION · 12</button>
-<div class="drawer" id="drawer">
-  <div class="drawer-head">动效规范 <span>Aurora Glass</span><button class="x" id="drawerClose" aria-label="关闭">✕</button></div>
-  <div class="drawer-body" id="drawerBody"></div>
+<button class="motion-fab" id="motionFab" data-page-node-id="GdmShBBxXmzdWsAsTHjBvV"><span class="lamp" data-page-node-id="pBgpGhc5EyInTwEtkL5VGT"></span> MOTION · 14</button>
+<div class="drawer" id="drawer" data-page-node-id="BbIELbnRNUKtrycHr4l6WA">
+  <div class="drawer-head" data-page-node-id="3FzRlUojQzDWdw5C5F7M0Y">动效规范 <span data-page-node-id="SvcKE5WAmnyAdTqpNN9o0c">Neon Flow · 14</span><button class="x" id="drawerClose" aria-label="关闭" data-page-node-id="W2xWlQj0cla2deCPAJbLCr">✕</button></div>
+  <div class="drawer-body" id="drawerBody" data-page-node-id="4qxwmXXDnGo62eAVwF1OXt"></div>
 </div>
 
 <script src="app.js"></script>

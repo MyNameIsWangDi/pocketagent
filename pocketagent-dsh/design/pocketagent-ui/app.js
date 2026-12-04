@@ -1,5 +1,5 @@
 /* =============================================================
-   PocketAgent — Aurora Glass · 交互与动效
+   PocketAgent — Neon Flow · 交互与动效
    ============================================================= */
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
@@ -333,8 +333,8 @@
 
   function setRun(state) {
     const pill = runPill;
-    if (state === 'run') { pill.innerHTML = '<i></i> 运行中'; pill.style.color = '#b9c3ff'; pill.style.background = 'rgba(108,124,255,.12)'; pill.style.borderColor = 'rgba(108,124,255,.3)'; }
-    if (state === 'done') { pill.innerHTML = '<i></i> 已完成'; pill.style.color = '#96e7b6'; pill.style.background = 'rgba(74,222,128,.1)'; pill.style.borderColor = 'rgba(74,222,128,.22)'; }
+    if (state === 'run') { pill.innerHTML = '<i></i> 运行中'; pill.style.color = '#a9d8ff'; pill.style.background = 'rgba(46,167,255,.12)'; pill.style.borderColor = 'rgba(46,167,255,.3)'; }
+    if (state === 'done') { pill.innerHTML = '<i></i> 已完成'; pill.style.color = '#9df0e3'; pill.style.background = 'rgba(19,221,196,.1)'; pill.style.borderColor = 'rgba(19,221,196,.22)'; }
     if (state === 'idle') { pill.innerHTML = '<i></i> 待命'; pill.style.color = ''; pill.style.background = ''; pill.style.borderColor = ''; }
   }
 
@@ -525,18 +525,20 @@
   /* ---------------- 动效抽屉 ---------------- */
   const drawer = $('#drawer');
   const MOTION = [
-    ['环境极光漂移', '3 层径向渐变以 26–38s 交替位移与缩放，制造呼吸感', '26s / alternate'],
-    ['粒子星链', '58 个节点自由漂移，距离 <128px 自动连线，光标 120px 内排斥', '60fps canvas'],
+    ['环境极光漂移', '青蓝 / 紫罗兰 / 青绿三层径向光晕交替位移与缩放', '16–22s / alternate'],
+    ['能量核心呼吸', '渐变球浮动 + 轻微缩放，模拟脉冲节律', '5s / ease-in-out'],
+    ['双轨反向旋转', '内层轨道 9s 正向、外层轨道 26s 反向，持续运转', '9s / 26s linear'],
+    ['卫星点亮', '青绿亮点沿内层轨道公转并带辉光拖尾', '9s / linear'],
+    ['粒子星链', '节点自由漂移，距离 <128px 自动连线，光标靠近排斥', '60fps canvas'],
     ['光标聚光', '径向高光跟随指针，rAF 节流写入 CSS 变量', '320ms'],
-    ['输入框流光边', '@property 驱动 conic-gradient 角度旋转，mask 只保留 1px 描边', '6s 循环'],
-    ['发送按钮', '渐变扫光 + 水波扩散 + 上浮 1px', '900ms'],
+    ['输入框流光边', '@property 驱动 conic-gradient 旋转，青蓝→紫→青绿描边', '5s 循环'],
+    ['发送按钮', '三色渐变 + 上浮 + 水波扩散', '900ms'],
     ['消息入场', '位移 16px + 模糊 6px 收敛，逐条 60ms 错峰', '620ms'],
-    ['工具卡展开', '高度展开 + 进度条 0→100% + 状态灯切绿', '940ms'],
+    ['工具卡展开', '高度展开 + 进度条 0→100% + 状态灯点亮', '940ms'],
     ['打字机流式', '每 14ms 输出 2 字符，末尾渐隐光标', '14ms/字'],
     ['视图切换', '首页上浮模糊淡出，会话层上浮进入', '620ms'],
     ['右栏联动', '任务勾选、进度条、上下文占用同步推进', '1.2s'],
-    ['命令面板', '缩放 .97→1 + 位移 10px，背景 8px 模糊', '340ms'],
-    ['磁吸建议卡', '指针位置写入 --sx/--sy 驱动局部高光', '200ms']
+    ['命令面板与磁吸卡', '面板缩放淡入；指针位置驱动建议卡局部高光', '340ms']
   ];
   $('#drawerBody').innerHTML = MOTION.map((m, i) =>
     '<div class="mrow"><span class="idx">' + String(i + 1).padStart(2, '0') + '</span>' +
