@@ -1,0 +1,214 @@
+/* ============================================================
+   按钮 —— 恢复成原来的蓝色渐变样式
+   （只覆盖按钮，其余保持 dsh 深色配色）
+   ============================================================ */
+
+/* ---------------- 新建对话：蓝色渐变主按钮 ---------------- */
+
+.new-chat {
+  height: 40px;
+  border-radius: var(--r-control, 14px);
+  background: linear-gradient(135deg, #5b6fe9, #4a5fe0);
+  color: #fff;
+  font-weight: 600;
+  font-size: 13px;
+  border: none;
+  box-shadow: 0 8px 20px rgba(74, 95, 224, 0.34);
+  transition: transform 0.16s, box-shadow 0.16s;
+}
+.new-chat:hover {
+  background: linear-gradient(135deg, #6c7cf0, #5b6fe9);
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(74, 95, 224, 0.44);
+  color: #fff;
+}
+.new-chat:active { transform: translateY(0); }
+
+/* ---------------- 发送键：蓝色渐变圆按钮 ---------------- */
+
+.dsh-send {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #5b6fe9, #4a5fe0);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(74, 95, 224, 0.36);
+  transition: transform 0.15s, opacity 0.15s, box-shadow 0.15s;
+}
+.dsh-send:hover:not(:disabled) {
+  background: linear-gradient(135deg, #6c7cf0, #5b6fe9);
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px rgba(74, 95, 224, 0.46);
+}
+.dsh-send:disabled {
+  opacity: 0.35;
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
+}
+.dsh-send.stop {
+  background: linear-gradient(135deg, #ff7a5c, #f2634a);
+  box-shadow: 0 8px 20px rgba(255, 122, 92, 0.38);
+  opacity: 1;
+}
+
+/* ---------------- 工具标签：选中用品牌浅蓝 ---------------- */
+
+.dsh-tool.on {
+  background: rgba(74, 95, 224, 0.18);
+  color: #8fa3ff;
+  border-color: rgba(74, 95, 224, 0.34);
+  font-weight: 600;
+}
+.dsh-tool:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ds-label-secondary);
+}
+
+/* ---------------- 顶栏模式按钮：品牌色 ---------------- */
+
+.dsh-head-btn {
+  color: var(--ds-label-tertiary);
+  border-color: transparent;
+}
+.dsh-head-btn:hover {
+  background: rgba(74, 95, 224, 0.16);
+  border-color: rgba(74, 95, 224, 0.30);
+  color: #8fa3ff;
+}
+
+/* ---------------- 侧栏导航：选中品牌蓝底 ---------------- */
+
+.nav-item.active {
+  background: rgba(74, 95, 224, 0.20);
+  color: #8fa3ff;
+  font-weight: 600;
+}
+.nav-item.active .ico { color: #8fa3ff; }
+.nav-item.active .badge {
+  background: rgba(74, 95, 224, 0.26);
+  color: #a8b6ff;
+}
+
+/* ---------------- 会话项：选中品牌蓝 ---------------- */
+
+.conv-item.active { background: rgba(74, 95, 224, 0.16); }
+.conv-item.active .t { color: #a8b6ff; font-weight: 500; }
+.conv-item.active .dot { background: #6d86ff; }
+
+/* ---------------- 用户气泡：恢复蓝色渐变 ---------------- */
+
+.dsh-user-bubble {
+  background: linear-gradient(135deg, #5b6fe9, #4a5fe0);
+  color: #fff;
+  border: none;
+  border-radius: 16px 16px 5px 16px;
+  padding: 9px 13px;
+  box-shadow: 0 8px 20px rgba(74, 95, 224, 0.26);
+}
+
+/* ---------------- 侧栏 logo / 头像：蓝渐变 ---------------- */
+
+.sb-logo .orb {
+  width: 20px; height: 20px;
+  border-radius: 5px;
+  background: linear-gradient(140deg, #6c7cf0, #4a5fe0 58%, #4353c9);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(74, 95, 224, 0.4);
+}
+
+.sb-foot .avatar {
+  width: 24px; height: 24px;
+  border-radius: 6px;
+  background: linear-gradient(140deg, #5b6fe9, #4a5fe0);
+  color: #fff;
+  border: none;
+}
+
+/* ---------------- 标题栏品牌块：蓝渐变 ---------------- */
+
+.titlebar .tb-brand .mark {
+  width: 18px; height: 18px;
+  border-radius: 5px;
+  background: linear-gradient(140deg, #6c7cf0, #4a5fe0 55%, #7b8af5);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(74, 95, 224, 0.38);
+}
+
+/* ---------------- 通用按钮：primary 蓝渐变 ---------------- */
+
+.btn.primary {
+  background: linear-gradient(135deg, #5b6fe9, #4a5fe0);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(74, 95, 224, 0.30);
+}
+.btn.primary:hover {
+  background: linear-gradient(135deg, #6c7cf0, #5b6fe9);
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px rgba(74, 95, 224, 0.40);
+}
+
+.btn.outline:hover {
+  background: rgba(74, 95, 224, 0.12);
+  border-color: rgba(74, 95, 224, 0.34);
+  color: #8fa3ff;
+}
+
+/* ---------------- 开关 / 进度条：品牌色 ---------------- */
+
+.switch.on { background: #4a5fe0; }
+.bar > i { background: linear-gradient(90deg, #5b6fe9, #4a5fe0); }
+
+/* ---------------- pill：品牌浅蓝 ---------------- */
+
+.pill.blue {
+  background: rgba(74, 95, 224, 0.20);
+  color: #8fa3ff;
+}
+
+/* ---------------- 首页建议项：hover 品牌浅底 ---------------- */
+
+.dsh-home-item:hover {
+  background: rgba(74, 95, 224, 0.10);
+  border-color: rgba(74, 95, 224, 0.26);
+}
+.dsh-home-item:hover .ico { color: #8fa3ff; }
+
+/* ---------------- 折叠行：运行态品牌色 ---------------- */
+
+.dsh-disclosure[data-state='running'] .dsh-disclosure-label,
+.dsh-disclosure[data-state='running'] .dsh-disclosure-glyph {
+  color: #8fa3ff;
+}
+
+/* ---------------- 输入框焦点：品牌色描边 ---------------- */
+
+.dsh-composer:focus-within {
+  border-color: rgba(74, 95, 224, 0.55);
+  box-shadow: 0 0 0 3px rgba(74, 95, 224, 0.14);
+}
+
+/* ---------------- 右侧栏 tab 选中 ---------------- */
+
+.dsh-aside-tab.on {
+  background: rgba(74, 95, 224, 0.18);
+  color: #8fa3ff;
+  font-weight: 500;
+}
+
+/* ---------------- 浅色模式下同样保持品牌蓝 ---------------- */
+
+[data-theme="light"] .new-chat,
+[data-theme="light"] .dsh-send:not(.stop),
+[data-theme="light"] .btn.primary {
+  background: linear-gradient(135deg, #5b6fe9, #4a5fe0);
+  color: #fff;
+}
+[data-theme="light"] .dsh-user-bubble {
+  background: linear-gradient(135deg, #5b6fe9, #4a5fe0);
+  color: #fff;
+}
+[data-theme="light"] .nav-item.active {
+  background: #e9ebfd;
+  color: #4a5fe0;
+}

@@ -1,0 +1,182 @@
+/* ============================================================
+   旧页面（工具 / 设置 / 内核 / MCP / 用量 / 数据）的深色适配
+   —— 这些页面还引用旧的 --surface / --border 变量，
+      已在 styles-ds-dark.css 里重映射为官方暗色值。
+      这里只补几处仍写死的浅色。
+   ============================================================ */
+
+/* 面板 / 卡片：统一用官方 layer1 */
+.panel {
+  background: var(--ds-bg-layer1);
+  border: 1px solid var(--ds-border-l1);
+  box-shadow: none;
+}
+
+.item-card {
+  background: var(--ds-bg-layer1);
+  border: 1px solid var(--ds-border-l1);
+  box-shadow: none;
+}
+.item-card:hover {
+  border-color: var(--ds-border-l2);
+  box-shadow: none;
+}
+
+.kpi {
+  background: var(--ds-bg-layer1);
+  border: 1px solid var(--ds-border-l1);
+  box-shadow: none;
+}
+
+/* 输入 */
+.input, .select, .textarea {
+  background: var(--ds-bg-layer2);
+  border: 1px solid var(--ds-border-l2);
+  color: var(--ds-label-primary);
+}
+.input:focus, .select:focus, .textarea:focus {
+  background: var(--ds-bg-layer1);
+  border-color: var(--ds-border-l4);
+}
+.input::placeholder, .textarea::placeholder {
+  color: var(--ds-label-caption);
+}
+
+/* 按钮 */
+.btn.outline {
+  background: transparent;
+  border: 1px solid var(--ds-border-l2);
+  color: var(--ds-label-secondary);
+}
+.btn.outline:hover {
+  background: var(--ds-hover);
+  border-color: var(--ds-border-l4);
+  color: var(--ds-label-primary);
+}
+.btn.ghost { color: var(--ds-label-tertiary); }
+.btn.ghost:hover { background: var(--ds-hover); color: var(--ds-label-primary); }
+.btn.danger {
+  background: rgba(242, 90, 90, 0.14);
+  color: var(--ds-danger);
+}
+
+/* 空态提示 */
+.empty-hint {
+  background: var(--ds-bg-layer1);
+  border: 1px dashed var(--ds-border-l2);
+  color: var(--ds-label-caption);
+}
+
+/* 模态 */
+.overlay { background: rgba(0, 0, 0, 0.55); }
+.modal {
+  background: var(--ds-bg-layer2);
+  border: 1px solid var(--ds-border-l2);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+.modal-head {
+  background: var(--ds-bg-layer2);
+  border-bottom: 1px solid var(--ds-border-l1);
+}
+.modal-foot {
+  background: var(--ds-bg-layer2);
+  border-top: 1px solid var(--ds-border-l1);
+}
+
+/* 表格 */
+.tbl th { color: var(--ds-label-secondary); border-bottom: 1px solid var(--ds-border-l1); }
+.tbl td { border-bottom: 1px solid var(--ds-border-l1); color: var(--ds-label-primary); }
+
+/* 标签 */
+.pill {
+  background: var(--ds-bg-layer3);
+  color: var(--ds-label-secondary);
+}
+.pill.blue {
+  background: rgba(122, 170, 255, 0.14);
+  color: var(--ds-info);
+}
+.pill.green {
+  background: rgba(78, 209, 126, 0.14);
+  color: var(--ds-success);
+}
+.pill.orange {
+  background: rgba(247, 173, 49, 0.14);
+  color: var(--ds-warn);
+}
+.pill.red {
+  background: rgba(242, 90, 90, 0.14);
+  color: var(--ds-danger);
+}
+
+/* 开关轨道 */
+.switch { background: var(--ds-bg-layer3); }
+.switch.on { background: var(--ds-info); }
+
+/* 进度条 */
+.bar { background: var(--ds-bg-layer3); }
+.bar > i { background: var(--ds-label-primary); }
+.bar.coral > i { background: var(--ds-warn); }
+
+/* 分区标题 / 分隔线 */
+.divider { background: var(--ds-border-l1); }
+.section-head .st { color: var(--ds-label-primary); }
+.section-head .sd { color: var(--ds-label-caption); }
+.page-title { color: var(--ds-label-primary); }
+.page-desc { color: var(--ds-label-secondary); }
+
+/* 代码块 / 内嵌网页 */
+.html-frame {
+  background: var(--ds-bg-layer1);
+  border: 1px solid var(--ds-border-l1);
+}
+
+/* 小程序舞台 */
+.stage {
+  background: var(--ds-bg-layer1);
+  border: 1px solid var(--ds-border-l1);
+  box-shadow: none;
+}
+
+/* toast */
+.toast {
+  background: var(--ds-bg-layer2);
+  border: 1px solid var(--ds-border-l2);
+  color: var(--ds-label-primary);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.toast.err { border-color: rgba(242, 90, 90, 0.4); }
+.toast.ok { border-color: rgba(78, 209, 126, 0.4); }
+
+/* 滚动条 */
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+  background-clip: content-box;
+}
+
+/* 选中高亮 */
+::selection {
+  background: rgba(122, 170, 255, 0.30);
+  color: var(--ds-label-primary);
+}
+
+/* 侧栏分区 / 工作区（旧命名） */
+.sb-section { color: var(--ds-label-caption); }
+.sb-group-title { color: var(--ds-label-caption); }
+
+/* 快速提示 pill */
+.quick-pill {
+  background: transparent;
+  border: 1px solid var(--ds-border-l2);
+  color: var(--ds-label-tertiary);
+  box-shadow: none;
+}
+.quick-pill:hover {
+  background: var(--ds-hover);
+  border-color: var(--ds-border-l4);
+  color: var(--ds-label-primary);
+}

@@ -1,0 +1,47 @@
+{
+  "appId": "com.pocketagent.windows",
+  "productName": "PocketAgent",
+  "copyright": "Copyright © 2026 PocketAgent",
+  "directories": {
+    "output": "release",
+    "buildResources": "build"
+  },
+  "files": [
+    "electron/**/*",
+    "dist/**/*",
+    "build/icon.ico",
+    "package.json"
+  ],
+  "extraMetadata": {
+    "main": "electron/main.cjs"
+  },
+  "win": {
+    "target": [
+      { "target": "nsis", "arch": ["x64"] }
+    ],
+    "icon": "build/icon.ico",
+    "artifactName": "PocketAgent-Setup-${version}-${arch}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowElevation": true,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "PocketAgent",
+    "menuCategory": false,
+    "runAfterFinish": true,
+    "deleteAppDataOnUninstall": false,
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico",
+    "installerHeaderIcon": "build/icon.ico",
+    "language": "2052",
+    "installerLanguages": ["zh_CN"],
+    "displayLanguageSelector": false,
+    "include": "build/installer.nsh"
+  },
+  "portable": {
+    "artifactName": "PocketAgent-Portable-${version}.${ext}"
+  }
+}

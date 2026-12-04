@@ -1,0 +1,151 @@
+/* ============================================================
+   深色主题 —— 直接采用 dsh 官方 design-platform.css 的暗色别名
+   来源：packages/client/ui-theme/src/styles/design-platform.css
+        body[data-ds-dark-theme] 段（第 332 行起）
+
+   官方映射（static → 实际 RGB）：
+     bg-base      bluish-950  rgb(21,21,23)
+     bg-layer-1   bluish-875  rgb(35,35,36)
+     bg-layer-2   bluish-850  rgb(44,44,46)
+     bg-layer-3   bluish-800  rgb(53,54,56)
+     card-fill    neutral-850 rgb(33,33,35)
+     label-primary   bluish-50  rgb(249,250,251)
+     label-secondary bluish-300 rgb(207,211,214)
+     label-tertiary  bluish-400 rgb(173,178,184)
+     label-caption   bluish-600 rgb(129,133,140)
+     label-dimmed    bluish-750 rgb(67,69,74)
+     border-l1    rgba(255,255,255,.06)
+     border-l2    rgba(255,255,255,.12)
+     link         deepseek-400 rgb(122,170,255)
+     brand        bluish-50（暗色下品牌=近白）
+   ============================================================ */
+
+:root,
+[data-theme="dark"] {
+  /* ---- 表面层级 ---- */
+  --ds-bg-base: rgb(21, 21, 23);
+  --ds-bg-layer1: rgb(35, 35, 36);
+  --ds-bg-layer2: rgb(44, 44, 46);
+  --ds-bg-layer3: rgb(53, 54, 56);
+  --ds-card-fill: rgb(33, 33, 35);
+
+  /* ---- 文字层级 ---- */
+  --ds-label-primary: rgb(249, 250, 251);
+  --ds-label-secondary: rgb(207, 211, 214);
+  --ds-label-tertiary: rgb(173, 178, 184);
+  --ds-label-caption: rgb(129, 133, 140);
+  --ds-label-dimmed: rgb(67, 69, 74);
+
+  /* ---- 描边 ---- */
+  --ds-border-l1: rgba(255, 255, 255, 0.06);
+  --ds-border-l2: rgba(255, 255, 255, 0.12);
+  --ds-border-l4: rgba(255, 255, 255, 0.20);
+
+  /* ---- 交互态（官方用 neutral 灰，不是蓝）---- */
+  --ds-hover: rgba(232, 234, 237, 0.05);
+  --ds-hover-solid: rgba(232, 234, 237, 0.09);
+  --ds-selected: rgba(232, 234, 237, 0.11);
+
+  /* ---- 主按钮：暗色下是近白底 + 深字 ---- */
+  --ds-btn-primary: rgb(249, 250, 251);
+  --ds-btn-primary-text: rgb(53, 54, 56);
+  --ds-btn-primary-hover: rgb(207, 211, 214);
+
+  /* ---- 链接 / 强调：官方 deepseek-400 ---- */
+  --ds-info: rgb(122, 170, 255);
+  --ds-link: rgb(122, 170, 255);
+
+  /* ---- 语义色 ---- */
+  --ds-danger: rgb(242, 90, 90);
+  --ds-success: rgb(78, 209, 126);
+  --ds-warn: rgb(247, 173, 49);
+
+  --ds-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --ds-t: 0.18s;
+
+  /* ---- 兼容旧变量 ---- */
+  --bg: rgb(21, 21, 23);
+  --surface: rgb(35, 35, 36);
+  --surface-2: rgb(44, 44, 46);
+  --surface-3: rgb(53, 54, 56);
+  --rail: rgb(53, 54, 56);
+  --border: rgba(255, 255, 255, 0.12);
+  --border-soft: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.20);
+  --text: rgb(249, 250, 251);
+  --text-2: rgb(207, 211, 214);
+  --text-3: rgb(129, 133, 140);
+  --brand: rgb(122, 170, 255);
+  --brand-2: rgb(86, 134, 254);
+  --brand-soft: rgba(122, 170, 255, 0.14);
+  --brand-softest: rgba(122, 170, 255, 0.08);
+  --brand-line: rgba(122, 170, 255, 0.30);
+  --coral: rgb(255, 143, 116);
+  --coral-soft: rgba(255, 143, 116, 0.14);
+  --danger: rgb(242, 90, 90);
+  --danger-soft: rgba(242, 90, 90, 0.14);
+  --success: rgb(78, 209, 126);
+  --success-soft: rgba(78, 209, 126, 0.14);
+  --warn: rgb(247, 173, 49);
+  --warn-soft: rgba(247, 173, 49, 0.14);
+  --glass: rgb(35, 35, 36);
+  --glass-strong: rgb(35, 35, 36);
+  --shadow-sm: none;
+  --shadow: none;
+  --shadow-lg: none;
+}
+
+/* ---- 浅色（官方 light 段）---- */
+[data-theme="light"] {
+  --ds-bg-base: rgb(255, 255, 255);
+  --ds-bg-layer1: rgb(255, 255, 255);
+  --ds-bg-layer2: rgb(250, 250, 250);
+  --ds-bg-layer3: rgb(245, 245, 245);
+  --ds-card-fill: rgb(250, 250, 250);
+
+  --ds-label-primary: rgb(15, 17, 21);
+  --ds-label-secondary: rgb(97, 102, 107);
+  --ds-label-tertiary: rgb(129, 133, 140);
+  --ds-label-caption: rgb(173, 178, 184);
+  --ds-label-dimmed: rgb(202, 210, 219);
+
+  --ds-border-l1: rgba(0, 0, 0, 0.04);
+  --ds-border-l2: rgba(0, 0, 0, 0.10);
+  --ds-border-l4: rgba(0, 0, 0, 0.16);
+
+  --ds-hover: rgba(38, 49, 72, 0.06);
+  --ds-hover-solid: rgb(245, 245, 245);
+  --ds-selected: rgb(237, 237, 237);
+
+  --ds-btn-primary: rgb(15, 17, 21);
+  --ds-btn-primary-text: rgb(255, 255, 255);
+  --ds-btn-primary-hover: rgb(67, 69, 74);
+
+  --ds-info: rgb(86, 134, 254);
+  --ds-link: rgb(86, 134, 254);
+
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #fafafa;
+  --surface-3: #f5f5f5;
+  --rail: #ededed;
+  --border: rgba(0, 0, 0, 0.10);
+  --border-soft: rgba(0, 0, 0, 0.04);
+  --text: rgb(15, 17, 21);
+  --text-2: rgb(97, 102, 107);
+  --text-3: rgb(173, 178, 184);
+  --brand: rgb(86, 134, 254);
+  --brand-2: rgb(65, 118, 230);
+  --brand-soft: rgba(86, 134, 254, 0.10);
+  --brand-softest: rgba(86, 134, 254, 0.06);
+  --brand-line: rgba(86, 134, 254, 0.28);
+}
+
+/* ---- 全局底色 ---- */
+html, body, #root {
+  background: var(--ds-bg-base) !important;
+  color: var(--ds-label-primary);
+}
+
+.app { background: var(--ds-bg-base) !important; }
+.app::after { display: none !important; }

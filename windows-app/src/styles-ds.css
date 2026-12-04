@@ -1,0 +1,377 @@
+/* ============================================================
+   DeepSeek Harness 风格 · 首页（hero + composer）
+   取自其 design-platform.css 的真实令牌：
+     label-primary   #0F1115    label-secondary #61666B
+     label-tertiary  #81858C    label-caption   #ADB2B8
+     border-l2       rgba(0,0,0,.10)   border-l4 rgba(0,0,0,.16)
+     brand-primary   #0F1115（黑，不是蓝）
+     deepseek-450    #5686FE（仅信息强调）
+   字形：系统无衬线，标题 300，强调 500
+   ============================================================ */
+
+body[data-ds-dark-theme],
+[data-theme="dark"] {
+  --ds-label-primary: #f9fafb;
+  --ds-label-secondary: #cfd3d6;
+  --ds-label-tertiary: #adb2b8;
+  --ds-label-caption: #81858c;
+  --ds-bg-base: #151517;
+  --ds-bg-layer1: #232324;
+  --ds-bg-layer2: #2c2c2e;
+  --ds-bg-layer3: #353638;
+  --ds-border-l1: rgba(255, 255, 255, 0.06);
+  --ds-border-l2: rgba(255, 255, 255, 0.12);
+  --ds-border-l4: rgba(255, 255, 255, 0.20);
+  --ds-btn-primary: #f9fafb;
+  --ds-btn-primary-text: #0f1115;
+  --ds-btn-primary-hover: #ebeef2;
+  --ds-hover: rgba(255, 255, 255, 0.06);
+  --ds-hover-solid: #2c2c2e;
+  --ds-info: #7aaaff;
+}
+
+/* 注意：这些浅色令牌只在 [data-theme="light"] 生效。
+   之前写成裸 :root 会把 styles-ds-dark.css 的深色令牌全覆盖掉，
+   导致「切主题没有任何变化」。深色由 styles-ds-dark.css 提供，
+   浅色由 styles-ds-dark.css 的 [data-theme="light"] 段提供，
+   这里只兜底 dvh 等无关令牌。 */
+:root {
+  --ds-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --ds-t: 0.2s;
+}
+
+/* ---------------------------------------------------------- 首页容器 */
+
+.ds-home {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 48px 76px;
+  background: var(--ds-bg-base);
+  color: var(--ds-label-primary);
+  user-select: none;
+  animation: dsFade 0.45s var(--ds-ease) both;
+}
+@keyframes dsFade { from { opacity: 0; } to { opacity: 1; } }
+
+.ds-home-inner {
+  width: 100%;
+  max-width: 620px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 40px;
+}
+
+/* 品牌字标：极细，间距舒展 */
+.ds-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 34px;
+  animation: dsRise 0.55s var(--ds-ease) both;
+}
+.ds-brand .glyph {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--ds-label-primary);
+  color: var(--ds-bg-base);
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 500;
+}
+.ds-brand .word {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--ds-label-primary);
+}
+
+/* 标语：24px / 300，em 用 26px / 500 */
+.ds-tagline {
+  margin: 0 0 44px;
+  font-size: 24px;
+  font-weight: 300;
+  line-height: 40px;
+  text-align: center;
+  color: var(--ds-label-secondary);
+  letter-spacing: 0.01em;
+  animation: dsRise 0.55s var(--ds-ease) 0.05s both;
+}
+.ds-tagline em {
+  font-style: normal;
+  font-weight: 500;
+  font-size: 26px;
+  color: var(--ds-label-primary);
+  letter-spacing: 0;
+}
+
+@keyframes dsRise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------------------------------------------------------- 建议列表 */
+
+.ds-suggest {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: dsRise 0.55s var(--ds-ease) 0.1s both;
+}
+
+.ds-suggest-head {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ds-label-caption);
+  letter-spacing: 0.04em;
+  padding: 0 12px 10px;
+}
+
+.ds-suggest-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  text-align: left;
+  transition: background var(--ds-t) var(--ds-ease), border-color var(--ds-t) var(--ds-ease);
+  cursor: pointer;
+}
+.ds-suggest-item:hover {
+  background: var(--ds-hover);
+  border-color: var(--ds-border-l1);
+}
+.ds-suggest-item .ico {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  color: var(--ds-label-tertiary);
+  margin-top: 1px;
+}
+.ds-suggest-item:hover .ico { color: var(--ds-label-secondary); }
+.ds-suggest-item .tx { min-width: 0; flex: 1; }
+.ds-suggest-item .t1 {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+  color: var(--ds-label-primary);
+}
+.ds-suggest-item .t2 {
+  font-size: 13px;
+  font-weight: 300;
+  line-height: 20px;
+  color: var(--ds-label-tertiary);
+  margin-top: 1px;
+}
+
+/* --------------------------------------------------- 首页 composer */
+
+.ds-composer-wrap {
+  width: 100%;
+  max-width: 620px;
+  padding: 0;
+}
+
+.ds-composer {
+  border: 1px solid var(--ds-border-l2);
+  border-radius: 12px;
+  background: var(--ds-bg-base);
+  transition: border-color var(--ds-t) var(--ds-ease), box-shadow var(--ds-t) var(--ds-ease);
+  overflow: hidden;
+}
+.ds-composer:focus-within {
+  border-color: var(--ds-border-l4);
+  box-shadow: 0 0 0 3px rgba(15, 17, 21, 0.04);
+}
+
+.ds-composer textarea {
+  display: block;
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  padding: 14px 16px 6px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 24px;
+  font-weight: 400;
+  color: var(--ds-label-primary);
+  max-height: 180px;
+  overflow-y: auto;
+}
+.ds-composer textarea::placeholder { color: var(--ds-label-caption); }
+
+.ds-composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 8px 10px;
+}
+
+.ds-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--ds-label-tertiary);
+  background: transparent;
+  transition: background var(--ds-t) var(--ds-ease), color var(--ds-t) var(--ds-ease);
+  white-space: nowrap;
+}
+.ds-tool-btn:hover { background: var(--ds-hover); color: var(--ds-label-secondary); }
+.ds-tool-btn.on {
+  background: var(--ds-hover-solid);
+  color: var(--ds-label-primary);
+  border-color: var(--ds-border-l1);
+}
+
+.ds-send {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--ds-btn-primary);
+  color: var(--ds-btn-primary-text);
+  transition: background var(--ds-t) var(--ds-ease), opacity var(--ds-t) var(--ds-ease);
+  flex-shrink: 0;
+}
+.ds-send:hover:not(:disabled) { background: var(--ds-btn-primary-hover); }
+.ds-send:disabled { opacity: 0.24; cursor: not-allowed; }
+.ds-send.stop {
+  background: var(--ds-label-primary);
+  opacity: 0.9;
+}
+
+.ds-foot {
+  margin-top: 14px;
+  font-size: 11.5px;
+  font-weight: 300;
+  color: var(--ds-label-caption);
+  text-align: center;
+  letter-spacing: 0.01em;
+}
+
+/* 空态下整块占满，隐藏原来的顶栏分栏视觉 */
+.chat-head.ds-minimal {
+  border-bottom-color: var(--ds-border-l1);
+  background: var(--ds-bg-base);
+}
+
+@media (max-width: 720px) {
+  .ds-home { padding: 16px 20px 40px; }
+  .ds-tagline { font-size: 20px; line-height: 32px; }
+  .ds-tagline em { font-size: 22px; }
+}
+
+/* ============================================================
+   会话内：把气泡也统一到 DeepSeek 风格
+   用户消息 = 浅灰底 + 深色字（不是蓝渐变）
+   助手消息 = 无边框，直接排在页面上
+   ============================================================ */
+
+.bubble-user {
+  background: var(--ds-hover-solid);
+  color: var(--ds-label-primary);
+  border: 1px solid var(--ds-border-l1);
+  border-radius: 14px 14px 4px 14px;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.65;
+  font-weight: 400;
+  box-shadow: none;
+}
+
+.msg.user .av {
+  background: var(--ds-bg-layer3);
+  color: var(--ds-label-tertiary);
+  border: 1px solid var(--ds-border-l1);
+}
+
+.msg.assistant .av {
+  background: var(--ds-label-primary);
+  color: var(--ds-bg-base);
+  box-shadow: none;
+  border-radius: 8px;
+}
+
+.assistant-card {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.reasoning {
+  background: var(--ds-bg-layer2);
+  border: 1px solid var(--ds-border-l1);
+  border-radius: 10px;
+}
+.reasoning .rhead { color: var(--ds-label-secondary); font-weight: 500; }
+.reasoning .rbody { color: var(--ds-label-secondary); }
+
+.tool-row {
+  background: var(--ds-bg-layer2);
+  border: 1px solid var(--ds-border-l1);
+  border-radius: 8px;
+}
+.tool-row .ti { background: var(--ds-bg-layer3); color: var(--ds-label-tertiary); }
+.tool-row .tn { color: var(--ds-label-primary); font-weight: 500; }
+
+.chat-head {
+  background: var(--ds-bg-base);
+  border-bottom: 1px solid var(--ds-border-l1);
+}
+.chat-head .title { font-weight: 500; font-size: 14px; }
+.chat-head .sub { color: var(--ds-label-tertiary); font-weight: 300; }
+
+.chip {
+  background: transparent;
+  border: 1px solid var(--ds-border-l1);
+  color: var(--ds-label-tertiary);
+  font-weight: 400;
+}
+.chip:hover { background: var(--ds-hover); color: var(--ds-label-secondary); }
+.chip.on {
+  background: var(--ds-hover-solid);
+  border-color: var(--ds-border-l1);
+  color: var(--ds-label-primary);
+}
+
+.icon-btn:hover { background: var(--ds-hover); }
+
+.quick-pill {
+  background: transparent;
+  border: 1px solid var(--ds-border-l1);
+  color: var(--ds-label-tertiary);
+  box-shadow: none;
+  font-weight: 400;
+}
+.quick-pill:hover {
+  background: var(--ds-hover);
+  border-color: var(--ds-border-l2);
+  color: var(--ds-label-primary);
+}
+
+.chat-inner { padding: 26px 24px 16px; }
+
+.bubble-user + .ds-foot { color: var(--ds-label-caption); }

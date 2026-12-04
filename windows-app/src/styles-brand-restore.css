@@ -1,0 +1,370 @@
+/* ============================================================
+   品牌层 —— 按 dsh 官方行为（不是蓝色科技风）
+   关键认知：dsh 的「主按钮」在暗色下是【近白底 + 深字】，
+   蓝色只用于链接、焦点环、信息强调。
+   ============================================================ */
+
+/* ---------------- 标题栏 ---------------- */
+
+.titlebar {
+  background: var(--ds-bg-layer1);
+  border-bottom: 1px solid var(--ds-border-l1);
+}
+
+.titlebar .tb-brand {
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+  color: var(--ds-label-primary);
+}
+
+.titlebar .tb-brand .mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--ds-label-primary);
+  color: var(--ds-bg-base);
+  box-shadow: none;
+  font-size: 10px;
+}
+
+.titlebar .tb-sub {
+  color: var(--ds-label-caption);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  font-weight: 400;
+}
+
+.tb-btn {
+  width: 34px;
+  height: 26px;
+  border-radius: 5px;
+  color: var(--ds-label-tertiary);
+}
+.tb-btn:hover { background: var(--ds-hover); color: var(--ds-label-primary); }
+.tb-btn.close:hover { background: var(--ds-danger); color: #fff; }
+
+/* ---------------- 侧栏 logo ---------------- */
+
+.sb-logo .orb {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--ds-label-primary);
+  color: var(--ds-bg-base);
+  font-size: 10px;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.sb-logo .name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ds-label-primary);
+}
+
+.sb-logo .tag {
+  font-size: 10.5px;
+  color: var(--ds-label-caption);
+  font-weight: 300;
+}
+
+/* ---------------- 新建对话：描边按钮，不是蓝底 ---------------- */
+
+.new-chat {
+  height: 34px;
+  border-radius: 7px;
+  background: transparent;
+  border: 1px solid var(--ds-border-l2);
+  color: var(--ds-label-secondary);
+  font-weight: 400;
+  font-size: 12.5px;
+  box-shadow: none;
+  transition: background .14s, border-color .14s, color .14s;
+}
+.new-chat:hover {
+  background: var(--ds-hover);
+  border-color: var(--ds-border-l4);
+  color: var(--ds-label-primary);
+  transform: none;
+  box-shadow: none;
+}
+
+/* ---------------- 搜索框 ---------------- */
+
+.sb-search {
+  height: 30px;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ds-label-caption);
+}
+.sb-search:focus-within {
+  background: var(--ds-hover);
+  border-color: var(--ds-border-l2);
+}
+.sb-search input { color: var(--ds-label-primary); font-size: 12.5px; }
+.sb-search input::placeholder { color: var(--ds-label-caption); }
+
+/* ---------------- 导航：选中用 neutral 灰，不用蓝 ---------------- */
+
+.nav-item {
+  height: 30px;
+  border-radius: 6px;
+  color: var(--ds-label-secondary);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.nav-item:hover {
+  background: var(--ds-hover);
+  color: var(--ds-label-primary);
+}
+.nav-item.active {
+  background: var(--ds-selected);
+  color: var(--ds-label-primary);
+  font-weight: 500;
+}
+.nav-item.active .ico { color: var(--ds-label-primary); }
+
+.nav-item .badge {
+  font-size: 9.5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--ds-bg-layer3);
+  color: var(--ds-label-tertiary);
+  font-weight: 500;
+  line-height: 15px;
+}
+.nav-item.active .badge {
+  background: var(--ds-bg-layer2);
+  color: var(--ds-label-secondary);
+}
+.nav-item .ext-dot { background: var(--ds-info); }
+
+/* ---------------- 会话项 ---------------- */
+
+.conv-item {
+  padding: 5px 8px 5px 10px;
+  border-radius: 6px;
+}
+.conv-item:hover { background: var(--ds-hover); }
+.conv-item.active { background: var(--ds-selected); }
+
+.conv-item .dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--ds-label-dimmed);
+}
+.conv-item.active .dot { background: var(--ds-label-primary); }
+.conv-item.pinned .dot { background: var(--ds-success); }
+
+.conv-item .t {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--ds-label-secondary);
+}
+.conv-item.active .t {
+  color: var(--ds-label-primary);
+  font-weight: 500;
+}
+.conv-item .s {
+  font-size: 10.5px;
+  color: var(--ds-label-caption);
+  font-weight: 300;
+}
+.conv-item .running-pulse { background: var(--ds-info); }
+.conv-item .more { color: var(--ds-label-caption); }
+.conv-item .more:hover {
+  background: var(--ds-hover-solid);
+  color: var(--ds-label-primary);
+}
+
+/* ---------------- 侧栏底部 ---------------- */
+
+.sb-foot .avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--ds-bg-layer3);
+  color: var(--ds-label-secondary);
+  border: 1px solid var(--ds-border-l1);
+  font-size: 10px;
+  font-weight: 600;
+}
+.sb-foot .who .n {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ds-label-primary);
+}
+.sb-foot .who .m {
+  font-size: 10.5px;
+  color: var(--ds-label-caption);
+  font-weight: 300;
+}
+
+.sidebar .icon-btn {
+  color: var(--ds-label-tertiary);
+  border-radius: 5px;
+}
+.sidebar .icon-btn:hover {
+  background: var(--ds-hover);
+  color: var(--ds-label-primary);
+}
+
+/* ---------------- 发送键：官方是近白圆，不是蓝 ---------------- */
+
+.dsh-send {
+  width: 30px;
+  height: 30px;
+  border-radius: 99px;
+  background: var(--ds-btn-primary);
+  color: var(--ds-btn-primary-text);
+  box-shadow: none;
+  transition: background .13s, opacity .13s;
+}
+.dsh-send:hover:not(:disabled) {
+  background: var(--ds-btn-primary-hover);
+  transform: none;
+  box-shadow: none;
+}
+.dsh-send:disabled {
+  opacity: 0.22;
+  box-shadow: none;
+  transform: none;
+}
+.dsh-send.stop {
+  background: var(--ds-danger);
+  color: #fff;
+  opacity: 1;
+}
+
+/* ---------------- 工具标签：选中用 neutral ---------------- */
+
+.dsh-tool { color: var(--ds-label-caption); }
+.dsh-tool:hover {
+  background: var(--ds-hover);
+  color: var(--ds-label-secondary);
+}
+.dsh-tool.on {
+  background: var(--ds-selected);
+  color: var(--ds-label-primary);
+  border-color: var(--ds-border-l2);
+  font-weight: 500;
+}
+
+.dsh-head-btn {
+  color: var(--ds-label-tertiary);
+  border-color: transparent;
+}
+.dsh-head-btn:hover {
+  background: var(--ds-hover);
+  border-color: transparent;
+  color: var(--ds-label-primary);
+}
+
+/* ---------------- 用户气泡：中性深灰，不是蓝渐变 ---------------- */
+
+.dsh-user-bubble {
+  background: var(--ds-bg-layer2);
+  color: var(--ds-label-primary);
+  border: 1px solid var(--ds-border-l2);
+  border-radius: 12px;
+  padding: 9px 13px;
+  box-shadow: none;
+}
+
+.dsh-mini { color: var(--ds-label-caption); }
+.dsh-mini:hover {
+  background: var(--ds-hover);
+  color: var(--ds-label-primary);
+}
+.dsh-mini .ok { color: var(--ds-success); }
+.dsh-time { color: var(--ds-label-caption); }
+
+/* ---------------- 折叠行 ---------------- */
+
+.dsh-disclosure-row { color: var(--ds-label-tertiary); }
+.dsh-disclosure-row:hover {
+  background: var(--ds-hover);
+  color: var(--ds-label-secondary);
+}
+.dsh-disclosure[data-state='running'] .dsh-disclosure-label,
+.dsh-disclosure[data-state='running'] .dsh-disclosure-glyph {
+  color: var(--ds-info);
+}
+.dsh-disclosure[data-state='error'] .dsh-disclosure-label,
+.dsh-disclosure[data-state='error'] .dsh-disclosure-glyph {
+  color: var(--ds-danger);
+}
+
+/* ---------------- 首页 ---------------- */
+
+.dsh-home-item:hover {
+  background: var(--ds-hover);
+  border-color: var(--ds-border-l2);
+}
+.dsh-home-item:hover .ico { color: var(--ds-label-primary); }
+.dsh-home-item:hover .t1 { color: var(--ds-label-primary); }
+
+.dsh-home-mark .glyph {
+  background: var(--ds-label-primary);
+  color: var(--ds-bg-base);
+}
+
+/* ---------------- 输入框焦点：细白描边 + 极淡环 ---------------- */
+
+.dsh-composer:focus-within {
+  border-color: var(--ds-border-l4);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.045);
+}
+
+/* ---------------- 流式行 ---------------- */
+
+.dsh-running-icon { color: var(--ds-info); }
+.dsh-running { color: var(--ds-label-tertiary); }
+
+/* ---------------- 卡片 ---------------- */
+
+.dsh-card-host .pcard {
+  border-radius: 10px;
+  border: 1px solid var(--ds-border-l1);
+  box-shadow: none;
+  background: var(--ds-bg-layer1);
+}
+
+/* ---------------- 通用按钮 ---------------- */
+
+.btn.primary {
+  background: var(--ds-btn-primary);
+  color: var(--ds-btn-primary-text);
+  box-shadow: none;
+}
+.btn.primary:hover {
+  background: var(--ds-btn-primary-hover);
+  transform: none;
+}
+
+/* ---------------- 右侧栏 / aside 选中 ---------------- */
+
+.dsh-aside-tab.on {
+  background: var(--ds-selected);
+  color: var(--ds-label-primary);
+}
+
+/* ---------------- 深色下的浅色模式修正 ---------------- */
+
+[data-theme="light"] .dsh-send {
+  background: var(--ds-btn-primary);
+  color: var(--ds-btn-primary-text);
+}
+[data-theme="light"] .dsh-user-bubble {
+  background: var(--ds-bg-layer2);
+  color: var(--ds-label-primary);
+  border-color: var(--ds-border-l2);
+}
+[data-theme="light"] .nav-item.active {
+  background: var(--ds-selected);
+  color: var(--ds-label-primary);
+}

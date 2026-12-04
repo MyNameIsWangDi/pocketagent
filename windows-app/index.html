@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PocketAgent</title>
+    <!-- 首帧前先定主题，避免闪白；同时保证无 store 时也有正确底色 -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('pa-theme');
+          var t = saved === 'light' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme', t);
+          document.documentElement.style.colorScheme = t;
+          document.documentElement.style.background = t === 'light' ? '#ffffff' : 'rgb(21,21,23)';
+        } catch (e) { }
+      })();
+    </script>
+    <style>
+      html, body { margin: 0; background: rgb(21, 21, 23); }
+      html[data-theme="light"], html[data-theme="light"] body { background: #fff; }
+      /* 首屏骨架，避免白闪 */
+      #boot { position: fixed; inset: 0; background: inherit; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
