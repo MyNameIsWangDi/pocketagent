@@ -380,7 +380,7 @@ fun ChatThreadScreen(
                 if (conversationId in aiThinking) {
                     item(key = "ai_thinking") {
                         Column {
-                            AiTypingRow()
+                            AiTypingRow(aiThinking[conversationId] ?: "正在输入…")
                             Spacer(Modifier.height(12.dp))
                         }
                     }
@@ -807,7 +807,7 @@ private fun MessageRow(
 
 /** 「小助手正在输入…」的气泡，样式跟它的真消息一致，只是内容是提示。 */
 @Composable
-private fun AiTypingRow() {
+private fun AiTypingRow(text: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top
@@ -827,7 +827,7 @@ private fun AiTypingRow() {
                     .background(ImColors.aiBubble)
                     .padding(horizontal = 12.dp, vertical = 9.dp)
             ) {
-                Text(text = "正在输入…", color = ImColors.textSub, fontSize = 14.sp)
+                Text(text = text, color = ImColors.textSub, fontSize = 14.sp)
             }
         }
     }

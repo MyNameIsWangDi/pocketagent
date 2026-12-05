@@ -333,37 +333,25 @@ class SocialRepository private constructor(context: Context) {
     }
 
     /**
-     * 公开型 @小助手：服务端以 AI_BOT 账号把回答写进会话，双方都能看到。
-     * 返回值是回答文本（失败抛异常），调用方可以 fire-and-forget。
+     * 公开型 @小助手 的后半段：答案已经在客户端（带工具）算好，
+     * 交给服务端以 AI_BOT 身份落成一条真消息，会话双方都能看到。
      */
-    suspend fun askAi(
-        convId: String,
-        prompt: String,
-        apiKey: String,
-        baseUrl: String,
-        model: String
-    ): Result<String> = runCatching {
+    suspend fun postAiMessage(convId: String, text: String): Result<String> = runCatching {
         val res = call(
-            "ai.reply",
-            mapOf(
-                "convId" to convId,
-                "prompt" to prompt.trim(),
-                "apiKey" to apiKey,
-                "baseUrl" to baseUrl,
-                "model" to model
-            )
+            "ai.post",
+            mapOf("convId" to convId, "text" to text.trim())
         )
         val id = res["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val text = res["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val answer = res["text"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { text.trim() }
         val at = System.currentTimeMillis()
-        if (id.isNotBlank() && text.isNotBlank()) {
+        if (id.isNotBlank()) {
             val bot = SocialMessage(
                 id = id,
                 convId = convId,
                 fromUid = SocialConfig.AI_UID,
                 fromMe = false,
                 kind = "text",
-                text = text,
+                text = answer,
                 senderName = SocialConfig.AI_NAME,
                 senderSeed = 5,
                 createdAt = at
@@ -375,12 +363,12 @@ class SocialRepository private constructor(context: Context) {
             _conversations.update { list ->
                 list.map {
                     if (it.id == convId) {
-                        it.copy(lastText = "${SocialConfig.AI_NAME}：${text.take(40)}", lastAt = at)
+                        it.copy(lastText = "${SocialConfig.AI_NAME}：${answer.take(40)}", lastAt = at)
                     } else it
                 }.sortedByDescending { it.lastAt }
             }
         }
-        text
+        answer
     }
 
     suspend fun markRead(convId: String): Result<Unit> = runCatching {        call("chat.read", mapOf("convId" to convId))

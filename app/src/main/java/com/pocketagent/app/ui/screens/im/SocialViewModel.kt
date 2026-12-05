@@ -4,8 +4,11 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pocketagent.app.PocketAgentApp
+import com.pocketagent.app.agent.SocialChatAgent
+import com.pocketagent.app.data.model.ApiProfile
 import com.pocketagent.app.data.model.DefaultApiConfig
 import com.pocketagent.app.data.social.SocialApi
+import com.pocketagent.app.data.social.SocialConfig
 import com.pocketagent.app.data.social.SocialComment
 import com.pocketagent.app.data.social.SocialConversation
 import com.pocketagent.app.data.social.SocialFriendRequest
@@ -15,12 +18,14 @@ import com.pocketagent.app.data.social.SocialPost
 import com.pocketagent.app.data.social.SocialProfile
 import com.pocketagent.app.data.social.SocialRepository
 import com.pocketagent.app.data.social.SocialSearchUser
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 社交模块的 ViewModel：把 [SocialRepository] 的 StateFlow 交给界面，
@@ -183,40 +188,61 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- AI 小助手
 
-    /** 正在等 AI 回答的会话，用来显示「小助手正在输入…」 */
-    private val _aiThinking = MutableStateFlow<Set<String>>(emptySet())
-    val aiThinking: StateFlow<Set<String>> = _aiThinking.asStateFlow()
+    /** 正在跑 AI 的会话 → 当前动作文案（「正在联网搜索…」），用来显示气泡里的进度 */
+    private val _aiThinking = MutableStateFlow<Map<String, String>>(emptyMap())
+    val aiThinking: StateFlow<Map<String, String>> = _aiThinking.asStateFlow()
 
     /**
-     * 公开型 @小助手：回答会以「小助手」这个账号的消息落进会话，双方都能看到。
-     * 模型配置直接用本机设置里的默认模型（key 随请求带上服务端，不落在服务端）。
+     * 公开型 @小助手：本机用主对话同一套工具跑一轮（搜索/网页/算数/文件/小程序/MCP），
+     * 再把答案交给服务端以「小助手」账号落库，会话双方都能看到。
      */
     fun askAi(convId: String, prompt: String) {
-        if (_aiThinking.value.contains(convId)) return
+        if (_aiThinking.value.containsKey(convId)) return
         lastActivityAt = System.currentTimeMillis()
-        _aiThinking.value = _aiThinking.value + convId
+        _aiThinking.value = _aiThinking.value + (convId to "正在想…")
         viewModelScope.launch {
             try {
                 val app = getApplication<Application>() as? PocketAgentApp
-                val profile = app?.repository?.getDefaultProfile()
+                val stored = app?.repository?.getDefaultProfile()
                 // 没配过就用内置的默认模型，保证 @小助手 开箱能用
-                val apiKey = profile?.apiKey?.takeIf { it.isNotBlank() }
-                    ?: DefaultApiConfig.API_KEY
-                val baseUrl = profile?.baseUrl?.takeIf { it.isNotBlank() }
-                    ?: DefaultApiConfig.BASE_URL
-                val model = profile?.model?.takeIf { it.isNotBlank() }
-                    ?: DefaultApiConfig.MODEL
-                if (apiKey.isBlank()) {
+                val profile = ApiProfile(
+                    name = stored?.name ?: DefaultApiConfig.NAME,
+                    baseUrl = stored?.baseUrl?.takeIf { it.isNotBlank() } ?: DefaultApiConfig.BASE_URL,
+                    apiKey = stored?.apiKey?.takeIf { it.isNotBlank() } ?: DefaultApiConfig.API_KEY,
+                    model = stored?.model?.takeIf { it.isNotBlank() } ?: DefaultApiConfig.MODEL,
+                    temperature = stored?.temperature ?: 0.7f,
+                    maxTokens = 1024,
+                    supportsToolCalling = stored?.supportsToolCalling ?: true
+                )
+                if (profile.apiKey.isBlank()) {
                     _toast.value = "先在「设置 - 模型」里配好 API Key，小助手才能说话"
                     return@launch
                 }
-                repo.askAi(
-                    convId = convId,
-                    prompt = prompt,
-                    apiKey = apiKey,
-                    baseUrl = baseUrl,
-                    model = model
-                ).onFailure { report(it) }
+                if (app == null) {
+                    _toast.value = "AI 没启动成功，稍后再试"
+                    return@launch
+                }
+
+                // 带上前面的聊天记录当上下文（跳过我自己的 @ 召唤句和机器人自己的旧回答）
+                val history = repo.messages.value[convId].orEmpty()
+                    .filter { it.kind == "text" && !it.recalled && it.text.isNotBlank() }
+                    .filterNot { it.fromUid == SocialConfig.AI_UID }
+                    .takeLast(12)
+                    .map { (if (it.fromMe) "我" else it.senderName.ifBlank { "对方" }) to it.text }
+
+                val agent = SocialChatAgent(
+                    profile = profile,
+                    tools = app.toolRegistry,
+                    client = app.openAiClient
+                )
+                val reply = withContext(Dispatchers.IO) {
+                    agent.run(prompt = prompt, history = history) { status ->
+                        _aiThinking.value = _aiThinking.value + (convId to status)
+                    }
+                }
+                repo.postAiMessage(convId, reply.text).onFailure { report(it) }
+            } catch (e: Throwable) {
+                report(e)
             } finally {
                 _aiThinking.value = _aiThinking.value - convId
             }

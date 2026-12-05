@@ -990,6 +990,51 @@ async function actionAiReply(body, me) {
   return ok({ id: idOf(added), text: answer, left: Math.max(0, AI_DAILY_LIMIT - used - 1) })
 }
 
+async function actionAiPost(body, me) {
+  const convId = txt(body.convId, 80)
+  const conv = await isMember(convId, me._id)
+  if (!conv) return fail('FORBIDDEN', '不在这个会话里')
+
+  const text = txt(body.text, MAX_TEXT)
+  if (!text) return fail('EMPTY', '回答是空的')
+
+  const day = aiDayKey()
+  await ensureAiUsage()
+  const usageId = me._id + '_' + day
+  let used = 0
+  const usage = await db.collection(AI_USAGE).doc(usageId).get().catch(function () { return null })
+  if (usage && usage.data) used = num(usage.data.count, 0)
+  if (used >= AI_DAILY_LIMIT) return fail('AI_LIMIT', '今天的小助手额度用完了（每天 ' + AI_DAILY_LIMIT + ' 次）')
+
+  await ensureAiBot()
+
+  const now = Date.now()
+  const added = await db.collection(MSGS).add({
+    data: {
+      convId: convId,
+      fromUid: AI_BOT,
+      kind: 'text',
+      text: text,
+      createdAt: now,
+      recalled: false,
+      isBot: true,
+    },
+  })
+
+  const patch = { lastText: AI_NAME + '：' + text.slice(0, 40), lastAt: now }
+  ;(conv.members || []).forEach(function (uid) {
+    if (uid === me._id || uid === AI_BOT) return
+    patch['unread.' + uid] = num((conv.unread || {})[uid], 0) + 1
+  })
+  await db.collection(CONVS).doc(convId).update({ data: patch })
+
+  await db.collection(AI_USAGE).doc(usageId)
+    .set({ data: { uid: me._id, day: day, count: used + 1, updatedAt: now } })
+    .catch(function () {})
+
+  return ok({ id: idOf(added), text: text, left: Math.max(0, AI_DAILY_LIMIT - used - 1) })
+}
+
 async function actionAiBot(body, me) {
   await ensureAiBot()
   return ok({
@@ -1305,6 +1350,7 @@ const HANDLERS = {
   'chat.read': actionChatRead,
   'chat.recall': actionChatRecall,
   'ai.reply': actionAiReply,
+  'ai.post': actionAiPost,
   'ai.bot': actionAiBot,
   'chat.flag': actionSetConversationFlag,
   'group.create': actionGroupCreate,
