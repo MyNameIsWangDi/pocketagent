@@ -8,6 +8,7 @@ import com.pocketagent.app.data.social.SocialComment
 import com.pocketagent.app.data.social.SocialConversation
 import com.pocketagent.app.data.social.SocialFriendRequest
 import com.pocketagent.app.data.social.SocialMessage
+import com.pocketagent.app.data.social.SocialNearbyUser
 import com.pocketagent.app.data.social.SocialPost
 import com.pocketagent.app.data.social.SocialProfile
 import com.pocketagent.app.data.social.SocialRepository
@@ -48,21 +49,24 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
             repo.bootstrap().onFailure { report(it) }
             _loading.value = false
 
-            // 云开发按调用次数计资源点，这里刻意把轮询拉稀：
-            // 聊天页 6 秒拉一次消息、60 秒补一次会话列表；不在聊天页时 48 秒才拉一次列表。
+            // 轮询只打一个 sync 接口：会话/未读、好友申请、当前会话新消息一次带回。
+            // 聊天页 2 秒一轮（发出去和收进来都基本跟手），其余页面 5 秒一轮。
             var tick = 0
             while (isActive) {
-                delay(6_000)
-                tick++
                 val active = activeConvId
-                if (active != null) {
-                    repo.loadMessages(active)
-                    if (tick % 10 == 0) repo.refreshConversations()
-                } else if (tick % 8 == 0) {
-                    repo.refreshConversations()
-                }
+                delay(if (active != null) 2_000L else 5_000L)
+                tick++
+                repo.sync(active)
+                // 通讯录、广场这类不常变的数据低频补一次
+                if (tick % 24 == 0) repo.refreshFriends()
+                if (active == null && tick % 12 == 0) repo.refreshFeed()
             }
         }
+    }
+
+    /** 界面被切回前台、切 Tab 时立刻同步一次，不用等下一个轮询周期。 */
+    fun syncNow() {
+        viewModelScope.launch { repo.sync(activeConvId) }
     }
 
     // ---------------------------------------------------------------- 会话
@@ -72,6 +76,7 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             repo.loadMessages(convId).onFailure { report(it) }
             repo.markRead(convId)
+            repo.sync(convId)
         }
     }
 
@@ -85,6 +90,42 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
 
     fun sendText(convId: String, text: String) {
         viewModelScope.launch { repo.sendText(convId, text).onFailure { report(it) } }
+    }
+
+    fun sendVoice(convId: String, audio: ByteArray, seconds: Int, ext: String = "m4a") {
+        viewModelScope.launch { repo.sendVoice(convId, audio, seconds, ext).onFailure { report(it) } }
+    }
+
+    fun voiceUrl(fileId: String, onUrl: (String) -> Unit, onFail: () -> Unit) {
+        viewModelScope.launch {
+            repo.mediaUrl(fileId)
+                .onSuccess(onUrl)
+                .onFailure {
+                    report(it)
+                    onFail()
+                }
+        }
+    }
+
+    // ---------------------------------------------------------------- 附近
+
+    fun shareLocation(lat: Double, lng: Double, onDone: () -> Unit) {
+        viewModelScope.launch {
+            repo.shareLocation(lat, lng)
+                .onSuccess { onDone() }
+                .onFailure { report(it) }
+        }
+    }
+
+    fun nearby(onResult: (List<SocialNearbyUser>) -> Unit) {
+        viewModelScope.launch {
+            repo.nearby()
+                .onSuccess(onResult)
+                .onFailure {
+                    report(it)
+                    onResult(emptyList())
+                }
+        }
     }
 
     fun recall(convId: String, messageId: String) {

@@ -150,6 +150,38 @@ class SocialRepository private constructor(context: Context) {
         lock.withLock { ingestConversations(call("chat.list")) }
     }
 
+    /**
+     * 一次请求同步全套实时数据：会话列表（含未读）+ 好友申请 + 当前会话的新消息。
+     * 客户端轮询只调它，避免「会话列表 8 秒、消息 4 秒、申请不刷新」这种割裂。
+     */
+    suspend fun sync(convId: String? = null): Result<Unit> = runCatching {
+        lock.withLock {
+            val payload = HashMap<String, Any?>()
+            if (!convId.isNullOrBlank()) {
+                payload["convId"] = convId
+                val after = _messages.value[convId].orEmpty()
+                    .filterNot { it.id.startsWith("local_") }
+                    .maxOfOrNull { it.createdAt } ?: 0L
+                if (after > 0) payload["after"] = after
+            }
+            val res = call("sync", payload)
+            ingestConversations(res)
+            _requests.value = res.listOf<SocialFriendRequest>("requests")
+            if (!convId.isNullOrBlank()) {
+                val incoming = res.listOf<SocialMessage>("messages")
+                if (incoming.isNotEmpty()) {
+                    _messages.update { cache ->
+                        val merged = (cache[convId].orEmpty() + incoming)
+                            .distinctBy { it.id }
+                            .sortedBy { it.createdAt }
+                        cache + (convId to merged)
+                    }
+                    notifier.clear()
+                }
+            }
+        }
+    }
+
     suspend fun refreshFriends(): Result<Unit> = runCatching {
         _friends.value = call("friend.list").listOf<SocialFriend>("friends").map { it.profile }
         _requests.value = call("friend.requests").listOf<SocialFriendRequest>("requests")
@@ -357,6 +389,106 @@ class SocialRepository private constructor(context: Context) {
     suspend fun deletePost(postId: String): Result<Unit> = runCatching {
         call("feed.delete", mapOf("postId" to postId))
         _posts.update { list -> list.filterNot { it.id == postId } }
+    }
+
+    // ---------------------------------------------------------------- 语音
+
+    /**
+     * 发一条语音：先 base64 传到云函数换 fileId，再以 kind=voice 落消息。
+     * 本地先插一条乐观消息，界面上听得见「自己刚说的那句」立刻出现。
+     */
+    suspend fun sendVoice(
+        convId: String,
+        audio: ByteArray,
+        seconds: Int,
+        ext: String = "m4a"
+    ): Result<Unit> = runCatching {
+        if (audio.isEmpty()) return@runCatching Unit
+        val mine = _me.value
+        val localId = "local_" + System.currentTimeMillis()
+        val local = SocialMessage(
+            id = localId,
+            convId = convId,
+            fromUid = mine?.uid.orEmpty(),
+            fromMe = true,
+            kind = "voice",
+            voiceSeconds = seconds,
+            senderName = mine?.nickName.orEmpty(),
+            senderSeed = mine?.avatarSeed ?: 0,
+            createdAt = System.currentTimeMillis()
+        )
+        _messages.update { cache -> cache + (convId to (cache[convId].orEmpty() + local)) }
+
+        val payload = android.util.Base64.encodeToString(audio, android.util.Base64.NO_WRAP)
+        try {
+            val up = call("media.upload", mapOf("data" to payload, "ext" to ext))
+            val fileId = up["fileId"]?.jsonPrimitive?.contentOrNull
+                ?: throw SocialApi.ApiException("UPLOAD_FAILED", "语音上传失败")
+
+            val ack = call(
+                "chat.send",
+                mapOf(
+                    "convId" to convId,
+                    "kind" to "voice",
+                    "text" to "",
+                    "voiceSeconds" to seconds,
+                    "imageUrl" to fileId
+                )
+            )
+            val serverId = ack["id"]?.jsonPrimitive?.contentOrNull ?: localId
+            val serverAt = ack["createdAt"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
+
+            _messages.update { cache ->
+                val list = cache[convId].orEmpty().map {
+                    if (it.id == localId) {
+                        it.copy(id = serverId, createdAt = serverAt, imageUrl = fileId)
+                    } else it
+                }
+                cache + (convId to list)
+            }
+            _conversations.update { list ->
+                list.map {
+                    if (it.id == convId) {
+                        it.copy(lastText = "[语音] ${seconds}″", lastAt = serverAt, unread = 0)
+                    } else it
+                }.sortedByDescending { it.lastAt }
+            }
+            _unreadTotal.value = _conversations.value.sumOf { it.unread }
+            Unit
+        } catch (e: Throwable) {
+            _messages.update { cache ->
+                cache + (convId to cache[convId].orEmpty().filterNot { it.id == localId })
+            }
+            throw e
+        }
+    }
+
+    /** 播放前把 fileId 换成临时地址（同一 fileId 会缓存一小时，避免反复换）。 */
+    private val mediaUrlCache = mutableMapOf<String, Pair<String, Long>>()
+
+    suspend fun mediaUrl(fileId: String): Result<String> = runCatching {
+        if (fileId.isBlank()) throw SocialApi.ApiException("NO_MEDIA", "这条语音没有文件")
+        if (!fileId.startsWith("cloud://")) return@runCatching fileId
+        val cached = mediaUrlCache[fileId]
+        if (cached != null && System.currentTimeMillis() - cached.second < 50 * 60_000L) {
+            return@runCatching cached.first
+        }
+        val res = call("media.url", mapOf("fileId" to fileId))
+        val url = res["url"]?.jsonPrimitive?.contentOrNull
+            ?: throw SocialApi.ApiException("NO_URL", "取播放地址失败")
+        mediaUrlCache[fileId] = url to System.currentTimeMillis()
+        url
+    }
+
+    // ---------------------------------------------------------------- 附近
+
+    suspend fun shareLocation(lat: Double, lng: Double): Result<Unit> = runCatching {
+        call("user.location", mapOf("lat" to lat, "lng" to lng))
+        Unit
+    }
+
+    suspend fun nearby(limit: Int = 30): Result<List<SocialNearbyUser>> = runCatching {
+        call("user.nearby", mapOf("limit" to limit)).listOf<SocialNearbyUser>("users")
     }
 
     // ---------------------------------------------------------------- 资料

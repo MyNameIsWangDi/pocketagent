@@ -136,6 +136,9 @@ fun MessagesScreen(
     var showPlusMenu by remember { mutableStateOf(false) }
     var commentTarget by remember { mutableStateOf<SocialPost?>(null) }
     var feedOpen by remember { mutableStateOf(false) }
+    // 发现页里点进去的三个二级页：看看 / 扫一扫 / 附近
+    var explore by remember { mutableStateOf("") }
+    var addFriendSeed by remember { mutableStateOf("") }
 
     fun tip(message: String) {
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
@@ -145,6 +148,11 @@ fun MessagesScreen(
         val message = toast ?: return@LaunchedEffect
         tip(message)
         viewModel.consumeToast()
+    }
+
+    // 切 Tab、回到这个页面时立刻同步一次，好友申请/未读不用等轮询
+    LaunchedEffect(tab, feedOpen, explore) {
+        viewModel.syncNow()
     }
 
     // 朋友圈是从「发现」点进去的一层，保持顶栏能退回来
@@ -162,6 +170,43 @@ fun MessagesScreen(
             PostComposerDialog(
                 onDismiss = { showComposer = false },
                 onPublish = { text -> viewModel.publishPost(text) { showComposer = false } }
+            )
+        }
+        commentTarget?.let { post ->
+            CommentsDialog(
+                post = post,
+                onLoad = { callback -> viewModel.loadComments(post.id, callback) },
+                onSend = { text, done -> viewModel.comment(post.id, text, done) },
+                onDismiss = { commentTarget = null }
+            )
+        }
+        return
+    }
+
+    if (explore.isNotBlank()) {
+        when (explore) {
+            "look" -> LookPage(
+                posts = posts,
+                me = me,
+                onBack = { explore = "" },
+                onLike = { viewModel.toggleLike(it) },
+                onComment = { commentTarget = it }
+            )
+
+            "scan" -> ScanPage(
+                onBack = { explore = "" },
+                onScanned = { value ->
+                    explore = ""
+                    addFriendSeed = value
+                    showAddFriend = true
+                }
+            )
+
+            else -> NearbyPage(
+                viewModel = viewModel,
+                onBack = { explore = "" },
+                onOpenChat = onOpenChat,
+                onTip = { tip(it) }
             )
         }
         commentTarget?.let { post ->
@@ -235,7 +280,15 @@ fun MessagesScreen(
 
                 2 -> DiscoverPane(
                     onOpenFeed = { feedOpen = true },
-                    onTodo = { tip("$it · 下一阶段再做") }
+                    onOpen = { label ->
+                        explore = when (label) {
+                            "看一看" -> "look"
+                            "扫一扫" -> "scan"
+                            "附近" -> "nearby"
+                            else -> ""
+                        }
+                        if (explore.isBlank()) tip("$label · 下一阶段再做")
+                    }
                 )
 
                 3 -> MePane(
@@ -269,7 +322,11 @@ fun MessagesScreen(
 
     if (showAddFriend) {
         AddFriendDialog(
-            onDismiss = { showAddFriend = false },
+            initial = addFriendSeed,
+            onDismiss = {
+                showAddFriend = false
+                addFriendSeed = ""
+            },
             onSearch = { keyword, callback -> viewModel.searchUsers(keyword, callback) },
             onRequest = { uid, done -> viewModel.requestFriend(uid, done) }
         )
@@ -327,7 +384,7 @@ fun MessagesScreen(
 // ------------------------------------------------------------------ 顶栏
 
 @Composable
-private fun ImTopBar(
+internal fun ImTopBar(
     title: String,
     onBack: () -> Unit,
     trailing: @Composable () -> Unit
@@ -640,7 +697,7 @@ private fun ContactsPane(
 ) {
     val grouped = remember(friends) {
         friends
-            .sortedBy { it.nickName.ifBlank { "#" } }
+            .sortedWith { a, b -> zhCollator.compare(a.nickName, b.nickName) }
             .groupBy { pinyinInitial(it.nickName) }
             .toSortedMap()
     }
@@ -817,7 +874,7 @@ private fun EntryRow(
 // ------------------------------------------------------------------ 发现
 
 @Composable
-private fun DiscoverPane(onOpenFeed: () -> Unit, onTodo: (String) -> Unit) {
+private fun DiscoverPane(onOpenFeed: () -> Unit, onOpen: (String) -> Unit) {
     val groups = remember {
         listOf(
             listOf(EntrySpec("朋友圈", Icons.Outlined.Public, ImColors.iconGreen)),
@@ -850,7 +907,7 @@ private fun DiscoverPane(onOpenFeed: () -> Unit, onTodo: (String) -> Unit) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                if (spec.label == "朋友圈") onOpenFeed() else onTodo(spec.label)
+                                if (spec.label == "朋友圈") onOpenFeed() else onOpen(spec.label)
                             }
                             .padding(horizontal = 16.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -940,7 +997,7 @@ private fun FeedPage(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PostRow(
+internal fun PostRow(
     post: SocialPost,
     selfUid: String,
     onLike: () -> Unit,
@@ -1243,7 +1300,7 @@ private fun ImTabBar(current: Int, unread: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun ImEmptyState(title: String, subtitle: String, action: Pair<String, () -> Unit>) {
+internal fun ImEmptyState(title: String, subtitle: String, action: Pair<String, () -> Unit>) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1258,24 +1315,49 @@ private fun ImEmptyState(title: String, subtitle: String, action: Pair<String, (
     }
 }
 
-/** 通讯录的字母分组：英文名取大写首字母，中文名与其余字符归到 #。 */
+/** 通讯录的字母分组：中文按拼音首字母（用 ICU 排序规则取区间），英文取大写首字母，其余归到 #。 */
+private val initialBoundaries = listOf(
+    'A' to "阿", 'B' to "八", 'C' to "擦", 'D' to "搭", 'E' to "蛾", 'F' to "发",
+    'G' to "噶", 'H' to "哈", 'J' to "击", 'K' to "喀", 'L' to "垃", 'M' to "妈",
+    'N' to "拿", 'O' to "哦", 'P' to "啪", 'Q' to "期", 'R' to "然", 'S' to "撒",
+    'T' to "塌", 'W' to "挖", 'X' to "昔", 'Y' to "压", 'Z' to "匝"
+)
+
+private val zhCollator: java.text.Collator = java.text.Collator.getInstance(Locale.CHINA)
+
 private fun pinyinInitial(name: String): String {
     val first = name.trim().firstOrNull() ?: return "#"
     if (first in 'A'..'Z' || first in 'a'..'z') {
         return first.uppercase(Locale.getDefault())
     }
-    return "#"
+    if (first.code < 0x4E00 || first.code > 0x9FFF) return "#"
+    var hit = "#"
+    var low = 0
+    var high = initialBoundaries.size - 1
+    while (low <= high) {
+        val mid = (low + high) / 2
+        val (letter, boundary) = initialBoundaries[mid]
+        val cmp = zhCollator.compare(boundary, first.toString())
+        if (cmp <= 0) {
+            hit = letter.toString()
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    return hit
 }
 
 // ------------------------------------------------------------------ 弹窗
 
 @Composable
 private fun AddFriendDialog(
+    initial: String,
     onDismiss: () -> Unit,
     onSearch: (String, (List<SocialSearchUser>) -> Unit) -> Unit,
     onRequest: (String, (String) -> Unit) -> Unit
 ) {
-    var keyword by remember { mutableStateOf("") }
+    var keyword by remember { mutableStateOf(initial) }
     var searching by remember { mutableStateOf(false) }
     val results = remember { mutableStateListOf<SocialSearchUser>() }
     var sentTip by remember { mutableStateOf("") }

@@ -1,9 +1,16 @@
 package com.pocketagent.app.ui.screens.im
 
+import android.content.Context
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +53,7 @@ import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -68,6 +76,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -88,6 +97,9 @@ import com.pocketagent.app.ui.components.imBubbleShape
 import com.pocketagent.app.ui.components.imDayLabel
 import com.pocketagent.app.ui.components.imEmojiCatalog
 import com.pocketagent.app.ui.components.imShouldShowTime
+import java.io.File
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * 单聊 / 群聊会话页，视觉按微信来：灰底、白与浅绿两种气泡、输入栏贴底。
@@ -117,12 +129,37 @@ fun ChatThreadScreen(
     var input by remember { mutableStateOf("") }
     var panel by remember { mutableStateOf(0) } // 0 无 · 1 表情 · 2 更多
     var voiceMode by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var playingId by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+
+    val recorder = remember { VoiceRecorder(context) }
+    val player = remember { MediaPlayer() }
+    var voiceGranted by remember { mutableStateOf(false) }
 
     fun tip(message: String) {
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    val askVoice = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        voiceGranted = granted
+        if (granted) {
+            voiceMode = true
+            tip("按住说话，松开发送")
+        } else {
+            tip("没有麦克风权限，语音发不出去")
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            recorder.cancel()
+            runCatching { player.release() }
+        }
     }
 
     LaunchedEffect(conversationId) {
@@ -140,6 +177,36 @@ fun ChatThreadScreen(
         if (messages.isNotEmpty()) {
             runCatching { listState.animateScrollToItem(messages.lastIndex) }
         }
+    }
+
+    fun toggleVoice(target: SocialMessage) {
+        if (playingId == target.id) {
+            runCatching { player.stop() }
+            playingId = ""
+            return
+        }
+        viewModel.voiceUrl(
+            target.imageUrl,
+            onUrl = { url ->
+                runCatching {
+                    player.reset()
+                    player.setDataSource(url)
+                    player.setOnCompletionListener { playingId = "" }
+                    player.setOnErrorListener { _, _, _ ->
+                        playingId = ""
+                        tip("这条语音播不了")
+                        true
+                    }
+                    player.prepare()
+                    player.start()
+                    playingId = target.id
+                }.onFailure {
+                    playingId = ""
+                    tip("这条语音播不了")
+                }
+            },
+            onFail = { playingId = "" }
+        )
     }
 
     Column(
@@ -279,11 +346,13 @@ fun ChatThreadScreen(
                         MessageRow(
                             message = message,
                             conversation = conversation,
+                            playing = playingId == message.id,
                             onRecall = { viewModel.recall(conversationId, message.id) },
                             onCopy = { text ->
                                 clipboard.setText(AnnotatedString(text))
                                 tip("已复制")
-                            }
+                            },
+                            onPlayVoice = { target -> toggleVoice(target) }
                         )
                         Spacer(Modifier.height(12.dp))
                     }
@@ -402,8 +471,15 @@ fun ChatThreadScreen(
             ) {
                 IconButton(
                     onClick = {
-                        voiceMode = !voiceMode
-                        panel = 0
+                        if (voiceMode) {
+                            voiceMode = false
+                            panel = 0
+                        } else if (voiceGranted) {
+                            voiceMode = true
+                            panel = 0
+                        } else {
+                            askVoice.launch(android.Manifest.permission.RECORD_AUDIO)
+                        }
                     },
                     modifier = Modifier.size(34.dp)
                 ) {
@@ -422,11 +498,38 @@ fun ChatThreadScreen(
                             .weight(1f)
                             .height(38.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(ImColors.surface)
-                            .clickable { tip("按住说话 · 下一阶段再做") },
+                            .background(if (recording) ImColors.press else ImColors.surface)
+                            .pointerInput(voiceGranted) {
+                                detectTapGestures(
+                                    onPress = {
+                                        val started = recorder.start()
+                                        recording = started
+                                        if (!started) {
+                                            tip("麦克风被占用，稍后再试")
+                                        }
+                                        tryAwaitRelease()
+                                        recording = false
+                                        val result = recorder.stop()
+                                        if (result == null) {
+                                            tip("说话时间太短")
+                                        } else {
+                                            val (bytes, seconds) = result
+                                            if (seconds < 1) {
+                                                tip("说话时间太短")
+                                            } else {
+                                                viewModel.sendVoice(conversationId, bytes, seconds)
+                                            }
+                                        }
+                                    }
+                                )
+                            },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("按住 说话", color = ImColors.text, fontSize = 14.sp)
+                        Text(
+                            text = if (recording) "松开发送" else "按住 说话",
+                            color = if (recording) ImColors.greenText else ImColors.text,
+                            fontSize = 14.sp
+                        )
                     }
                 } else {
                     Box(
@@ -513,8 +616,10 @@ fun ChatThreadScreen(
 private fun MessageRow(
     message: SocialMessage,
     conversation: SocialConversation?,
+    playing: Boolean,
     onRecall: () -> Unit,
-    onCopy: (String) -> Unit
+    onCopy: (String) -> Unit,
+    onPlayVoice: (SocialMessage) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
@@ -561,54 +666,83 @@ private fun MessageRow(
             }
 
             Box {
-                Box(
-                    modifier = Modifier
-                        .clip(imBubbleShape(fromMe))
-                        .background(if (fromMe) ImColors.selfBubble else ImColors.surface)
-                        .combinedClickable(
-                            onClick = {},
-                            onLongClick = {
-                                if (message.text.isNotBlank()) {
-                                    clipboard.setText(AnnotatedString(message.text))
+                if (message.kind == "voice") {
+                    // 微信的语音条：宽度跟时长走，点一下播，正在播时图标换成实心
+                    val seconds = message.voiceSeconds.coerceAtLeast(1)
+                    Row(
+                        modifier = Modifier
+                            .clip(imBubbleShape(fromMe))
+                            .background(if (fromMe) ImColors.selfBubble else ImColors.surface)
+                            .combinedClickable(
+                                onClick = { onPlayVoice(message) },
+                                onLongClick = { menuOpen = true }
+                            )
+                            .height(38.dp)
+                            .width((90 + min(seconds, 30) * 3).dp)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = if (fromMe) Arrangement.End else Arrangement.Start
+                    ) {
+                        if (!fromMe) {
+                            VoiceGlyph(playing)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = "$seconds″",
+                            color = ImColors.text,
+                            fontSize = 15.sp
+                        )
+                        if (fromMe) {
+                            Spacer(Modifier.width(6.dp))
+                            VoiceGlyph(playing)
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .clip(imBubbleShape(fromMe))
+                            .background(if (fromMe) ImColors.selfBubble else ImColors.surface)
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = {
+                                    if (message.text.isNotBlank()) {
+                                        clipboard.setText(AnnotatedString(message.text))
+                                    }
+                                    menuOpen = true
                                 }
-                                menuOpen = true
-                            }
-                        )
-                        .padding(horizontal = 12.dp, vertical = 9.dp)
-                ) {
-                    val textColor = if (fromMe) ImColors.text else ImColors.text
-                    when (message.kind) {
-                        "image" -> Text(
-                            text = "🖼 " + message.imageLabel.ifBlank { "图片" },
-                            color = textColor,
-                            fontSize = 15.sp
-                        )
+                            )
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                    ) {
+                        val textColor = ImColors.text
+                        when (message.kind) {
+                            "image" -> Text(
+                                text = "🖼 " + message.imageLabel.ifBlank { "图片" },
+                                color = textColor,
+                                fontSize = 15.sp
+                            )
 
-                        "voice" -> Text(
-                            text = "🎤 ${message.voiceSeconds}″",
-                            color = textColor,
-                            fontSize = 15.sp
-                        )
+                            "transfer" -> Text(
+                                text = "💰 转账 ${message.amount}",
+                                color = textColor,
+                                fontSize = 15.sp
+                            )
 
-                        "transfer" -> Text(
-                            text = "💰 转账 ${message.amount}",
-                            color = textColor,
-                            fontSize = 15.sp
-                        )
-
-                        else -> Text(text = message.text, color = textColor, fontSize = 16.sp)
+                            else -> Text(text = message.text, color = textColor, fontSize = 16.sp)
+                        }
                     }
                 }
 
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("复制") },
-                        onClick = {
-                            menuOpen = false
-                            if (message.text.isNotBlank()) onCopy(message.text)
-                        }
-                    )
-                    if (fromMe && message.text.isNotBlank()) {
+                    if (message.kind != "voice") {
+                        DropdownMenuItem(
+                            text = { Text("复制") },
+                            onClick = {
+                                menuOpen = false
+                                if (message.text.isNotBlank()) onCopy(message.text)
+                            }
+                        )
+                    }
+                    if (fromMe) {
                         DropdownMenuItem(
                             text = { Text("撤回", color = ImColors.iconRed) },
                             onClick = {
@@ -625,6 +759,76 @@ private fun MessageRow(
             Spacer(Modifier.width(8.dp))
             ImAvatar(text = "我", seed = 9, size = 40.dp)
         }
+    }
+}
+
+@Composable
+private fun VoiceGlyph(playing: Boolean) {
+    Icon(
+        imageVector = Icons.Outlined.VolumeUp,
+        contentDescription = null,
+        tint = if (playing) ImColors.greenText else ImColors.text,
+        modifier = Modifier.size(18.dp)
+    )
+}
+
+/** 按住说话用的录音器：写进 cacheDir，松手读出字节删文件，不做长期留档。 */
+private class VoiceRecorder(private val context: Context) {
+    private var recorder: MediaRecorder? = null
+    private var file: File? = null
+    private var startedAt = 0L
+
+    fun start(): Boolean {
+        cancel()
+        return runCatching {
+            val target = File(context.cacheDir, "voice_${System.currentTimeMillis()}.m4a")
+            val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioSamplingRate(44_100)
+            r.setAudioEncodingBitRate(64_000)
+            r.setOutputFile(target.absolutePath)
+            r.prepare()
+            r.start()
+            recorder = r
+            file = target
+            startedAt = System.currentTimeMillis()
+            true
+        }.getOrDefault(false)
+    }
+
+    /** 返回 (字节, 秒)；太短、录音失败或没有声音数据都返回 null。 */
+    fun stop(): Pair<ByteArray, Int>? {
+        val r = recorder ?: return null
+        recorder = null
+        val target = file
+        file = null
+        val seconds = ((System.currentTimeMillis() - startedAt) / 1000L).toInt()
+        val stopped = runCatching { r.stop() }.isSuccess
+        runCatching { r.release() }
+        if (!stopped || target == null || !target.exists()) {
+            target?.delete()
+            return null
+        }
+        val bytes = runCatching { target.readBytes() }.getOrNull()
+        target.delete()
+        if (bytes == null || bytes.isEmpty()) return null
+        return bytes to seconds
+    }
+
+    fun cancel() {
+        val r = recorder ?: return
+        recorder = null
+        runCatching { r.stop() }
+        runCatching { r.release() }
+        file?.delete()
+        file = null
     }
 }
 

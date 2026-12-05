@@ -623,11 +623,15 @@ async function actionChatMessages(body, me) {
   if (!conv) return fail('FORBIDDEN', '不在这个会话里')
   const limit = Math.min(num(body.limit, PAGE), 100)
   const before = num(body.before, 0)
-  const query = before > 0
-    ? db.collection(MSGS).where({ convId: convId, createdAt: _.lt(before) })
-    : db.collection(MSGS).where({ convId: convId })
-  const res = await query.orderBy('createdAt', 'desc').limit(limit).get()
-  const rows = (res.data || []).slice().reverse()
+  const after = num(body.after, 0)
+  // after > 0 表示增量拉取：只取比它更新的消息，按时间正序返回
+  const query = after > 0
+    ? db.collection(MSGS).where({ convId: convId, createdAt: _.gt(after) })
+    : before > 0
+      ? db.collection(MSGS).where({ convId: convId, createdAt: _.lt(before) })
+      : db.collection(MSGS).where({ convId: convId })
+  const res = await query.orderBy('createdAt', after > 0 ? 'asc' : 'desc').limit(limit).get()
+  const rows = after > 0 ? (res.data || []) : (res.data || []).slice().reverse()
   const users = await getUsers(rows.map(function (m) { return m.fromUid }))
   const reads = conv.reads || {}
   const peerId = (conv.members || []).filter(function (id) { return id !== me._id })[0] || ''
@@ -653,7 +657,56 @@ async function actionChatMessages(body, me) {
     }
   })
   const hasMore = rows.length >= limit
-  return ok({ messages: messages, hasMore: hasMore })
+  return ok({ messages: messages, hasMore: hasMore, peerReadAt: peerReadAt })
+}
+
+/**
+ * 一次请求把「会话列表 + 好友申请 + 当前会话新消息」都带回来。
+ * 客户端只轮询这一个接口，收发延迟和好友申请刷新都靠它。
+ */
+async function actionSync(body, me) {
+  const convId = txt(body.convId, 80)
+  const after = num(body.after, 0)
+
+  const convRes = JSON.parse((await actionChatList({}, me)).body)
+  const reqRes = JSON.parse((await actionFriendRequests({ box: 'in' }, me)).body)
+
+  let messages = []
+  let hasMore = false
+  let peerReadAt = 0
+
+  if (convId) {
+    const mBody = after > 0
+      ? { convId: convId, after: after, limit: 100 }
+      : { convId: convId, limit: 40 }
+    const mRes = JSON.parse((await actionChatMessages(mBody, me)).body)
+    if (mRes.ok === false) return mRes
+    messages = mRes.messages || []
+    hasMore = !!mRes.hasMore
+    peerReadAt = num(mRes.peerReadAt, 0)
+  }
+
+  // 正在这个会话里收到新消息，顺手把未读清零（只在真有新消息时写一次）
+  let conversations = convRes.conversations || []
+  if (convId && messages.length) {
+    await db.collection(CONVS).doc(convId).update({
+      data: { ['reads.' + me._id]: Date.now(), ['unread.' + me._id]: 0 },
+    }).catch(function () {})
+    conversations = conversations.map(function (c) {
+      return c.id === convId ? Object.assign({}, c, { unread: 0 }) : c
+    })
+  }
+
+  const unreadTotal = conversations.reduce(function (sum, c) { return sum + num(c.unread, 0) }, 0)
+  return ok({
+    conversations: conversations,
+    unreadTotal: unreadTotal,
+    requests: reqRes.requests || [],
+    messages: messages,
+    hasMore: hasMore,
+    peerReadAt: peerReadAt,
+    now: Date.now()
+  })
 }
 
 async function actionChatSend(body, me) {
@@ -906,6 +959,70 @@ async function actionFeedDelete(body, me) {
   return ok({})
 }
 
+/* ------------------------------------------------------------------ 语音与位置 */
+
+/* 语音不走对象存储直传（客户端没有长期密钥），走「base64 → 云函数 → 存储」：
+ * 单条限制 1MB，按 AAC 64kbps 够 2 分钟，日常十几秒的语音只有几十 KB。 */
+async function actionMediaUpload(body, me) {
+  const data = txt(body.data, 3000000)
+  if (!data) return fail('EMPTY', '语音内容为空')
+  const buf = Buffer.from(data, 'base64')
+  if (!buf.length) return fail('EMPTY', '语音内容为空')
+  if (buf.length > 1024 * 1024) return fail('TOO_LARGE', '语音太大，请控制在 1MB 内')
+  const ext = (txt(body.ext, 8) || 'm4a').replace(/[^a-zA-Z0-9]/g, '')
+  const cloudPath = 'social/voice/' + me._id + '/' + Date.now() + '.' + ext
+  const up = await cloud.uploadFile({ cloudPath: cloudPath, fileContent: buf })
+  const fileId = (up && (up.fileID || up.fileId)) || ''
+  if (!fileId) return fail('UPLOAD_FAILED', '语音上传失败')
+  return ok({ fileId: fileId })
+}
+
+async function actionMediaUrl(body, me) {
+  const fileId = txt(body.fileId, 400)
+  if (!fileId) return fail('EMPTY', '缺少 fileId')
+  if (fileId.indexOf('cloud://') !== 0) return ok({ url: fileId })
+  const res = await cloud.getTempFileURL({ fileList: [fileId] })
+  const first = (res && res.fileList && res.fileList[0]) || {}
+  if (!first.tempFileURL) return fail('NO_URL', '取播放地址失败')
+  return ok({ url: first.tempFileURL })
+}
+
+/* 附近的人：只返回「主动共享过位置」的用户，距离由客户端算，
+ * 这样不用建地理索引，也不用把每个人的精确坐标当索引键。 */
+async function actionShareLocation(body, me) {
+  const lat = num(body.lat, 0)
+  const lng = num(body.lng, 0)
+  if (!lat || !lng) return fail('EMPTY', '缺少经纬度')
+  await db.collection(USERS).doc(me._id).update({
+    data: { lat: lat, lng: lng, locAt: Date.now() },
+  })
+  return ok({ lat: lat, lng: lng })
+}
+
+async function actionNearby(body, me) {
+  const limit = Math.min(Math.max(num(body.limit, 30), 1), 60)
+  const res = await db
+    .collection(USERS)
+    .where({ lat: _.gt(0), lng: _.gt(0) })
+    .limit(limit)
+    .get()
+  const rows = (res && res.data) || []
+  const users = rows
+    .filter(function (u) { return u._id !== me._id })
+    .map(function (u) {
+      return {
+        uid: u._id,
+        nickName: u.nickName || '',
+        avatarSeed: num(u.avatarSeed, 0),
+        signature: u.signature || '',
+        lat: num(u.lat, 0),
+        lng: num(u.lng, 0),
+        locAt: num(u.locAt, 0),
+      }
+    })
+  return ok({ users: users })
+}
+
 /* ------------------------------------------------------------------ 入口 */
 
 const HANDLERS = {
@@ -913,6 +1030,10 @@ const HANDLERS = {
   'auth.me': actionMe,
   'auth.update': actionUpdateProfile,
   'user.search': actionSearchUsers,
+  'user.location': actionShareLocation,
+  'user.nearby': actionNearby,
+  'media.upload': actionMediaUpload,
+  'media.url': actionMediaUrl,
   'friend.list': actionFriendList,
   'friend.requests': actionFriendRequests,
   'friend.request': actionFriendRequest,
@@ -921,6 +1042,7 @@ const HANDLERS = {
   'friend.remove': actionRemoveFriend,
   'chat.list': actionChatList,
   'chat.open': actionChatOpen,
+  'sync': actionSync,
   'chat.messages': actionChatMessages,
   'chat.send': actionChatSend,
   'chat.read': actionChatRead,

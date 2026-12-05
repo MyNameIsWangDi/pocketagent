@@ -89,6 +89,18 @@ data class SocialPost(
     val mine: Boolean = false
 )
 
+/** 附近的人：只包含主动共享过位置的用户，距离在客户端按经纬度算。 */
+@Serializable
+data class SocialNearbyUser(
+    val uid: String = "",
+    val nickName: String = "",
+    val avatarSeed: Int = 0,
+    val signature: String = "",
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
+    val locAt: Long = 0
+)
+
 @Serializable
 data class SocialComment(
     val id: String = "",
