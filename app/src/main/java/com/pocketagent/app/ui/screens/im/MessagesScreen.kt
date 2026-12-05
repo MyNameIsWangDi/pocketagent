@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -512,7 +513,7 @@ private fun ConversationRow(
                     .fillMaxWidth()
                     .background(if (conversation.pinned) ImColors.press else ImColors.surface)
                     .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box {
@@ -527,15 +528,17 @@ private fun ConversationRow(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .offset(x = 6.dp, y = (-6).dp)
-                                .size(18.dp)
-                                .background(ImColors.unread, CircleShape),
+                                .height(18.dp)
+                                .widthIn(min = 18.dp)
+                                .background(ImColors.unread, RoundedCornerShape(9.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = imBadgeText(conversation.unread),
                                 color = Color.White,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 5.dp)
                             )
                         }
                     }
