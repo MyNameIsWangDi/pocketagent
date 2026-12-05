@@ -14,6 +14,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /**
  * 社交模块的单一数据源：登录态、会话、好友、广场动态、消息缓存。
@@ -194,7 +195,8 @@ class SocialRepository private constructor(context: Context) {
         )
         _messages.update { cache -> cache + (convId to (cache[convId].orEmpty() + local)) }
 
-        try {
+        // 服务端只回 id + createdAt，本地直接替换乐观消息，省掉一次 chat.messages + chat.list 往返。
+        val ack: JsonObject = try {
             call("chat.send", mapOf("convId" to convId, "kind" to "text", "text" to value))
         } catch (e: Throwable) {
             _messages.update { cache ->
@@ -202,12 +204,21 @@ class SocialRepository private constructor(context: Context) {
             }
             throw e
         }
+        val serverId = ack["id"]?.jsonPrimitive?.contentOrNull ?: localId
+        val serverAt = ack["createdAt"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
 
         _messages.update { cache ->
-            cache + (convId to cache[convId].orEmpty().filterNot { it.id == localId })
+            val list = cache[convId].orEmpty().map {
+                if (it.id == localId) it.copy(id = serverId, createdAt = serverAt) else it
+            }
+            cache + (convId to list)
         }
-        loadMessages(convId)
-        refreshConversations()
+        _conversations.update { list ->
+            list.map {
+                if (it.id == convId) it.copy(lastText = value, lastAt = serverAt, unread = 0) else it
+            }.sortedByDescending { it.lastAt }
+        }
+        _unreadTotal.value = _conversations.value.sumOf { it.unread }
         Unit
     }
 

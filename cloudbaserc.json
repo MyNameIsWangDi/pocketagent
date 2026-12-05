@@ -1,0 +1,16 @@
+{
+  "$schema": "https://static.cloudbase.net/cli/cloudbaserc.schema.json",
+  "envId": "alternative-crawdad-d9bb1b35f17b",
+  "functionRoot": "cloudfunctions",
+  "functions": [
+    {
+      "name": "social",
+      "runtime": "Nodejs24.11",
+      "handler": "index.main",
+      "memorySize": 1024,
+      "timeout": 20,
+      "installDependency": false,
+      "description": "PocketAgent 社交后端：好友 / 单聊 / 群聊 / 广场"
+    }
+  ]
+}

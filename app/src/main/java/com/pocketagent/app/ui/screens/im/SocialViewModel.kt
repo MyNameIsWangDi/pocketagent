@@ -48,15 +48,17 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
             repo.bootstrap().onFailure { report(it) }
             _loading.value = false
 
+            // 云开发按调用次数计资源点，这里刻意把轮询拉稀：
+            // 聊天页 6 秒拉一次消息、60 秒补一次会话列表；不在聊天页时 48 秒才拉一次列表。
             var tick = 0
             while (isActive) {
-                delay(4_000)
+                delay(6_000)
                 tick++
                 val active = activeConvId
                 if (active != null) {
                     repo.loadMessages(active)
-                    if (tick % 4 == 0) repo.refreshConversations()
-                } else if (tick % 2 == 0) {
+                    if (tick % 10 == 0) repo.refreshConversations()
+                } else if (tick % 8 == 0) {
                     repo.refreshConversations()
                 }
             }
