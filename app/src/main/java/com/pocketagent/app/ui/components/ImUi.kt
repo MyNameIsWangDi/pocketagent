@@ -59,6 +59,10 @@ object ImColors {
     val inputBar = Color(0xFFF7F7F7)
     val fieldFill = Color(0xFFEDEDED)
 
+    /** 小助手（AI）的气泡底色与标识色：淡紫，一眼区分于真人 */
+    val aiBubble = Color(0xFFF0EEFF)
+    val aiAccent = Color(0xFF6E5BF0)
+
     /** 功能入口的彩色底（通讯录、发现两页的方块图标） */
     val iconOrange = Color(0xFFFA9D3B)
     val iconGreen = Color(0xFF07C160)

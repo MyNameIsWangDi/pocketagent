@@ -3,6 +3,8 @@ package com.pocketagent.app.ui.screens.im
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pocketagent.app.PocketAgentApp
+import com.pocketagent.app.data.model.DefaultApiConfig
 import com.pocketagent.app.data.social.SocialApi
 import com.pocketagent.app.data.social.SocialComment
 import com.pocketagent.app.data.social.SocialConversation
@@ -123,13 +125,59 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.loadMessages(convId, before).onFailure { report(it) } }
     }
 
-    fun sendText(convId: String, text: String) {
+    /** 发文本；带了 aiPrompt 就先把自己的话落库，再叫小助手接着回（保证上下文里有这句）。 */
+    fun sendText(convId: String, text: String, aiPrompt: String? = null) {
         lastActivityAt = System.currentTimeMillis()
-        viewModelScope.launch { repo.sendText(convId, text).onFailure { report(it) } }
+        viewModelScope.launch {
+            repo.sendText(convId, text).onFailure { report(it) }
+            if (aiPrompt != null) askAi(convId, aiPrompt)
+        }
     }
 
     fun sendVoice(convId: String, audio: ByteArray, seconds: Int, ext: String = "m4a") {
         viewModelScope.launch { repo.sendVoice(convId, audio, seconds, ext).onFailure { report(it) } }
+    }
+
+    // ---------------------------------------------------------------- AI 小助手
+
+    /** 正在等 AI 回答的会话，用来显示「小助手正在输入…」 */
+    private val _aiThinking = MutableStateFlow<Set<String>>(emptySet())
+    val aiThinking: StateFlow<Set<String>> = _aiThinking.asStateFlow()
+
+    /**
+     * 公开型 @小助手：回答会以「小助手」这个账号的消息落进会话，双方都能看到。
+     * 模型配置直接用本机设置里的默认模型（key 随请求带上服务端，不落在服务端）。
+     */
+    fun askAi(convId: String, prompt: String) {
+        if (_aiThinking.value.contains(convId)) return
+        lastActivityAt = System.currentTimeMillis()
+        _aiThinking.value = _aiThinking.value + convId
+        viewModelScope.launch {
+            try {
+                val app = getApplication<Application>() as? PocketAgentApp
+                val profile = app?.repository?.getDefaultProfile()
+                // 没配过就用内置的默认模型，保证 @小助手 开箱能用
+                val apiKey = profile?.apiKey?.takeIf { it.isNotBlank() }
+                    ?: DefaultApiConfig.API_KEY
+                val baseUrl = profile?.baseUrl?.takeIf { it.isNotBlank() }
+                    ?: DefaultApiConfig.BASE_URL
+                val model = profile?.model?.takeIf { it.isNotBlank() }
+                    ?: DefaultApiConfig.MODEL
+                if (apiKey.isBlank()) {
+                    _toast.value = "先在「设置 - 模型」里配好 API Key，小助手才能说话"
+                    return@launch
+                }
+                repo.askAi(
+                    convId = convId,
+                    prompt = prompt,
+                    apiKey = apiKey,
+                    baseUrl = baseUrl,
+                    model = model
+                ).onFailure { report(it) }
+            } finally {
+                _aiThinking.value = _aiThinking.value - convId
+            }
+        }
     }
 
     fun voiceUrl(fileId: String, onUrl: (String) -> Unit, onFail: () -> Unit) {

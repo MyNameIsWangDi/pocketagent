@@ -10,4 +10,9 @@ package com.pocketagent.app.data.social
 object SocialConfig {
     const val ENDPOINT: String =
         "https://alternative-crawdad-d9bb1b35f17b.service.tcloudbase.com/social"
+
+    /** AI 助手在服务端的固定账号，它以「消息发送者」的身份出现，不在任何会话成员里 */
+    const val AI_UID: String = "u_ai_bot"
+    const val AI_NAME: String = "小助手"
+    const val AI_MENTION: String = "@小助手"
 }

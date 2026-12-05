@@ -122,6 +122,13 @@ const MSGS = 'social_messages'
 const POSTS = 'social_posts'
 const LIKES = 'social_post_likes'
 const COMMENTS = 'social_post_comments'
+const AI_USAGE = 'social_ai_usage'
+
+// AI 助手是一个「和真人一样的账号」：固定 uid，不出现在任何会话的 members 里，
+// 只以消息发送者的身份出现，被 @ 到才说话。
+const AI_BOT = 'u_ai_bot'
+const AI_NAME = '小助手'
+const AI_DAILY_LIMIT = 30
 
 const MAX_TEXT = 2000
 const MAX_NAME = 20
@@ -747,6 +754,152 @@ async function actionChatSend(body, me) {
   return ok({ id: idOf(res), createdAt: now })
 }
 
+// AI 助手账号：首次用到时自动建，不出现在任何会话 members 里
+async function ensureAiBot() {
+  const existing = await db.collection(USERS).doc(AI_BOT).get().catch(function () { return null })
+  if (existing && existing.data) return
+  await db.collection(USERS).add({
+    data: {
+      _id: AI_BOT,
+      token: '',
+      nickName: AI_NAME,
+      avatarSeed: 5,
+      signature: '在每个聊天里 @我 就能用',
+      isBot: true,
+      createdAt: Date.now(),
+      lastSeenAt: 0,
+    },
+  }).catch(function () {})
+}
+
+function aiDayKey() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+}
+
+// social_ai_usage 是后加的表，首次用到时补建（已存在会报错，忽略即可）
+let aiUsageReady = false
+async function ensureAiUsage() {
+  if (aiUsageReady) return
+  await db.createCollection(AI_USAGE).catch(function () {})
+  aiUsageReady = true
+}
+
+/**
+ * 公开型 @小助手：调用方把自己的模型配置带上来代调，
+ * 生成的回答以 AI_BOT 身份写进会话，双方都能看到。
+ */
+async function actionAiReply(body, me) {
+  const convId = txt(body.convId, 80)
+  const conv = await isMember(convId, me._id)
+  if (!conv) return fail('FORBIDDEN', '不在这个会话里')
+
+  const prompt = txt(body.prompt, 1000) || '帮我总结一下大家刚才在聊什么'
+  const apiKey = txt(body.apiKey, 400)
+  const baseUrl = (txt(body.baseUrl, 300) || 'https://api.deepseek.com/v1').replace(/\/+$/, '')
+  const model = txt(body.model, 80) || 'deepseek-chat'
+  if (!apiKey) return fail('NO_API_KEY', '先在「设置 - 模型」里配置 API Key')
+
+  const day = aiDayKey()
+  await ensureAiUsage()
+  const usageId = me._id + '_' + day
+  let used = 0
+  const usage = await db.collection(AI_USAGE).doc(usageId).get().catch(function () { return null })
+  if (usage && usage.data) used = num(usage.data.count, 0)
+  if (used >= AI_DAILY_LIMIT) return fail('AI_LIMIT', '今天的小助手额度用完了（每天 ' + AI_DAILY_LIMIT + ' 次）')
+
+  await ensureAiBot()
+
+  const histRes = await db.collection(MSGS)
+    .where({ convId: convId })
+    .orderBy('createdAt', 'desc')
+    .limit(20)
+    .get()
+  const rows = (histRes.data || []).slice().reverse()
+  const users = await getUsers(rows.map(function (m) { return m.fromUid }))
+  const lines = rows
+    .filter(function (m) { return !m.recalled && m.kind === 'text' && (m.text || '') })
+    .map(function (m) {
+      const who = m.fromUid === me._id
+        ? '我'
+        : ((users[m.fromUid] && users[m.fromUid].nickName) || '对方')
+      return who + '：' + m.text
+    })
+
+  const isGroup = conv.type === 'group'
+  const system = '你是聊天里的 AI 助手「' + AI_NAME + '」，正待在一个' + (isGroup ? '群聊' : '私聊') + '里。'
+    + '回答要短、口语、中文，直接给结论，不要客套，不要复述对方原话；需要概括时两三行说清。'
+  const messages = [
+    { role: 'system', content: system },
+    { role: 'user', content: '最近的聊天记录：\n' + lines.join('\n') + '\n\n我的问题：' + prompt },
+  ]
+
+  let answer = ''
+  try {
+    // baseUrl 可能只到 /v1，也可能本身就是完整的 /v1/chat/completions
+    const url = /\/chat\/completions\/?$/.test(baseUrl)
+      ? baseUrl
+      : baseUrl + '/chat/completions'
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
+      body: JSON.stringify({
+        model: model,
+        messages: messages,
+        temperature: 0.6,
+        max_tokens: 700,
+        stream: false,
+      }),
+    })
+    const data = await resp.json()
+    if (!resp.ok) {
+      const msg = (data && data.error && data.error.message) || ('HTTP ' + resp.status)
+      return fail('AI_FAIL', String(msg).slice(0, 160))
+    }
+    answer = ((data.choices && data.choices[0] && data.choices[0].message
+      && data.choices[0].message.content) || '').trim()
+  } catch (e) {
+    return fail('AI_FAIL', '调用模型失败：' + String((e && e.message) || e).slice(0, 120))
+  }
+  if (!answer) return fail('AI_EMPTY', '模型没有返回内容')
+
+  const now = Date.now()
+  const added = await db.collection(MSGS).add({
+    data: {
+      convId: convId,
+      fromUid: AI_BOT,
+      kind: 'text',
+      text: answer.slice(0, MAX_TEXT),
+      createdAt: now,
+      recalled: false,
+      isBot: true,
+    },
+  })
+
+  const patch = { lastText: AI_NAME + '：' + answer.slice(0, 40), lastAt: now }
+  ;(conv.members || []).forEach(function (uid) {
+    if (uid === me._id || uid === AI_BOT) return
+    patch['unread.' + uid] = num((conv.unread || {})[uid], 0) + 1
+  })
+  await db.collection(CONVS).doc(convId).update({ data: patch })
+
+  await db.collection(AI_USAGE).doc(usageId)
+    .set({ data: { uid: me._id, day: day, count: used + 1, updatedAt: now } })
+    .catch(function () {})
+
+  return ok({ id: idOf(added), text: answer, left: Math.max(0, AI_DAILY_LIMIT - used - 1) })
+}
+
+async function actionAiBot(body, me) {
+  await ensureAiBot()
+  return ok({
+    uid: AI_BOT,
+    nickName: AI_NAME,
+    avatarSeed: 5,
+    signature: '在每个聊天里 @我 就能用',
+    dailyLimit: AI_DAILY_LIMIT,
+  })
+}
+
 async function actionChatRead(body, me) {
   const convId = txt(body.convId, 80)
   const conv = await isMember(convId, me._id)
@@ -1047,6 +1200,8 @@ const HANDLERS = {
   'chat.send': actionChatSend,
   'chat.read': actionChatRead,
   'chat.recall': actionChatRecall,
+  'ai.reply': actionAiReply,
+  'ai.bot': actionAiBot,
   'chat.flag': actionSetConversationFlag,
   'group.create': actionGroupCreate,
   'group.add': actionGroupAdd,
@@ -1072,7 +1227,7 @@ exports.main = async (event) => {
 
   // 一次性初始化：把 8 个集合建出来（幂等，已存在会返回错误信息但不影响）
   if (action === 'admin.init') {
-    const names = [USERS, FRIENDS, REQUESTS, CONVS, MSGS, POSTS, LIKES, COMMENTS]
+    const names = [USERS, FRIENDS, REQUESTS, CONVS, MSGS, POSTS, LIKES, COMMENTS, AI_USAGE]
     const result = {}
     for (const n of names) {
       try {
@@ -1082,6 +1237,8 @@ exports.main = async (event) => {
         result[n] = String((e && (e.code || e.message)) || e).slice(0, 90)
       }
     }
+    await ensureAiBot()
+    result.aiBot = AI_BOT
     return ok({ result: result })
   }
 

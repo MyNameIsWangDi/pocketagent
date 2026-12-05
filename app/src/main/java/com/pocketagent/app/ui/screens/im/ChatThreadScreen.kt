@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pocketagent.app.data.social.SocialConfig
 import com.pocketagent.app.data.social.SocialConversation
 import com.pocketagent.app.data.social.SocialMessage
 import com.pocketagent.app.data.social.SocialProfile
@@ -121,6 +122,7 @@ fun ChatThreadScreen(
     val cache by viewModel.messages.collectAsStateWithLifecycle()
     val me by viewModel.me.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val aiThinking by viewModel.aiThinking.collectAsStateWithLifecycle()
 
     val conversation = remember(conversations, conversationId) {
         conversations.firstOrNull { it.id == conversationId }
@@ -142,6 +144,23 @@ fun ChatThreadScreen(
 
     fun tip(message: String) {
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    // 发消息：文本里带 @小助手 就顺手把它叫起来，回答会作为「小助手」的消息落到会话里
+    fun submitInput() {
+        val text = input.trim()
+        if (text.isEmpty()) return
+        val mention = SocialConfig.AI_MENTION
+        val mentioned = text.contains(mention) || text.contains("@ai", ignoreCase = true)
+        val prompt = if (mentioned) {
+            text.replace(mention, "").replace("@ai", "", ignoreCase = true).trim()
+                .ifBlank { "总结一下我们刚才在聊什么" }
+        } else {
+            null
+        }
+        viewModel.sendText(conversationId, text, prompt)
+        input = ""
+        panel = 0
     }
 
     val askVoice = rememberLauncherForActivityResult(
@@ -174,14 +193,14 @@ fun ChatThreadScreen(
         tip(message)
         viewModel.consumeToast()
     }
-    LaunchedEffect(messages.size, messages.lastOrNull()?.id) {
+    LaunchedEffect(messages.size, messages.lastOrNull()?.id, aiThinking) {
         if (messages.isNotEmpty()) {
-            runCatching { listState.animateScrollToItem(messages.lastIndex) }
+            val target = if (conversationId in aiThinking) messages.size else messages.lastIndex
+            runCatching { listState.animateScrollToItem(target) }
         }
     }
 
-    fun toggleVoice(target: SocialMessage) {
-        if (playingId == target.id) {
+    fun toggleVoice(target: SocialMessage) {        if (playingId == target.id) {
             runCatching { player.stop() }
             playingId = ""
             return
@@ -356,6 +375,14 @@ fun ChatThreadScreen(
                             onPlayVoice = { target -> toggleVoice(target) }
                         )
                         Spacer(Modifier.height(12.dp))
+                    }
+                }
+                if (conversationId in aiThinking) {
+                    item(key = "ai_thinking") {
+                        Column {
+                            AiTypingRow()
+                            Spacer(Modifier.height(12.dp))
+                        }
                     }
                 }
             }
@@ -555,6 +582,28 @@ fun ChatThreadScreen(
                 }
                 Spacer(Modifier.width(6.dp))
 
+                // 一键召唤小助手：往输入框塞一个 @小助手，接着写问题就行
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            val mention = SocialConfig.AI_MENTION + " "
+                            if (!input.contains(SocialConfig.AI_MENTION)) {
+                                input = mention + input
+                            }
+                            panel = 0
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "AI",
+                        color = ImColors.aiAccent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
                 IconButton(
                     onClick = { panel = if (panel == 1) 0 else 1 },
                     modifier = Modifier.size(34.dp)
@@ -569,13 +618,7 @@ fun ChatThreadScreen(
 
                 if (input.isNotBlank() && !voiceMode) {
                     IconButton(
-                        onClick = {
-                            val text = input.trim()
-                            if (text.isEmpty()) return@IconButton
-                            viewModel.sendText(conversationId, text)
-                            input = ""
-                            panel = 0
-                        },
+                        onClick = { submitInput() },
                         modifier = Modifier.size(38.dp)
                     ) {
                         Icon(
@@ -630,6 +673,7 @@ private fun MessageRow(
     }
 
     val fromMe = message.fromMe
+    val isBot = message.fromUid == SocialConfig.AI_UID
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (fromMe) Arrangement.End else Arrangement.Start,
@@ -643,15 +687,22 @@ private fun MessageRow(
             )
             Spacer(Modifier.width(8.dp))
         }
-
         Column(
             horizontalAlignment = if (fromMe) Alignment.End else Alignment.Start,
             modifier = Modifier.widthIn(max = 268.dp)
         ) {
-            if (!fromMe && conversation?.isGroup == true) {
+            if (!fromMe && conversation?.isGroup == true && !isBot) {
                 Text(
                     text = message.senderName.ifBlank { "群友" },
                     color = ImColors.textSub,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(bottom = 4.dp, start = 2.dp)
+                )
+            }
+            if (!fromMe && isBot) {
+                Text(
+                    text = "小助手 · AI",
+                    color = ImColors.aiAccent,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(bottom = 4.dp, start = 2.dp)
                 )
@@ -664,7 +715,7 @@ private fun MessageRow(
                     Row(
                         modifier = Modifier
                             .clip(imBubbleShape(fromMe))
-                            .background(if (fromMe) ImColors.selfBubble else ImColors.surface)
+                            .background(if (fromMe) ImColors.selfBubble else if (isBot) ImColors.aiBubble else ImColors.surface)
                             .combinedClickable(
                                 onClick = { onPlayVoice(message) },
                                 onLongClick = { menuOpen = true }
@@ -693,7 +744,7 @@ private fun MessageRow(
                     Box(
                         modifier = Modifier
                             .clip(imBubbleShape(fromMe))
-                            .background(if (fromMe) ImColors.selfBubble else ImColors.surface)
+                            .background(if (fromMe) ImColors.selfBubble else if (isBot) ImColors.aiBubble else ImColors.surface)
                             .combinedClickable(
                                 onClick = {},
                                 onLongClick = {
@@ -754,9 +805,36 @@ private fun MessageRow(
     }
 }
 
+/** 「小助手正在输入…」的气泡，样式跟它的真消息一致，只是内容是提示。 */
 @Composable
-private fun VoiceGlyph(playing: Boolean) {
-    Icon(
+private fun AiTypingRow() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top
+    ) {
+        ImAvatar(text = SocialConfig.AI_NAME, seed = 5, size = 40.dp)
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(
+                text = "小助手 · AI",
+                color = ImColors.aiAccent,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(bottom = 4.dp, start = 2.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .clip(imBubbleShape(false))
+                    .background(ImColors.aiBubble)
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Text(text = "正在输入…", color = ImColors.textSub, fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceGlyph(playing: Boolean) {    Icon(
         imageVector = Icons.Outlined.VolumeUp,
         contentDescription = null,
         tint = if (playing) ImColors.greenText else ImColors.text,

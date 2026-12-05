@@ -254,8 +254,58 @@ class SocialRepository private constructor(context: Context) {
         Unit
     }
 
-    suspend fun markRead(convId: String): Result<Unit> = runCatching {
-        call("chat.read", mapOf("convId" to convId))
+    /**
+     * 公开型 @小助手：服务端以 AI_BOT 账号把回答写进会话，双方都能看到。
+     * 返回值是回答文本（失败抛异常），调用方可以 fire-and-forget。
+     */
+    suspend fun askAi(
+        convId: String,
+        prompt: String,
+        apiKey: String,
+        baseUrl: String,
+        model: String
+    ): Result<String> = runCatching {
+        val res = call(
+            "ai.reply",
+            mapOf(
+                "convId" to convId,
+                "prompt" to prompt.trim(),
+                "apiKey" to apiKey,
+                "baseUrl" to baseUrl,
+                "model" to model
+            )
+        )
+        val id = res["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val text = res["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val at = System.currentTimeMillis()
+        if (id.isNotBlank() && text.isNotBlank()) {
+            val bot = SocialMessage(
+                id = id,
+                convId = convId,
+                fromUid = SocialConfig.AI_UID,
+                fromMe = false,
+                kind = "text",
+                text = text,
+                senderName = SocialConfig.AI_NAME,
+                senderSeed = 5,
+                createdAt = at
+            )
+            _messages.update { cache ->
+                val list = cache[convId].orEmpty()
+                if (list.any { it.id == id }) cache else cache + (convId to (list + bot))
+            }
+            _conversations.update { list ->
+                list.map {
+                    if (it.id == convId) {
+                        it.copy(lastText = "${SocialConfig.AI_NAME}：${text.take(40)}", lastAt = at)
+                    } else it
+                }.sortedByDescending { it.lastAt }
+            }
+        }
+        text
+    }
+
+    suspend fun markRead(convId: String): Result<Unit> = runCatching {        call("chat.read", mapOf("convId" to convId))
         _conversations.update { list ->
             list.map { if (it.id == convId) it.copy(unread = 0) else it }
         }
