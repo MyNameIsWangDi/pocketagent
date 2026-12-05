@@ -82,9 +82,9 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
         val idle = System.currentTimeMillis() - lastActivityAt
         val inChat = activeConvId != null
         return when {
-            idle < 30_000 -> if (inChat) 2_000L else 4_000L      // 正聊着：2 秒一封
-            idle < 180_000 -> if (inChat) 5_000L else 10_000L    // 挂着一会儿：放慢
-            else -> if (inChat) 10_000L else 20_000L             // 没人动：最省
+            idle < 30_000 -> if (inChat) 3_000L else 6_000L      // 说话这会儿：3 秒一封
+            idle < 180_000 -> if (inChat) 6_000L else 15_000L    // 挂着：放慢
+            else -> if (inChat) 10_000L else 30_000L             // 没人动：最省
         }
     }
 
