@@ -18,12 +18,101 @@
  *   social_post_comments  评论
  */
 
-const cloud = require('wx-server-sdk')
+const tcb = require('@cloudbase/node-sdk')
 
-cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
+// 显式指定环境：CBF（云开发云函数）运行时里 DYNAMIC_CURRENT_ENV 可能拿不到命名空间，
+// 会导致 SDK 回退到「自己找 secretId/secretKey」并报 missing secretId or secretKey。
+const ENV_ID =
+  process.env.TCB_ENV ||
+  process.env.SCF_NAMESPACE ||
+  process.env.CLOUDBASE_ENV ||
+  'alternative-crawdad-d9bb1b35f17b'
 
-const db = cloud.database()
+const cloud = tcb.init({
+  env: ENV_ID,
+  // HTTP 网关触发的函数属于「Web 云函数」链路，运行时不会注入临时密钥，
+  // 必须显式用服务端 API Key（函数环境变量 CLOUDBASE_APIKEY）作为鉴权。
+  accessKey: process.env.CLOUDBASE_APIKEY,
+})
+
+const rawDb = cloud.database()
+
+/* ------------------------------------------------------------------ DB 兼容层
+ * @cloudbase/node-sdk 4.x 的数据库语义和 wx-server-sdk 有一处关键差异：
+ *   add(doc) / doc.update(patch)   —— 参数是文档本身，不是 { data: ... }
+ *   doc.get() 返回 { data: [doc] } —— 而不是 { data: doc }
+ * 这份代码是按 wx-server-sdk 写的，这里用一层 Proxy 抹平差异，
+ * 让业务代码保持原样。
+ */
+function unwrapDataParam(input) {
+  if (
+    input &&
+    typeof input === 'object' &&
+    !Array.isArray(input) &&
+    Object.prototype.hasOwnProperty.call(input, 'data') &&
+    Object.keys(input).length === 1
+  ) {
+    return input.data
+  }
+  return input
+}
+
+function wrapDoc(doc) {
+  return new Proxy(doc, {
+    get(target, prop) {
+      if (prop === 'get') {
+        return async function () {
+          const res = await target.get()
+          const arr = res && res.data
+          return { data: Array.isArray(arr) ? arr[0] || null : arr || null }
+        }
+      }
+      if (prop === 'update' || prop === 'set') {
+        return function (input, ...rest) {
+          return target[prop](unwrapDataParam(input), ...rest)
+        }
+      }
+      const value = target[prop]
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
+function wrapQuery(query) {
+  return new Proxy(query, {
+    get(target, prop) {
+      if (prop === 'doc') return (id) => wrapDoc(target.doc(id))
+      if (prop === 'add' || prop === 'update') {
+        return function (input, ...rest) {
+          return target[prop](unwrapDataParam(input), ...rest)
+        }
+      }
+      if (['where', 'orderBy', 'limit', 'skip', 'field', 'options'].includes(prop)) {
+        return function (...args) {
+          return wrapQuery(target[prop](...args))
+        }
+      }
+      const value = target[prop]
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
+const db = {
+  collection: (name) => wrapQuery(rawDb.collection(name)),
+  createCollection: (name) => rawDb.createCollection(name),
+  command: rawDb.command,
+  RegExp: rawDb.RegExp,
+  serverDate: rawDb.serverDate,
+}
+
 const _ = db.command
+
+// node-sdk 4.x 的 add() 返回 { id }，老版本返回 { _id }，统一取一下
+function idOf(res) {
+  if (!res) return ''
+  return res._id || res.id || (Array.isArray(res.ids) ? res.ids[0] : '') || ''
+}
 
 const USERS = 'social_users'
 const FRIENDS = 'social_friendships'
@@ -366,7 +455,7 @@ async function actionFriendRequest(body, me) {
       handledAt: 0
     }
   })
-  return ok({ requestId: res._id })
+  return ok({ requestId: idOf(res) })
 }
 
 async function actionAcceptFriend(body, me) {
@@ -602,7 +691,7 @@ async function actionChatSend(body, me) {
   })
   await db.collection(CONVS).doc(convId).update({ data: patch })
 
-  return ok({ id: res._id, createdAt: now })
+  return ok({ id: idOf(res), createdAt: now })
 }
 
 async function actionChatRead(body, me) {
@@ -758,7 +847,7 @@ async function actionFeedPublish(body, me) {
   const res = await db.collection(POSTS).add({
     data: { uid: me._id, text: text, images: images, createdAt: now, deleted: false }
   })
-  return ok({ id: res._id })
+  return ok({ id: idOf(res) })
 }
 
 async function actionFeedLike(body, me) {
@@ -859,6 +948,37 @@ exports.main = async (event) => {
 
   if (action === 'ping') return ok({ now: Date.now() })
 
+  // 一次性初始化：把 8 个集合建出来（幂等，已存在会返回错误信息但不影响）
+  if (action === 'admin.init') {
+    const names = [USERS, FRIENDS, REQUESTS, CONVS, MSGS, POSTS, LIKES, COMMENTS]
+    const result = {}
+    for (const n of names) {
+      try {
+        await db.createCollection(n)
+        result[n] = 'created'
+      } catch (e) {
+        result[n] = String((e && (e.code || e.message)) || e).slice(0, 90)
+      }
+    }
+    return ok({ result: result })
+  }
+
+  // 一次性清库：联调用的测试数据清空（必须带 confirm=RESET 才会执行）
+  if (action === 'admin.reset' && txt(body.confirm, 20) === 'RESET') {
+    const names = [USERS, FRIENDS, REQUESTS, CONVS, MSGS, POSTS, LIKES, COMMENTS]
+    const result = {}
+    for (const n of names) {
+      try {
+        const res = await db.collection(n).where({ _id: _.exists(true) }).remove()
+        result[n] = (res && (res.deleted || res.removed)) || 0
+      } catch (e) {
+        result[n] = String((e && (e.code || e.message)) || e).slice(0, 90)
+      }
+    }
+    return ok({ result: result })
+  }
+
+
   const handler = HANDLERS[action]
   if (!handler) return fail('UNKNOWN_ACTION', '未知操作：' + action)
 
@@ -873,3 +993,4 @@ exports.main = async (event) => {
     return fail('SERVER_ERROR', message)
   }
 }
+
