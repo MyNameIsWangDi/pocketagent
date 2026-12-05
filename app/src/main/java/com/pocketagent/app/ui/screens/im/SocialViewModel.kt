@@ -44,19 +44,32 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
 
     private var activeConvId: String? = null
 
+    /** 最近一次「有人真的在操作」的时间：发消息、进会话、切页、收到新消息都会刷新。 */
+    @Volatile
+    private var lastActivityAt = System.currentTimeMillis()
+
+    /** 界面是否在前台，后台就不要再打云函数了。 */
+    @Volatile
+    private var foreground = true
+
     init {
         viewModelScope.launch {
             repo.bootstrap().onFailure { report(it) }
             _loading.value = false
 
             // 轮询只打一个 sync 接口：会话/未读、好友申请、当前会话新消息一次带回。
-            // 聊天页 2 秒一轮（发出去和收进来都基本跟手），其余页面 5 秒一轮。
+            // 频率按「有没有人真的在用」自适应，活跃时够快，闲着时不烧额度。
             var tick = 0
             while (isActive) {
-                val active = activeConvId
-                delay(if (active != null) 2_000L else 5_000L)
+                delay(nextInterval())
+                if (!foreground) continue
                 tick++
+                val active = activeConvId
+                val before = repo.messages.value[active].orEmpty().size
                 repo.sync(active)
+                if (active != null && repo.messages.value[active].orEmpty().size > before) {
+                    lastActivityAt = System.currentTimeMillis()
+                }
                 // 通讯录、广场这类不常变的数据低频补一次
                 if (tick % 24 == 0) repo.refreshFriends()
                 if (active == null && tick % 12 == 0) repo.refreshFeed()
@@ -64,8 +77,29 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun nextInterval(): Long {
+        if (!foreground) return 30_000L
+        val idle = System.currentTimeMillis() - lastActivityAt
+        val inChat = activeConvId != null
+        return when {
+            idle < 30_000 -> if (inChat) 2_000L else 4_000L      // 正聊着：2 秒一封
+            idle < 180_000 -> if (inChat) 5_000L else 10_000L    // 挂着一会儿：放慢
+            else -> if (inChat) 10_000L else 20_000L             // 没人动：最省
+        }
+    }
+
+    /** 界面切到前台 / 后台。后台不再轮询，回前台立刻补一次。 */
+    fun setForeground(value: Boolean) {
+        foreground = value
+        if (value) {
+            lastActivityAt = System.currentTimeMillis()
+            syncNow()
+        }
+    }
+
     /** 界面被切回前台、切 Tab 时立刻同步一次，不用等下一个轮询周期。 */
     fun syncNow() {
+        lastActivityAt = System.currentTimeMillis()
         viewModelScope.launch { repo.sync(activeConvId) }
     }
 
@@ -73,6 +107,7 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
 
     fun enterConversation(convId: String) {
         activeConvId = convId
+        lastActivityAt = System.currentTimeMillis()
         viewModelScope.launch {
             repo.loadMessages(convId).onFailure { report(it) }
             repo.markRead(convId)
@@ -89,6 +124,7 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun sendText(convId: String, text: String) {
+        lastActivityAt = System.currentTimeMillis()
         viewModelScope.launch { repo.sendText(convId, text).onFailure { report(it) } }
     }
 

@@ -159,11 +159,15 @@ fun MessagesScreen(
         viewModel.syncNow()
     }
 
-    // App 从后台切回前台也立刻同步，避免看到过期数据
+    // App 前后台切换：后台停轮询，回前台立刻补一次
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) viewModel.syncNow()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> viewModel.setForeground(true)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> viewModel.setForeground(false)
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
