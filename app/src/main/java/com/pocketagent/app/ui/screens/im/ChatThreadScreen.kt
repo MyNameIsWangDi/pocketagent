@@ -1,10 +1,9 @@
 package com.pocketagent.app.ui.screens.im
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,18 +31,27 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AttachMoney
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Redeem
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,11 +67,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,15 +83,14 @@ import com.pocketagent.app.data.social.SocialConversation
 import com.pocketagent.app.data.social.SocialMessage
 import com.pocketagent.app.data.social.SocialProfile
 import com.pocketagent.app.ui.components.ImAvatar
-import com.pocketagent.app.ui.components.frostBackground
+import com.pocketagent.app.ui.components.ImColors
 import com.pocketagent.app.ui.components.imBubbleShape
 import com.pocketagent.app.ui.components.imDayLabel
 import com.pocketagent.app.ui.components.imEmojiCatalog
 import com.pocketagent.app.ui.components.imShouldShowTime
-import com.pocketagent.app.ui.theme.LocalPocketColors
 
 /**
- * 单聊 / 群聊会话页，数据来自云函数 social。
+ * 单聊 / 群聊会话页，视觉按微信来：灰底、白与浅绿两种气泡、输入栏贴底。
  *
  * 打开时拉最近 40 条并清未读，页面停留期间每 4 秒同步一次新消息；
  * 群里别人的消息显示昵称，长按气泡复制文本，自己的消息可在菜单里撤回。
@@ -92,7 +101,6 @@ fun ChatThreadScreen(
     onBack: () -> Unit,
     viewModel: SocialViewModel = viewModel()
 ) {
-    val extra = LocalPocketColors.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
@@ -107,10 +115,15 @@ fun ChatThreadScreen(
     val messages = cache[conversationId].orEmpty()
 
     var input by remember { mutableStateOf("") }
-    var showEmoji by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf(0) } // 0 无 · 1 表情 · 2 更多
+    var voiceMode by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+
+    fun tip(message: String) {
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
 
     LaunchedEffect(conversationId) {
         viewModel.enterConversation(conversationId)
@@ -120,7 +133,7 @@ fun ChatThreadScreen(
     }
     LaunchedEffect(toast) {
         val message = toast ?: return@LaunchedEffect
-        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        tip(message)
         viewModel.consumeToast()
     }
     LaunchedEffect(messages.size, messages.lastOrNull()?.id) {
@@ -132,114 +145,122 @@ fun ChatThreadScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .frostBackground(extra)
+            .background(ImColors.bg)
             .imePadding()
     ) {
         // ------------------------------------------------ 顶部
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-            }
-            Spacer(Modifier.width(4.dp))
-            ImAvatar(
-                text = conversation?.avatarText.orEmpty().ifBlank {
-                    conversation?.name.orEmpty().ifBlank { "?" }
-                },
-                seed = conversation?.avatarSeed ?: 0,
-                size = 38.dp,
-                online = conversation?.peerOnline == true,
-                group = conversation?.isGroup == true
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = conversation?.name ?: "会话",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = when {
-                        conversation == null -> "加载中…"
-                        conversation.isGroup -> "${conversation.memberCount} 位成员"
-                        conversation.peerOnline -> "在线"
-                        else -> conversation.signature.ifBlank { "好友" }
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多")
+        Column(modifier = Modifier.background(ImColors.surface)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(48.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        tint = ImColors.text,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (conversation?.isGroup == true) {
-                        DropdownMenuItem(
-                            text = { Text("群成员") },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            onClick = {
-                                menuOpen = false
-                                showMembers = true
-                            }
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = conversation?.name ?: "会话",
+                            color = ImColors.text,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        DropdownMenuItem(
-                            text = { Text("退出群聊", color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.Logout,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                menuOpen = false
-                                viewModel.leaveGroup(conversationId) { onBack() }
-                            }
+                        val sub = when {
+                            conversation == null -> ""
+                            conversation.isGroup -> "${conversation.memberCount} 位成员"
+                            conversation.peerOnline -> "在线"
+                            else -> conversation.signature.ifBlank { "" }
+                        }
+                        if (sub.isNotBlank()) {
+                            Text(
+                                text = sub,
+                                color = ImColors.textMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(44.dp)) {
+                        Icon(
+                            Icons.Outlined.MoreHoriz,
+                            contentDescription = "更多",
+                            tint = ImColors.text,
+                            modifier = Modifier.size(22.dp)
                         )
-                    } else {
-                        DropdownMenuItem(
-                            text = { Text("对方 ID：${conversation?.peerUid.orEmpty()}") },
-                            onClick = {
-                                menuOpen = false
-                                conversation?.peerUid?.takeIf { it.isNotBlank() }?.let {
-                                    clipboard.setText(AnnotatedString(it))
-                                    android.widget.Toast
-                                        .makeText(context, "ID 已复制", android.widget.Toast.LENGTH_SHORT)
-                                        .show()
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (conversation?.isGroup == true) {
+                            DropdownMenuItem(
+                                text = { Text("群成员") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.Groups,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    showMembers = true
                                 }
-                            }
-                        )
+                            )
+                            DropdownMenuItem(
+                                text = { Text("退出群聊", color = ImColors.iconRed) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.Logout,
+                                        contentDescription = null,
+                                        tint = ImColors.iconRed,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.leaveGroup(conversationId) { onBack() }
+                                }
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text("复制微信号") },
+                                onClick = {
+                                    menuOpen = false
+                                    conversation?.peerUid?.takeIf { it.isNotBlank() }?.let {
+                                        clipboard.setText(AnnotatedString(it))
+                                        tip("微信号已复制")
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
+            HorizontalDivider(color = ImColors.hairline, thickness = 0.5.dp)
         }
-        HorizontalDivider(color = extra.borderSoft)
 
         // ------------------------------------------------ 消息列表
         if (messages.isEmpty()) {
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "还没有消息，说点什么吧",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("还没有消息，说点什么吧", color = ImColors.textMuted, fontSize = 13.sp)
             }
         } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 itemsIndexed(messages, key = { _, m -> m.id }) { index, message ->
                     val previous = messages.getOrNull(index - 1)
@@ -247,12 +268,12 @@ fun ChatThreadScreen(
                         if (imShouldShowTime(previous?.createdAt, message.createdAt)) {
                             Text(
                                 text = imDayLabel(message.createdAt),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = ImColors.textMuted,
+                                fontSize = 12.sp,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    .padding(top = 8.dp, bottom = 8.dp),
+                                textAlign = TextAlign.Center
                             )
                         }
                         MessageRow(
@@ -261,25 +282,28 @@ fun ChatThreadScreen(
                             onRecall = { viewModel.recall(conversationId, message.id) },
                             onCopy = { text ->
                                 clipboard.setText(AnnotatedString(text))
-                                android.widget.Toast
-                                    .makeText(context, "已复制", android.widget.Toast.LENGTH_SHORT)
-                                    .show()
+                                tip("已复制")
                             }
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
             }
         }
 
         // ------------------------------------------------ 表情面板
-        if (showEmoji) {
-            Surface(color = extra.cardElevated, border = BorderStroke(1.dp, extra.borderSoft)) {
+        if (panel == 1) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ImColors.surface)
+            ) {
+                HorizontalDivider(color = ImColors.hairline, thickness = 0.5.dp)
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 220.dp)
-                        .padding(8.dp)
+                        .heightIn(max = 232.dp)
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     itemsIndexed(imEmojiCatalog.chunked(8)) { _, row ->
                         Row(
@@ -294,7 +318,7 @@ fun ChatThreadScreen(
                                         .clickable { input += emoji },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(text = emoji, fontSize = 21.sp)
+                                    Text(text = emoji, fontSize = 22.sp)
                                 }
                             }
                         }
@@ -303,67 +327,172 @@ fun ChatThreadScreen(
             }
         }
 
+        // ------------------------------------------------ 更多面板（相册、拍摄、通话…）
+        if (panel == 2) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ImColors.inputBar)
+            ) {
+                HorizontalDivider(color = ImColors.hairline, thickness = 0.5.dp)
+                val actions = listOf(
+                    "相册" to Icons.Outlined.Image,
+                    "拍摄" to Icons.Outlined.PhotoCamera,
+                    "视频通话" to Icons.Outlined.Videocam,
+                    "位置" to Icons.Outlined.Place,
+                    "红包" to Icons.Outlined.Redeem,
+                    "转账" to Icons.Outlined.AttachMoney,
+                    "文件" to Icons.Outlined.InsertDriveFile,
+                    "收藏" to Icons.Outlined.StarBorder
+                )
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
+                    actions.chunked(4).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            row.forEach { (label, icon) ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(72.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { tip("$label · 下一阶段再做") }
+                                        .padding(vertical = 8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(ImColors.surface),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = label,
+                                            tint = ImColors.text,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(label, color = ImColors.textSub, fontSize = 11.sp)
+                                }
+                            }
+                            repeat(4 - row.size) { Spacer(Modifier.width(72.dp)) }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+                }
+            }
+        }
+
         // ------------------------------------------------ 输入栏
-        Surface(color = extra.navBarFill, border = BorderStroke(1.dp, extra.borderSoft)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(ImColors.inputBar)
+        ) {
+            HorizontalDivider(color = ImColors.hairline, thickness = 0.5.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Bottom
             ) {
-                IconButton(onClick = { showEmoji = !showEmoji }) {
+                IconButton(
+                    onClick = {
+                        voiceMode = !voiceMode
+                        panel = 0
+                    },
+                    modifier = Modifier.size(34.dp)
+                ) {
                     Icon(
-                        Icons.Outlined.EmojiEmotions,
-                        contentDescription = "表情",
-                        tint = if (showEmoji) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        imageVector = if (voiceMode) Icons.Outlined.Keyboard else Icons.Outlined.Mic,
+                        contentDescription = if (voiceMode) "键盘" else "语音",
+                        tint = ImColors.text,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = extra.glassFill,
-                    border = BorderStroke(1.dp, extra.navBarBorder),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Spacer(Modifier.width(6.dp))
+
+                if (voiceMode) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(ImColors.surface)
+                            .clickable { tip("按住说话 · 下一阶段再做") },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("按住 说话", color = ImColors.text, fontSize = 14.sp)
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(ImColors.surface)
+                            .padding(horizontal = 10.dp, vertical = 9.dp)
+                    ) {
                         if (input.isEmpty()) {
-                            Text(
-                                text = "发消息…",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text("发消息…", color = ImColors.textMuted, fontSize = 15.sp)
                         }
                         BasicTextField(
                             value = input,
                             onValueChange = { input = it },
-                            textStyle = TextStyle(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 15.sp
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            textStyle = TextStyle(color = ImColors.text, fontSize = 15.sp),
+                            cursorBrush = SolidColor(ImColors.green),
                             maxLines = 4,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
                 Spacer(Modifier.width(6.dp))
+
                 IconButton(
-                    onClick = {
-                        val text = input.trim()
-                        if (text.isEmpty()) return@IconButton
-                        viewModel.sendText(conversationId, text)
-                        input = ""
-                        showEmoji = false
-                    },
-                    enabled = input.isNotBlank()
+                    onClick = { panel = if (panel == 1) 0 else 1 },
+                    modifier = Modifier.size(34.dp)
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "发送",
-                        tint = if (input.isNotBlank()) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        Icons.Outlined.EmojiEmotions,
+                        contentDescription = "表情",
+                        tint = ImColors.text,
+                        modifier = Modifier.size(24.dp)
                     )
+                }
+
+                if (input.isNotBlank() && !voiceMode) {
+                    IconButton(
+                        onClick = {
+                            val text = input.trim()
+                            if (text.isEmpty()) return@IconButton
+                            viewModel.sendText(conversationId, text)
+                            input = ""
+                            panel = 0
+                        },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "发送",
+                            tint = ImColors.green,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = { panel = if (panel == 2) 0 else 2 },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Add,
+                            contentDescription = "更多",
+                            tint = ImColors.text,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
         }
@@ -387,19 +516,18 @@ private fun MessageRow(
     onRecall: () -> Unit,
     onCopy: (String) -> Unit
 ) {
-    val extra = LocalPocketColors.current
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
 
     if (message.kind == "system" || message.recalled) {
         Text(
             text = if (message.recalled) "对方撤回了一条消息" else message.text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = ImColors.textMuted,
+            fontSize = 12.sp,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                .padding(vertical = 4.dp),
+            textAlign = TextAlign.Center
         )
         return
     }
@@ -407,36 +535,36 @@ private fun MessageRow(
     val fromMe = message.fromMe
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (fromMe) Arrangement.End else Arrangement.Start
+        horizontalArrangement = if (fromMe) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Top
     ) {
         if (!fromMe) {
             ImAvatar(
                 text = message.senderName.ifBlank { "?" },
                 seed = message.senderSeed,
-                size = 36.dp
+                size = 40.dp
             )
             Spacer(Modifier.width(8.dp))
         }
 
         Column(
             horizontalAlignment = if (fromMe) Alignment.End else Alignment.Start,
-            modifier = Modifier.widthIn(max = 280.dp)
+            modifier = Modifier.widthIn(max = 268.dp)
         ) {
             if (!fromMe && conversation?.isGroup == true) {
                 Text(
                     text = message.senderName.ifBlank { "群友" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 3.dp, start = 4.dp)
+                    color = ImColors.textSub,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(bottom = 4.dp, start = 2.dp)
                 )
             }
 
             Box {
-                Surface(
-                    shape = imBubbleShape(fromMe),
-                    color = if (fromMe) Color.Transparent else extra.cardElevated,
-                    border = if (fromMe) null else BorderStroke(1.dp, extra.borderSubtle),
+                Box(
                     modifier = Modifier
+                        .clip(imBubbleShape(fromMe))
+                        .background(if (fromMe) ImColors.selfBubble else ImColors.surface)
                         .combinedClickable(
                             onClick = {},
                             onLongClick = {
@@ -446,41 +574,29 @@ private fun MessageRow(
                                 menuOpen = true
                             }
                         )
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
                 ) {
-                    Box(
-                        modifier = if (fromMe) {
-                            Modifier.background(extra.userBubbleGradient)
-                        } else {
-                            Modifier
-                        }
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            when (message.kind) {
-                                "image" -> Text(
-                                    text = "🖼 " + message.imageLabel.ifBlank { "图片" },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (fromMe) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
+                    val textColor = if (fromMe) ImColors.text else ImColors.text
+                    when (message.kind) {
+                        "image" -> Text(
+                            text = "🖼 " + message.imageLabel.ifBlank { "图片" },
+                            color = textColor,
+                            fontSize = 15.sp
+                        )
 
-                                "voice" -> Text(
-                                    text = "🎤 ${message.voiceSeconds}″",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (fromMe) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
+                        "voice" -> Text(
+                            text = "🎤 ${message.voiceSeconds}″",
+                            color = textColor,
+                            fontSize = 15.sp
+                        )
 
-                                "transfer" -> Text(
-                                    text = "💰 转账 ${message.amount}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (fromMe) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
+                        "transfer" -> Text(
+                            text = "💰 转账 ${message.amount}",
+                            color = textColor,
+                            fontSize = 15.sp
+                        )
 
-                                else -> Text(
-                                    text = message.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (fromMe) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
+                        else -> Text(text = message.text, color = textColor, fontSize = 16.sp)
                     }
                 }
 
@@ -494,7 +610,7 @@ private fun MessageRow(
                     )
                     if (fromMe && message.text.isNotBlank()) {
                         DropdownMenuItem(
-                            text = { Text("撤回", color = MaterialTheme.colorScheme.error) },
+                            text = { Text("撤回", color = ImColors.iconRed) },
                             onClick = {
                                 menuOpen = false
                                 onRecall()
@@ -503,24 +619,11 @@ private fun MessageRow(
                     }
                 }
             }
-
-            if (fromMe && conversation?.isGroup != true) {
-                Text(
-                    text = if (message.read) "已读" else "已发送",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 3.dp, end = 4.dp)
-                )
-            }
         }
 
         if (fromMe) {
             Spacer(Modifier.width(8.dp))
-            ImAvatar(
-                text = "我",
-                seed = 9,
-                size = 36.dp
-            )
+            ImAvatar(text = "我", seed = 9, size = 40.dp)
         }
     }
 }
@@ -562,13 +665,13 @@ private fun GroupMembersDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = member.nickName + if (member.uid == selfUid) "（我）" else "",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = ImColors.text,
+                                fontSize = 15.sp
                             )
                             Text(
                                 text = member.uid,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = ImColors.textMuted,
+                                fontSize = 12.sp
                             )
                         }
                     }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,11 +23,52 @@ import java.time.ZoneId
 import kotlin.math.abs
 
 /**
- * 聊天模块的公共视觉件：渐变头像、气泡形状、时间文案。
+ * 聊天模块的公共视觉件，配色与尺度按微信那套来：
+ * 页面灰底、纯白列表、绿 #07C160 做强调、自己说的话是浅绿气泡 #95EC69。
  *
- * 头像不用图片资源，按 seed 取一组渐变 + 名字首字，
- * 既保证列表里每个人颜色可区分，也不依赖网络。
+ * 头像不用图片资源，按 seed 取一组渐变 + 名字首字，列表里每个人颜色可区分，
+ * 形状统一成微信那样的 4dp 圆角方块，而不是圆形。
  */
+object ImColors {
+    /** 页面底色（会话列表 / 聊天页的灰底） */
+    val bg = Color(0xFFEDEDED)
+
+    /** 列表、顶栏、输入区的白面 */
+    val surface = Color(0xFFFFFFFF)
+
+    /** 主绿：选中态、发送按钮、开关 */
+    val green = Color(0xFF07C160)
+
+    /** 绿色文字（选中 tab 用深一档，压在白底上才够对比） */
+    val greenText = Color(0xFF06A452)
+
+    /** 自己发出的气泡 */
+    val selfBubble = Color(0xFF95EC69)
+
+    /** 未读红点，全篇只出现在头像右上角与底栏 */
+    val unread = Color(0xFFFA5151)
+
+    /** 链接与可点文字的蓝 */
+    val link = Color(0xFF576B95)
+
+    val text = Color(0xFF191919)
+    val textSub = Color(0xFF888888)
+    val textMuted = Color(0xFF949494)
+    val hairline = Color(0xFFE5E5E5)
+    val press = Color(0xFFF2F2F2)
+    val inputBar = Color(0xFFF7F7F7)
+    val fieldFill = Color(0xFFEDEDED)
+
+    /** 功能入口的彩色底（通讯录、发现两页的方块图标） */
+    val iconOrange = Color(0xFFFA9D3B)
+    val iconGreen = Color(0xFF07C160)
+    val iconBlue = Color(0xFF3E7BFA)
+    val iconRed = Color(0xFFFA5151)
+    val iconPurple = Color(0xFF7D5AF5)
+    val iconTeal = Color(0xFF12B7A6)
+    val iconYellow = Color(0xFFF5B50A)
+}
+
 private val avatarPalettes = listOf(
     listOf(Color(0xFF6C7BFF), Color(0xFF4356DC)),
     listOf(Color(0xFFFF9A7A), Color(0xFFFF6A4C)),
@@ -49,6 +89,7 @@ fun imAvatarBrush(seed: Int): Brush {
     return Brush.linearGradient(palette)
 }
 
+/** 微信风格头像：4dp 圆角方块。 */
 @Composable
 fun ImAvatar(
     text: String,
@@ -58,43 +99,24 @@ fun ImAvatar(
     online: Boolean = false,
     group: Boolean = false
 ) {
-    val shape = if (group) RoundedCornerShape(size * 0.3f) else CircleShape
-    Box(modifier = modifier.size(size)) {
-        Box(
-            modifier = Modifier
-                .size(size)
-                .clip(shape)
-                .background(imAvatarBrush(seed)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = text.take(1),
-                color = Color.White,
-                fontSize = (size.value * 0.4f).sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        // 在线小绿点：外圈用页面底色描一圈，避免贴在头像上糊成一团
-        if (online) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(size * 0.26f)
-                    .background(MaterialTheme.colorScheme.surface, CircleShape)
-                    .padding(size * 0.05f)
-                    .background(Color(0xFF3AC569), CircleShape)
-            )
-        }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(4.dp))
+            .background(imAvatarBrush(seed)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text.take(1),
+            color = Color.White,
+            fontSize = (size.value * 0.4f).sp,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 
-/** 气泡形状：靠头像那一侧的下角收窄，做出「贴着头像」的社交软件手感。 */
-fun imBubbleShape(fromMe: Boolean): RoundedCornerShape = RoundedCornerShape(
-    topStart = 20.dp,
-    topEnd = 20.dp,
-    bottomStart = if (fromMe) 20.dp else 6.dp,
-    bottomEnd = if (fromMe) 6.dp else 20.dp
-)
+/** 气泡形状：微信四角都收 4dp，不放尖角。 */
+fun imBubbleShape(fromMe: Boolean): RoundedCornerShape = RoundedCornerShape(4.dp)
 
 private val weekLabels = arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
@@ -152,3 +174,6 @@ val imEmojiCatalog: List<String> = listOf(
 
 /** 直接取系统当前时间做「刚刚」类文案用。 */
 fun imNow(): Long = System.currentTimeMillis()
+
+/** 底栏未读数字的短写法：>99 折成 99+。 */
+fun imBadgeText(count: Int): String = if (count > 99) "99+" else "$count"
