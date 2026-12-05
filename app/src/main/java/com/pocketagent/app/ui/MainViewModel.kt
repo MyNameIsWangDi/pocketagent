@@ -317,14 +317,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            val convs = repository.observeConversations().first()
-            if (_activeConversationId.value == null) {
-                if (convs.isNotEmpty()) {
-                    _activeConversationId.value = convs.first().id
-                } else {
-                    val id = repository.createConversation()
-                    _activeConversationId.value = id
+            // 首帧就会跑：数据库第一次建表/读表万一失败，不能把整个进程带崩
+            runCatching {
+                val convs = repository.observeConversations().first()
+                if (_activeConversationId.value == null) {
+                    if (convs.isNotEmpty()) {
+                        _activeConversationId.value = convs.first().id
+                    } else {
+                        val id = repository.createConversation()
+                        _activeConversationId.value = id
+                    }
                 }
+            }.onFailure {
+                android.util.Log.e("MainViewModel", "init conversation failed", it)
             }
         }
     }

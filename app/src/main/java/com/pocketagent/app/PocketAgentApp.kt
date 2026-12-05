@@ -117,17 +117,20 @@ class PocketAgentApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 先装崩溃留痕：一次性闪退也能在下次启动时把栈交出来
+        CrashGuard.install(this)
         // 给非 Composable 处（如卡片渲染里的复制按钮）提供全局 Context
         com.pocketagent.app.ui.components.AppContextHolder.context = applicationContext
         appScope.launch {
-            repository.ensureBuiltInRoles()
-            repository.ensureDefaultApiProfile(this@PocketAgentApp)
+            // 每个初始化各管各的：任何一个失败都不该把整个进程带崩
+            runCatching { repository.ensureBuiltInRoles() }
+            runCatching { repository.ensureDefaultApiProfile(this@PocketAgentApp) }
             // 内置小程序（记账本 / 行程计划）：代码只读，AI 可操作数据
-            miniAppRepository.ensureBuiltInApps()
+            runCatching { miniAppRepository.ensureBuiltInApps() }
             // 内置技能：正文只读，可启用/停用
-            skillRepository.ensureBuiltInSkills()
+            runCatching { skillRepository.ensureBuiltInSkills() }
             // 内置应用连接器（抖音等）
-            connectorRepository.ensureBuiltInConnectors()
+            runCatching { connectorRepository.ensureBuiltInConnectors() }
         }
         // 在 Application 作用域监听悬浮窗「中断」信号，避免 Activity 被销毁后中断按钮失灵
         appScope.launch {

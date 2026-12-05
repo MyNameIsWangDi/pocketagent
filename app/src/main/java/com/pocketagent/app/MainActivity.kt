@@ -35,6 +35,7 @@ import com.pocketagent.app.ui.screens.ToolsOverviewScreen
 import com.pocketagent.app.ui.screens.UsageScreen
 import com.pocketagent.app.ui.screens.im.ChatThreadScreen
 import com.pocketagent.app.ui.screens.im.MessagesScreen
+import com.pocketagent.app.ui.components.AuroraBackground
 import com.pocketagent.app.ui.theme.PocketAgentTheme
 import com.pocketagent.app.ui.theme.ThemeMode
 
@@ -47,6 +48,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleOAuthIntent(intent)
+
+        // 上次启动如果崩过，把栈摆出来（可一键复制），不用连电脑抓 logcat
+        CrashGuard.consumeLast(this)?.let { crash ->
+            val brief = crash.lineSequence().take(6).joinToString("\n")
+            AgentActionBus.showPopup(
+                com.pocketagent.app.agent.NativePopupRequest(
+                    title = "上次启动崩了一次",
+                    message = brief,
+                    confirmLabel = "知道了",
+                    copyText = crash
+                )
+            )
+        }
 
         setContent {
             val viewModel: MainViewModel = viewModel()
@@ -70,6 +84,7 @@ class MainActivity : ComponentActivity() {
             }
 
             PocketAgentTheme(mode = themeMode) {
+                AuroraBackground {
                 val navController = rememberNavController()
 
                 popupRequest?.let { req ->
@@ -245,6 +260,7 @@ class MainActivity : ComponentActivity() {
                             onAskAi = { navController.popBackStack("chat", inclusive = false) }
                         )
                     }
+                }
                 }
             }
         }
