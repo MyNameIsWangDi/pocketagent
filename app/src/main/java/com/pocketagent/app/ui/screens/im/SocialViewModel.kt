@@ -37,9 +37,14 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
     val posts: StateFlow<List<SocialPost>> = repo.posts
     val unreadTotal: StateFlow<Int> = repo.unreadTotal
     val messages: StateFlow<Map<String, List<SocialMessage>>> = repo.messages
+    val needLogin: StateFlow<Boolean> = repo.needLogin
 
     private val _loading = MutableStateFlow(true)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
+
+    /** 登录 / 注册按钮的转圈状态 */
+    private val _authBusy = MutableStateFlow(false)
+    val authBusy: StateFlow<Boolean> = _authBusy.asStateFlow()
 
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
@@ -65,6 +70,8 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 delay(nextInterval())
                 if (!foreground) continue
+                // 没登录（在登录页）就不打任何接口
+                if (repo.needLogin.value) continue
                 tick++
                 val active = activeConvId
                 val before = repo.messages.value[active].orEmpty().size
@@ -103,6 +110,42 @@ class SocialViewModel(app: Application) : AndroidViewModel(app) {
     fun syncNow() {
         lastActivityAt = System.currentTimeMillis()
         viewModelScope.launch { repo.sync(activeConvId) }
+    }
+
+    // ---------------------------------------------------------------- 登录 / 注册
+
+    fun signup(account: String, password: String, nickName: String, onDone: (String?) -> Unit = {}) {
+        if (_authBusy.value) return
+        _authBusy.value = true
+        viewModelScope.launch {
+            val result = repo.signup(account, password, nickName)
+            if (result.isSuccess) startAfterAuth()
+            _authBusy.value = false
+            onDone(result.exceptionOrNull()?.message)
+        }
+    }
+
+    fun login(account: String, password: String, onDone: (String?) -> Unit = {}) {
+        if (_authBusy.value) return
+        _authBusy.value = true
+        viewModelScope.launch {
+            val result = repo.loginWithPassword(account, password)
+            if (result.isSuccess) startAfterAuth()
+            _authBusy.value = false
+            onDone(result.exceptionOrNull()?.message)
+        }
+    }
+
+    fun logout() {
+        activeConvId = null
+        repo.logout()
+        _loading.value = false
+    }
+
+    private suspend fun startAfterAuth() {
+        lastActivityAt = System.currentTimeMillis()
+        repo.bootstrap()
+        _loading.value = false
     }
 
     // ---------------------------------------------------------------- 会话

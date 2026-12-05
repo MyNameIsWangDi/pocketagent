@@ -19,6 +19,7 @@
  */
 
 const tcb = require('@cloudbase/node-sdk')
+const crypto = require('crypto')
 
 // 显式指定环境：CBF（云开发云函数）运行时里 DYNAMIC_CURRENT_ENV 可能拿不到命名空间，
 // 会导致 SDK 回退到「自己找 secretId/secretKey」并报 missing secretId or secretKey。
@@ -213,7 +214,8 @@ function profileOf(user) {
     nickName: user.nickName || '未命名',
     avatarSeed: num(user.avatarSeed, 0),
     signature: user.signature || '',
-    createdAt: num(user.createdAt, 0)
+    createdAt: num(user.createdAt, 0),
+    account: user.account || ''
   }
 }
 
@@ -345,6 +347,105 @@ async function actionRegister(body) {
     token: token,
     profile: { uid: uid, nickName: nickName, avatarSeed: avatarSeed, signature: txt(body.signature, 60), createdAt: now }
   })
+}
+
+/* ---------------- 账号密码注册 / 登录 ---------------- */
+
+// 账号：3-24 位字母数字下划线，或者 6-20 位纯数字（当手机号用）
+function normalizeAccount(raw) {
+  return String(raw || '').trim().toLowerCase()
+}
+
+function accountError(account) {
+  if (!account) return '请输入账号'
+  if (/^\d{6,20}$/.test(account)) return ''
+  if (/^[a-z0-9_]{3,24}$/.test(account)) return ''
+  return '账号用 3-24 位字母、数字或下划线（也可以用手机号）'
+}
+
+function hashPassword(password, salt) {
+  return crypto.scryptSync(password, salt, 32).toString('hex')
+}
+
+function verifyPassword(password, user) {
+  if (!user || !user.passwordHash || !user.passwordSalt) return false
+  const actual = hashPassword(password, user.passwordSalt)
+  const expected = user.passwordHash
+  // 定长比较，避免时序差异
+  try {
+    return crypto.timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(expected, 'hex'))
+  } catch (e) {
+    return false
+  }
+}
+
+async function findUserByAccount(account) {
+  const res = await db.collection(USERS).where({ account: account }).limit(1).get()
+  return (res.data || [])[0] || null
+}
+
+async function actionSignup(body) {
+  const account = normalizeAccount(body.account)
+  const password = String(body.password || '')
+  const nickName = txt(body.nickName, MAX_NAME) || account
+
+  const accErr = accountError(account)
+  if (accErr) return fail('BAD_ACCOUNT', accErr)
+  if (password.length < 6 || password.length > 64) {
+    return fail('BAD_PASSWORD', '密码至少 6 位')
+  }
+  if (account.indexOf('u_ai_bot') === 0) return fail('BAD_ACCOUNT', '这个账号名不能用')
+
+  const existing = await findUserByAccount(account)
+  if (existing) return fail('ACCOUNT_TAKEN', '这个账号已经被注册了，换一个或直接登录')
+
+  const uid = newUid()
+  const token = newToken()
+  const salt = crypto.randomBytes(12).toString('hex')
+  const now = Date.now()
+  await db.collection(USERS).add({
+    data: {
+      _id: uid,
+      token: token,
+      account: account,
+      passwordSalt: salt,
+      passwordHash: hashPassword(password, salt),
+      nickName: nickName,
+      avatarSeed: num(body.avatarSeed, Math.floor(Math.random() * 8)),
+      signature: '',
+      createdAt: now,
+      lastSeenAt: now
+    }
+  })
+  const user = await getUser(uid)
+  return ok({ token: token, profile: profileOf(user), account: account })
+}
+
+async function actionLogin(body) {
+  const account = normalizeAccount(body.account)
+  const password = String(body.password || '')
+  const accErr = accountError(account)
+  if (accErr) return fail('BAD_ACCOUNT', accErr)
+  if (!password) return fail('BAD_PASSWORD', '请输入密码')
+
+  const user = await findUserByAccount(account)
+  if (!user) return fail('NO_ACCOUNT', '账号不存在，先注册一个')
+  if (!user.passwordHash) {
+    return fail('NO_PASSWORD', '这个账号是旧版自动创建的，没有密码，请重新注册一个')
+  }
+  if (!verifyPassword(password, user)) return fail('WRONG_PASSWORD', '密码不对')
+
+  // 每次登录换一个新 token，旧设备上的登录随即失效
+  const token = newToken()
+  await db.collection(USERS).doc(user._id).update({
+    data: { token: token, lastSeenAt: Date.now() }
+  })
+  return ok({ token: token, profile: profileOf(user), account: account })
+}
+
+// 登录态过期后，用「账号 + 密码」续一个新的 token（换机、清数据后自动回登）
+async function actionRekey(body) {
+  return actionLogin(body)
 }
 
 async function actionMe(body, me) {
@@ -1180,6 +1281,9 @@ async function actionNearby(body, me) {
 
 const HANDLERS = {
   'auth.register': actionRegister,
+  'auth.signup': actionSignup,
+  'auth.login': actionLogin,
+  'auth.rekey': actionRekey,
   'auth.me': actionMe,
   'auth.update': actionUpdateProfile,
   'user.search': actionSearchUsers,
@@ -1262,7 +1366,11 @@ exports.main = async (event) => {
   if (!handler) return fail('UNKNOWN_ACTION', '未知操作：' + action)
 
   try {
-    if (action === 'auth.register') return await handler(body, null)
+    // 这几个动作本身就用来拿登录态，不需要 token
+    if (action === 'auth.register' || action === 'auth.signup' ||
+        action === 'auth.login' || action === 'auth.rekey') {
+      return await handler(body, null)
+    }
     const me = await requireMe(body)
     if (!me) return fail('BAD_TOKEN', '登录已失效，请重新进入社交页')
     return await handler(body, me)

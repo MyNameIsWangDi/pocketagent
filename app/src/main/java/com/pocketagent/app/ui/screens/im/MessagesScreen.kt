@@ -133,6 +133,13 @@ fun MessagesScreen(
     val unreadTotal by viewModel.unreadTotal.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val needLogin by viewModel.needLogin.collectAsStateWithLifecycle()
+
+    // 没有登录态就先登录：不再自动生成临时账号
+    if (needLogin) {
+        SocialAuthScreen(viewModel = viewModel)
+        return
+    }
 
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
@@ -305,6 +312,10 @@ fun MessagesScreen(
             onRefresh = {
                 viewModel.refreshAll()
                 tip("正在刷新…")
+            },
+            onLogout = {
+                viewModel.logout()
+                stack.clear()
             }
         )
 

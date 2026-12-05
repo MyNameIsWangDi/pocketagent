@@ -1637,12 +1637,33 @@ internal fun GroupListPage(
 internal fun SettingsPage(
     me: SocialProfile?,
     onBack: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onLogout: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var cacheSize by remember { mutableStateOf("计算中…") }
     var version by remember { mutableStateOf("-") }
+    var confirmLogout by remember { mutableStateOf(false) }
+
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("退出登录") },
+            text = { Text("退出后要用账号密码重新登录，好友和聊天记录都还在云端。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLogout = false
+                    onLogout()
+                }) {
+                    Text("退出", color = ImColors.iconRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLogout = false }) { Text("取消") }
+            }
+        )
+    }
 
     LaunchedEffect(Unit) {
         cacheSize = runCatching {
@@ -1689,6 +1710,11 @@ internal fun SettingsPage(
                                 fontSize = 16.sp
                             )
                             Text(
+                                text = "账号：${me?.account.orEmpty().ifBlank { "旧版自动账号" }}",
+                                color = ImColors.textMuted,
+                                fontSize = 12.sp
+                            )
+                            Text(
                                 text = "微信号：${me?.uid.orEmpty().ifBlank { "-" }}",
                                 color = ImColors.textMuted,
                                 fontSize = 12.sp
@@ -1731,6 +1757,22 @@ internal fun SettingsPage(
                             }
                             cacheSize = "0 B"
                         }
+                    )
+                }
+            }
+
+            item(key = "logout") {
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ImColors.surface)
+                ) {
+                    ImCell(
+                        title = "退出登录",
+                        danger = true,
+                        chevron = false,
+                        onClick = { confirmLogout = true }
                     )
                 }
             }

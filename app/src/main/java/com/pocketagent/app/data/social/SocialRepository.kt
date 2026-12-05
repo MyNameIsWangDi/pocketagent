@@ -59,19 +59,15 @@ class SocialRepository private constructor(context: Context) {
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
-    // ---------------------------------------------------------------- 基础
+    // ---------------------------------------------------------------- 登录态
 
-    private suspend fun login(): SocialProfile {
-        val res = api.call(
-            "auth.register",
-            null,
-            mapOf(
-                "nickName" to "用户" + (1000..9999).random(),
-                "avatarSeed" to (0..7).random()
-            )
-        )
+    /** 没有有效登录态时为 true：界面显示登录 / 注册页，也不再去打云函数省额度 */
+    private val _needLogin = MutableStateFlow(session.token.isNullOrBlank())
+    val needLogin: StateFlow<Boolean> = _needLogin.asStateFlow()
+
+    private fun applyAuth(res: JsonObject): SocialProfile {
         val newToken = res["token"]?.jsonPrimitive?.contentOrNull
-            ?: throw SocialApi.ApiException("NO_TOKEN", "注册失败，请稍后重试")
+            ?: throw SocialApi.ApiException("NO_TOKEN", "登录失败，请重试")
         val profile = res["profile"]?.let {
             runCatching { json.decodeFromString<SocialProfile>(it.toString()) }.getOrNull()
         } ?: SocialProfile()
@@ -81,23 +77,96 @@ class SocialRepository private constructor(context: Context) {
         session.uid = profile.uid
         session.selfNick = profile.nickName
         _me.value = profile
+        _needLogin.value = false
         return profile
     }
 
-    suspend fun ensureLogin(): SocialProfile = _me.value ?: login()
+    /** 注册：账号 + 密码 + 昵称，注册完直接就登录了 */
+    suspend fun signup(account: String, password: String, nickName: String): Result<SocialProfile> =
+        runCatching {
+            lock.withLock {
+                applyAuth(
+                    api.call(
+                        "auth.signup",
+                        null,
+                        mapOf(
+                            "account" to account.trim(),
+                            "password" to password,
+                            "nickName" to nickName.trim()
+                        )
+                    )
+                )
+            }
+        }
+
+    /** 登录：账号 + 密码 */
+    suspend fun loginWithPassword(account: String, password: String): Result<SocialProfile> =
+        runCatching {
+            lock.withLock {
+                applyAuth(
+                    api.call(
+                        "auth.login",
+                        null,
+                        mapOf("account" to account.trim(), "password" to password)
+                    )
+                )
+            }
+        }
+
+    /** 退出登录：清掉本地 token 和缓存，回到登录页 */
+    fun logout() {
+        session.clear()
+        token = null
+        _me.value = null
+        _conversations.value = emptyList()
+        _friends.value = emptyList()
+        _requests.value = emptyList()
+        _posts.value = emptyList()
+        _messages.value = emptyMap()
+        _unreadTotal.value = 0
+        notifier.clear()
+        _needLogin.value = true
+    }
+
+    /** 登录态被服务端判失效：不再自动建号，退回登录页 */
+    private fun forgetLogin() {
+        session.clear()
+        token = null
+        _me.value = null
+        _needLogin.value = true
+    }
+
+    suspend fun ensureLogin(): SocialProfile {
+        val current = _me.value
+        if (current != null) return current
+        if (token.isNullOrBlank()) {
+            _needLogin.value = true
+            throw SocialApi.ApiException("NOT_LOGGED_IN", "请先登录")
+        }
+        val profile = call("auth.me").objOf<SocialProfile>("profile")
+            ?: throw SocialApi.ApiException("NO_PROFILE", "读不到账号信息")
+        session.uid = profile.uid
+        session.selfNick = profile.nickName
+        _me.value = profile
+        return profile
+    }
 
     private suspend fun call(
         action: String,
         payload: Map<String, Any?> = emptyMap()
     ): JsonObject {
-        if (token.isNullOrBlank()) login()
+        val current = token
+        if (current.isNullOrBlank()) {
+            _needLogin.value = true
+            throw SocialApi.ApiException("NOT_LOGGED_IN", "请先登录")
+        }
         return try {
-            api.call(action, token, payload)
+            api.call(action, current, payload)
         } catch (e: SocialApi.ApiException) {
-            // token 失效（换设备/清库）时自动重新注册一个身份
             if (e.reason != "BAD_TOKEN") throw e
-            login()
-            api.call(action, token, payload)
+            // token 失效（被别处登录顶掉 / 服务端清库）时只退回登录页，不自动生成新账号
+            forgetLogin()
+            throw SocialApi.ApiException("NOT_LOGGED_IN", "登录已过期，请重新登录")
         }
     }
 
@@ -135,13 +204,22 @@ class SocialRepository private constructor(context: Context) {
     // ---------------------------------------------------------------- 初始化 / 轮询
 
     suspend fun bootstrap(): Result<Unit> = runCatching {
+        // 没有登录态就什么都不打，等用户在登录页登录，省额度
+        if (token.isNullOrBlank()) {
+            _needLogin.value = true
+            return@runCatching
+        }
         lock.withLock {
-            ensureLogin()
-            _me.value = call("auth.me").objOf<SocialProfile>("profile") ?: _me.value
-            ingestConversations(call("chat.list"))
-            _friends.value = call("friend.list").listOf<SocialFriend>("friends").map { it.profile }
-            _requests.value = call("friend.requests").listOf<SocialFriendRequest>("requests")
-            _posts.value = call("feed.list").listOf<SocialPost>("posts")
+            try {
+                ensureLogin()
+                ingestConversations(call("chat.list"))
+                _friends.value = call("friend.list").listOf<SocialFriend>("friends").map { it.profile }
+                _requests.value = call("friend.requests").listOf<SocialFriendRequest>("requests")
+                _posts.value = call("feed.list").listOf<SocialPost>("posts")
+            } catch (e: SocialApi.ApiException) {
+                if (e.reason == "NOT_LOGGED_IN") return@withLock
+                throw e
+            }
         }
     }
 

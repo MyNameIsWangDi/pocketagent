@@ -9,7 +9,8 @@ data class SocialProfile(
     val nickName: String = "",
     val avatarSeed: Int = 0,
     val signature: String = "",
-    val createdAt: Long = 0
+    val createdAt: Long = 0,
+    val account: String = ""
 ) {
     val avatarText: String get() = nickName.take(1).ifBlank { "?" }
 }
