@@ -7,6 +7,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.mozilla.javascript.BaseFunction
 import org.mozilla.javascript.Context
+import org.mozilla.javascript.ContextAction
 import org.mozilla.javascript.Scriptable
 import org.mozilla.javascript.ScriptableObject
 import java.util.concurrent.ExecutionException
@@ -47,7 +48,11 @@ object ScriptRunner {
         val error: String? = null
     )
 
-    private val executor = Executors.newSingleThreadExecutor { r ->
+    private const val MAX_INSTRUCTIONS = 150_000
+    private const val OBSERVE_EVERY = 2_000
+
+    /** cached 池：单次极端卡死不会永久饿死后续脚本执行。 */
+    private val executor = Executors.newCachedThreadPool { r ->
         Thread(r, "ai-script-runner").apply { isDaemon = true }
     }
 
@@ -57,13 +62,7 @@ object ScriptRunner {
         records: List<Map<String, String>> = emptyList(),
         now: Long = System.currentTimeMillis(),
         timeoutMs: Long = 1500
-    ): ScriptResult {
-        if (script.isBlank()) return ScriptResult(ok = true)
-        val raw = runRaw(script, values, records, emptyMap(), now, timeoutMs)
-        if (!raw.ok) return ScriptResult(ok = false, error = raw.error)
-        // runRaw 已解析过对象；这里需要结构化结果，因此直接再跑一次结构化路径
-        return runStructured(script, values, records, now, timeoutMs)
-    }
+    ): ScriptResult = runStructured(script, values, records, now, timeoutMs)
 
     /** 原始执行结果：脚本返回值转成字符串（用于视图脚本）。 */
     data class RawResult(
@@ -104,46 +103,48 @@ object ScriptRunner {
         extra: Map<String, String>,
         now: Long
     ): RawResult {
-        val context = Context.enter()
-        try {
-            context.optimizationLevel = -1
-            context.languageVersion = Context.VERSION_ES6
-            val scope: Scriptable = context.initSafeStandardObjects()
+        val factory = RhinoSandbox.newGuardedFactory(MAX_INSTRUCTIONS)
+        return factory.call(ContextAction { context ->
+            runCatching {
+                runCatching { context.instructionObserverThreshold = OBSERVE_EVERY }
+                val scope: Scriptable = context.initSafeStandardObjects()
 
-            val ctxObj = context.newObject(scope).apply {
-                put("values", this, buildJsObject(context, scope, values))
-                put("state", this, buildJsObject(context, scope, extra))
-                put(
-                    "records",
-                    this,
-                    buildJsArray(
-                        context, scope,
-                        records.map { rec ->
-                            context.newObject(scope).apply {
-                                put("values", this, buildJsObject(context, scope, rec))
+                val ctxObj = context.newObject(scope).apply {
+                    put("values", this, buildJsObject(context, scope, values))
+                    put("state", this, buildJsObject(context, scope, extra))
+                    put(
+                        "records",
+                        this,
+                        buildJsArray(
+                            context, scope,
+                            records.map { rec ->
+                                context.newObject(scope).apply {
+                                    put("values", this, buildJsObject(context, scope, rec))
+                                }
                             }
-                        }
+                        )
                     )
+                    put("now", this, now.toDouble())
+                }
+                ScriptableObject.putProperty(scope, "ctx", ctxObj)
+
+                val result = context.evaluateString(
+                    scope,
+                    "(function(){ $script\n})();",
+                    "ai_view.js",
+                    1,
+                    null
                 )
-                put("now", this, now.toDouble())
-            }
-            ScriptableObject.putProperty(scope, "ctx", ctxObj)
 
-            val result = context.evaluateString(
-                scope,
-                "(function(){ $script\n})();",
-                "ai_view.js",
-                1,
-                null
-            )
-
-            if (result == null || result == Context.getUndefinedValue()) {
-                return RawResult(ok = true, rawString = null)
+                if (result == null || result == Context.getUndefinedValue()) {
+                    RawResult(ok = true, rawString = null)
+                } else {
+                    RawResult(ok = true, rawString = Context.toString(result))
+                }
+            }.getOrElse { e ->
+                RawResult(ok = false, error = "脚本执行失败：${e.message ?: e.javaClass.simpleName}")
             }
-            return RawResult(ok = true, rawString = Context.toString(result))
-        } finally {
-            Context.exit()
-        }
+        })
     }
 
     private fun runStructured(
@@ -177,63 +178,62 @@ object ScriptRunner {
         records: List<Map<String, String>>,
         now: Long
     ): ScriptResult {
-        val context = Context.enter()
-        try {
-            context.optimizationLevel = -1
-            context.languageVersion = Context.VERSION_ES6
+        val factory = RhinoSandbox.newGuardedFactory(MAX_INSTRUCTIONS)
+        return factory.call(ContextAction { context ->
+            try {
+                runCatching { context.instructionObserverThreshold = OBSERVE_EVERY }
 
-            // initSafeStandardObjects 已移除 Packages / java / javax 等宿主访问入口
-            val scope: Scriptable = context.initSafeStandardObjects()
-            val ctxObj = context.newObject(scope).apply {
-                put("values", this, buildJsObject(context, scope, values))
-                put(
-                    "records",
-                    this,
-                    buildJsArray(context, scope, records.map { rec ->
-                        context.newObject(scope).apply {
-                            put("values", this, buildJsObject(context, scope, rec))
+                // initSafeStandardObjects 已移除 Packages / java / javax 等宿主访问入口，配合 ClassShutter 彻底隔离
+                val scope: Scriptable = context.initSafeStandardObjects()
+                val ctxObj = context.newObject(scope).apply {
+                    put("values", this, buildJsObject(context, scope, values))
+                    put(
+                        "records",
+                        this,
+                        buildJsArray(context, scope, records.map { rec ->
+                            context.newObject(scope).apply {
+                                put("values", this, buildJsObject(context, scope, rec))
+                            }
+                        })
+                    )
+                    put("now", this, now.toDouble())
+                    put(
+                        "format",
+                        this,
+                        object : BaseFunction() {
+                            override fun call(
+                                cx: Context,
+                                s: Scriptable,
+                                thisObj: Scriptable,
+                                args: Array<out Any?>
+                            ): Any {
+                                val v = Context.toNumber(args.firstOrNull() ?: 0.0)
+                                return if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString()
+                                else v.toString()
+                            }
                         }
-                    })
+                    )
+                }
+                ScriptableObject.putProperty(scope, "ctx", ctxObj)
+
+                val result = context.evaluateString(
+                    scope,
+                    "(function(){ $script\n})();",
+                    "ai_module.js",
+                    1,
+                    null
                 )
-                put("now", this, now.toDouble())
-                put(
-                    "format",
-                    this,
-                    object : BaseFunction() {
-                        override fun call(
-                            cx: Context,
-                            s: Scriptable,
-                            thisObj: Scriptable,
-                            args: Array<out Any?>
-                        ): Any {
-                            val v = Context.toNumber(args.firstOrNull() ?: 0.0)
-                            return if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString()
-                            else v.toString()
-                        }
-                    }
+
+                val resultObj = result as? Scriptable ?: return@ContextAction ScriptResult(ok = true)
+                parseResult(resultObj)
+            } catch (e: Exception) {
+                ScriptResult(
+                    ok = false,
+                    error = "脚本执行失败：${e.message ?: e.javaClass.simpleName}" +
+                        " @${e.stackTrace.firstOrNull()?.let { "${it.className}.${it.methodName}:${it.lineNumber}" }.orEmpty()}"
                 )
             }
-            ScriptableObject.putProperty(scope, "ctx", ctxObj)
-
-            val result = context.evaluateString(
-                scope,
-                "(function(){ $script\n})();",
-                "ai_module.js",
-                1,
-                null
-            )
-
-            val resultObj = result as? Scriptable ?: return ScriptResult(ok = true)
-            return parseResult(resultObj)
-        } catch (e: Exception) {
-            return ScriptResult(
-                ok = false,
-                error = "脚本执行失败：${e.message ?: e.javaClass.simpleName}" +
-                    " @${e.stackTrace.firstOrNull()?.let { "${it.className}.${it.methodName}:${it.lineNumber}" }.orEmpty()}"
-            )
-        } finally {
-            Context.exit()
-        }
+        })
     }
 
     private fun parseResult(resultObj: Scriptable): ScriptResult {

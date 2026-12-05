@@ -52,7 +52,13 @@ class AgentAccessibilityService : AccessibilityService() {
         if (instanceRef?.get() === this) {
             instanceRef = null
         }
+        lastSnapshot = emptyList()
         _isConnected.value = false
+    }
+
+    @Suppress("DEPRECATION")
+    private fun safeRecycle(node: AccessibilityNodeInfo?) {
+        if (node != null) runCatching { node.recycle() }
     }
 
     fun captureScreenHierarchy(): String {
@@ -60,8 +66,8 @@ class AgentAccessibilityService : AccessibilityService() {
         val nodes = mutableListOf<ScreenNodeSnapshot>()
         val rect = Rect()
 
-        fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || nodes.size >= MAX_NODES || depth > 24) return
+        fun traverse(node: AccessibilityNodeInfo, depth: Int) {
+            if (nodes.size >= MAX_NODES || depth > 24) return
             node.getBoundsInScreen(rect)
             val text = node.text?.toString()?.trim().orEmpty()
             val desc = node.contentDescription?.toString()?.trim().orEmpty()
@@ -87,13 +93,22 @@ class AgentAccessibilityService : AccessibilityService() {
 
             for (i in 0 until node.childCount) {
                 if (nodes.size >= MAX_NODES) break
-                val child = node.getChild(i)
-                traverse(child, depth + 1)
+                val child = node.getChild(i) ?: continue
+                try {
+                    traverse(child, depth + 1)
+                } finally {
+                    safeRecycle(child)
+                }
             }
         }
 
-        val pkg = root.packageName?.toString().orEmpty()
-        traverse(root, 0)
+        val pkg = try {
+            val p = root.packageName?.toString().orEmpty()
+            traverse(root, 0)
+            p
+        } finally {
+            safeRecycle(root)
+        }
         lastSnapshot = nodes
 
         val metrics = resources.displayMetrics
@@ -138,18 +153,29 @@ class AgentAccessibilityService : AccessibilityService() {
     }
 
     suspend fun tapByText(query: String): String {
-        val root = rootInActiveWindow ?: return "无法访问当前界面"
-        val matched = findNodeByText(root, query)
-        if (matched != null) {
-            val clickableNode = findClickableAncestor(matched)
-            if (clickableNode != null && clickableNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                return "已点击包含 \"$query\" 的元素"
-            }
-            val rect = Rect()
-            matched.getBoundsInScreen(rect)
-            if (rect.width() > 0 && rect.height() > 0) {
-                val ok = tapAt(rect.centerX().toFloat(), rect.centerY().toFloat())
-                if (ok) return "已通过坐标点击 \"$query\" (${rect.centerX()},${rect.centerY()})"
+        val root = rootInActiveWindow
+        if (root != null) {
+            val matched = findNodeByText(root, query)
+            try {
+                if (matched != null) {
+                    val clickableNode = findClickableAncestor(matched)
+                    try {
+                        if (clickableNode != null && clickableNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                            return "已点击包含 \"$query\" 的元素"
+                        }
+                    } finally {
+                        if (clickableNode !== matched && clickableNode !== root) safeRecycle(clickableNode)
+                    }
+                    val rect = Rect()
+                    matched.getBoundsInScreen(rect)
+                    if (rect.width() > 0 && rect.height() > 0) {
+                        val ok = tapAt(rect.centerX().toFloat(), rect.centerY().toFloat())
+                        if (ok) return "已通过坐标点击 \"$query\" (${rect.centerX()},${rect.centerY()})"
+                    }
+                }
+            } finally {
+                if (matched !== root) safeRecycle(matched)
+                safeRecycle(root)
             }
         }
         val snapshotMatch = lastSnapshot.firstOrNull {
@@ -170,34 +196,45 @@ class AgentAccessibilityService : AccessibilityService() {
     }
 
     suspend fun inputText(text: String, index: Int? = null): String {
-        val root = rootInActiveWindow ?: return "无法访问当前界面"
-        var targetNode: AccessibilityNodeInfo? = null
-
+        var snapped: ScreenNodeSnapshot? = null
         if (index != null) {
             val snap = lastSnapshot.getOrNull(index)
             if (snap != null) {
-                // Tap first to focus the field
+                snapped = snap
+                // 先点输入框聚焦，等界面焦点刷新后再重取 rootInActiveWindow
                 tapAt(snap.centerX.toFloat(), snap.centerY.toFloat())
-                targetNode = findEditableAt(root, snap.centerX, snap.centerY)
+                kotlinx.coroutines.delay(160)
             }
         }
 
-        if (targetNode == null) {
-            targetNode = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                ?.takeIf { it.isEditable }
-                ?: findFirstEditable(root)
-        }
+        val root = rootInActiveWindow ?: return "无法访问当前界面"
+        var targetNode: AccessibilityNodeInfo? = null
+        return try {
+            if (snapped != null) {
+                targetNode = findEditableAt(root, snapped.centerX, snapped.centerY)
+            }
+            if (targetNode == null) {
+                val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                targetNode = if (focused != null && focused.isEditable) {
+                    focused
+                } else {
+                    if (focused !== root) safeRecycle(focused)
+                    findFirstEditable(root)
+                }
+            }
+            val target = targetNode
+                ?: return "未找到可输入的文本框，请先点击输入框或指定元素编号。"
 
-        if (targetNode == null) {
-            return "未找到可输入的文本框，请先点击输入框或指定元素编号。"
+            target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            }
+            val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            if (ok) "已在输入框填入内容: \"$text\"" else "文本输入失败，目标控件可能不支持直接设置文本"
+        } finally {
+            if (targetNode !== root) safeRecycle(targetNode)
+            safeRecycle(root)
         }
-
-        targetNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-        }
-        val ok = targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        return if (ok) "已在输入框填入内容: \"$text\"" else "文本输入失败，目标控件可能不支持直接设置文本"
     }
 
     suspend fun swipeDirection(direction: String): String {
@@ -262,7 +299,11 @@ class AgentAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val hit = findNodeByText(child, query)
-            if (hit != null) return hit
+            if (hit != null) {
+                if (hit !== child) safeRecycle(child)
+                return hit
+            }
+            safeRecycle(child)
         }
         return null
     }
@@ -272,9 +313,12 @@ class AgentAccessibilityService : AccessibilityService() {
         var steps = 0
         while (cur != null && steps < 5) {
             if (cur.isClickable) return cur
-            cur = cur.parent
+            val next = cur.parent
+            if (cur !== node) safeRecycle(cur)
+            cur = next
             steps++
         }
+        if (cur !== node) safeRecycle(cur)
         return null
     }
 
@@ -283,7 +327,11 @@ class AgentAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val hit = findFirstEditable(child)
-            if (hit != null) return hit
+            if (hit != null) {
+                if (hit !== child) safeRecycle(child)
+                return hit
+            }
+            safeRecycle(child)
         }
         return null
     }
@@ -295,7 +343,11 @@ class AgentAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val hit = findEditableAt(child, x, y)
-            if (hit != null) return hit
+            if (hit != null) {
+                if (hit !== child) safeRecycle(child)
+                return hit
+            }
+            safeRecycle(child)
         }
         return null
     }

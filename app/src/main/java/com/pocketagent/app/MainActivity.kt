@@ -24,13 +24,17 @@ import com.pocketagent.app.agent.AgentActionBus
 import com.pocketagent.app.ui.MainViewModel
 import com.pocketagent.app.ui.screens.AgentHooksScreen
 import com.pocketagent.app.ui.screens.ApiSettingsScreen
+import com.pocketagent.app.ui.screens.AppConnectorsScreen
 import com.pocketagent.app.ui.screens.ChatScreen
 import com.pocketagent.app.ui.screens.McpScreen
 import com.pocketagent.app.ui.screens.MiniAppScreen
-import com.pocketagent.app.ui.screens.ReminderScreen
+import com.pocketagent.app.ui.screens.MiniAppToolsScreen
 import com.pocketagent.app.ui.screens.RolesAndNotesScreen
+import com.pocketagent.app.ui.screens.SkillsScreen
 import com.pocketagent.app.ui.screens.ToolsOverviewScreen
 import com.pocketagent.app.ui.screens.UsageScreen
+import com.pocketagent.app.ui.screens.im.ChatThreadScreen
+import com.pocketagent.app.ui.screens.im.MessagesScreen
 import com.pocketagent.app.ui.theme.PocketAgentTheme
 import com.pocketagent.app.ui.theme.ThemeMode
 
@@ -137,10 +141,34 @@ class MainActivity : ComponentActivity() {
                             onOpenMcp = { navController.navigate("mcp") },
                             onOpenUsage = { navController.navigate("usage") },
                             onOpenMiniApps = { navController.navigate("mini_apps") },
+                            onOpenMiniAppTools = { navController.navigate("mini_app_tools") },
+                            onOpenSkills = { navController.navigate("skills") },
+                            onOpenConnectors = { navController.navigate("connectors") },
                         onOpenAgentHooks = { navController.navigate("agent_hooks") },
                         onOpenToolsOverview = { navController.navigate("tools_overview") },
                         onOpenMiniApp = { appId -> navController.navigate("mini_apps?appId=$appId") },
-                            onOpenReminders = { navController.navigate("reminders") }
+                        onOpenMessages = { navController.navigate("messages") }
+                        )
+                    }
+                    composable("messages") {
+                        MessagesScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenChat = { id ->
+                                navController.navigate("messages/${android.net.Uri.encode(id)}")
+                            }
+                        )
+                    }
+                    composable(
+                        route = "messages/{conversationId}",
+                        arguments = listOf(
+                            navArgument("conversationId") { type = NavType.StringType }
+                        )
+                    ) { entry ->
+                        ChatThreadScreen(
+                            conversationId = android.net.Uri.decode(
+                                entry.arguments?.getString("conversationId") ?: ""
+                            ),
+                            onBack = { navController.popBackStack() }
                         )
                     }
                     composable("api_settings") {
@@ -170,7 +198,20 @@ class MainActivity : ComponentActivity() {
                             onBack = { navController.popBackStack() }
                         )
                     }
-                    composable("reminders") {                        ReminderScreen(
+                    composable("mini_app_tools") {
+                        MiniAppToolsScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable("skills") {
+                        SkillsScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable("connectors") {
+                        AppConnectorsScreen(
                             viewModel = viewModel,
                             onBack = { navController.popBackStack() }
                         )
@@ -220,13 +261,17 @@ class MainActivity : ComponentActivity() {
     private fun handleOAuthIntent(intent: android.content.Intent?) {
         val data = intent?.data ?: return
         if (data.scheme != "pocketagent") return
-        if (data.host != "mcp") return
 
-        val vm = viewModelRef
-        if (vm == null) {
-            pendingOAuthUri = data
-        } else {
-            vm.handleMcpOAuthCallback(data)
+        // MCP 授权回调
+        if (data.host == "mcp") {
+            val vm = viewModelRef
+            if (vm == null) pendingOAuthUri = data else vm.handleMcpOAuthCallback(data)
+            return
+        }
+
+        // 连接应用（开放平台）授权回调
+        if (data.host == "connector") {
+            viewModelRef?.handleConnectorOAuthCallback(data)
         }
     }
 

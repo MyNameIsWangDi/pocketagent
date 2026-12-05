@@ -51,6 +51,11 @@ fun JsonObject.stringArg(key: String): String? =
 fun JsonObject.intArg(key: String): Int? =
     (this[key] as? JsonPrimitive)?.content?.toIntOrNull()
 
+fun JsonObject.longArg(key: String): Long? =
+    (this[key] as? JsonPrimitive)?.content?.let {
+        it.toLongOrNull() ?: it.toDoubleOrNull()?.toLong()
+    }
+
 fun JsonObject.floatArg(key: String): Float? =
     (this[key] as? JsonPrimitive)?.content?.toFloatOrNull()
 

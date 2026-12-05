@@ -21,6 +21,9 @@ class KeystoreSecretCipher(
     private val keyAlias: String = "pocketagent_api_key_master"
 ) : SecretCipher {
 
+    @Volatile
+    private var cachedKey: SecretKey? = null
+
     override fun encrypt(plainText: String): String {
         if (plainText.isEmpty()) return ""
         return try {
@@ -31,8 +34,8 @@ class KeystoreSecretCipher(
             val ivB64 = Base64.encodeToString(iv, Base64.NO_WRAP)
             val dataB64 = Base64.encodeToString(encrypted, Base64.NO_WRAP)
             "$PREFIX$ivB64:$dataB64"
-        } catch (_: Exception) {
-            plainText
+        } catch (e: Exception) {
+            throw SecurityException("Keystore 加密失败：${e.message ?: e.javaClass.simpleName}", e)
         }
     }
 
@@ -48,15 +51,21 @@ class KeystoreSecretCipher(
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_LENGTH, iv))
             String(cipher.doFinal(data), Charsets.UTF_8)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.w("KeystoreSecretCipher", "解密失败：${e.javaClass.simpleName}")
             ""
         }
     }
 
+    @Synchronized
     private fun getOrCreateKey(): SecretKey {
+        cachedKey?.let { return it }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = keyStore.getKey(keyAlias, null) as? SecretKey
-        if (existing != null) return existing
+        if (existing != null) {
+            cachedKey = existing
+            return existing
+        }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(
@@ -68,7 +77,7 @@ class KeystoreSecretCipher(
             .setKeySize(256)
             .build()
         generator.init(spec)
-        return generator.generateKey()
+        return generator.generateKey().also { cachedKey = it }
     }
 
     companion object {

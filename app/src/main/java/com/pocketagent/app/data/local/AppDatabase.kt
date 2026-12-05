@@ -13,26 +13,23 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AgentRoleEntity::class,
         ConversationEntity::class,
         MessageEntity::class,
-        NoteEntity::class,
-        LedgerEntryEntity::class,
         CustomToolEntity::class,
         McpServerEntity::class,
         UsageRecordEntity::class,
         QuotaSettingEntity::class,
         McpOAuthTokenEntity::class,
-        TripPlanEntity::class,
-        TripStopEntity::class,
-        CustomModuleEntity::class,
-        CustomModuleRecordEntity::class,
-        ReminderEntity::class,
         AppShortcutEntity::class,
         MiniAppEntity::class,
         MiniAppStateEntity::class,
         MiniAppKvEntity::class,
         GoalEntity::class,
-        GoalTaskEntity::class
+        GoalTaskEntity::class,
+        AgentHookEntity::class,
+        SkillEntity::class,
+        AppConnectorEntity::class,
+        AppConnectorTokenEntity::class
     ],
-    version = 21,
+    version = 31,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,20 +37,17 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun agentRoleDao(): AgentRoleDao
     abstract fun conversationDao(): ConversationDao
     abstract fun messageDao(): MessageDao
-    abstract fun noteDao(): NoteDao
-    abstract fun ledgerDao(): LedgerDao
     abstract fun customToolDao(): CustomToolDao
     abstract fun mcpServerDao(): McpServerDao
     abstract fun usageDao(): UsageDao
     abstract fun quotaDao(): QuotaDao
     abstract fun mcpTokenDao(): McpTokenDao
-    abstract fun tripPlanDao(): TripPlanDao
-    abstract fun customModuleDao(): CustomModuleDao
-    abstract fun reminderDao(): ReminderDao
     abstract fun appShortcutDao(): AppShortcutDao
     abstract fun miniAppDao(): MiniAppDao
     abstract fun goalDao(): GoalDao
-
+    abstract fun agentHookDao(): AgentHookDao
+    abstract fun skillDao(): SkillDao
+    abstract fun appConnectorDao(): AppConnectorDao
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
@@ -293,7 +287,9 @@ abstract class AppDatabase : RoomDatabase() {
 
         private val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE `custom_modules` ADD COLUMN `script` TEXT NOT NULL DEFAULT ''")
+                if (!hasColumn(db, "custom_modules", "script")) {
+                    db.execSQL("ALTER TABLE `custom_modules` ADD COLUMN `script` TEXT NOT NULL DEFAULT ''")
+                }
             }
         }
 
@@ -330,7 +326,9 @@ abstract class AppDatabase : RoomDatabase() {
 
         private val MIGRATION_14_15 = object : Migration(14, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE `custom_modules` ADD COLUMN `viewScript` TEXT NOT NULL DEFAULT ''")
+                if (!hasColumn(db, "custom_modules", "viewScript")) {
+                    db.execSQL("ALTER TABLE `custom_modules` ADD COLUMN `viewScript` TEXT NOT NULL DEFAULT ''")
+                }
             }
         }
 
@@ -456,6 +454,243 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Agent 角色高度自定义：工具白名单/黑名单、模型覆盖、步数覆盖等
+                db.execSQL("ALTER TABLE `agent_roles` ADD COLUMN `allowedToolsJson` TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE `agent_roles` ADD COLUMN `deniedToolsJson` TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE `agent_roles` ADD COLUMN `modelOverride` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `agent_roles` ADD COLUMN `temperatureOverride` REAL NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE `agent_roles` ADD COLUMN `maxStepsOverride` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `agent_roles` ADD COLUMN `preferExpertMode` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `agent_roles` ADD COLUMN `extraPrompt` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `agent_roles` ADD COLUMN `miniAppModePreference` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `agent_roles` ADD COLUMN `welcomeCardJson` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `agent_roles` ADD COLUMN `tags` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `agent_roles` ADD COLUMN `sortOrder` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `agent_hooks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `event` TEXT NOT NULL,
+                        `code` TEXT NOT NULL,
+                        `roleId` INTEGER NOT NULL,
+                        `toolPattern` TEXT NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `priority` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        private val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 自定义工具支持 JS 脚本类型
+                db.execSQL("ALTER TABLE `custom_tools` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'http'")
+                db.execSQL("ALTER TABLE `custom_tools` ADD COLUMN `script` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1. 计划/目标按对话隔离
+                if (!hasColumn(db, "goals", "conversationId")) {
+                    db.execSQL("ALTER TABLE `goals` ADD COLUMN `conversationId` INTEGER NOT NULL DEFAULT 0")
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_goals_conversationId` ON `goals` (`conversationId`)")
+
+                // 2. 重建 goal_tasks 移除外键约束，允许 goalId=0 独立任务正常写入
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `goal_tasks_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `goalId` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `planDate` TEXT NOT NULL,
+                        `priority` TEXT NOT NULL,
+                        `done` INTEGER NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `estimateMinutes` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `completedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `goal_tasks_new` (`id`, `goalId`, `title`, `note`, `planDate`, `priority`, `done`, `sortOrder`, `estimateMinutes`, `createdAt`, `updatedAt`, `completedAt`)
+                    SELECT `id`, `goalId`, `title`, `note`, `planDate`, `priority`, `done`, `sortOrder`, `estimateMinutes`, `createdAt`, `updatedAt`, `completedAt`
+                    FROM `goal_tasks`
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE `goal_tasks`")
+                db.execSQL("ALTER TABLE `goal_tasks_new` RENAME TO `goal_tasks`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_goal_tasks_goalId` ON `goal_tasks` (`goalId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_goal_tasks_planDate` ON `goal_tasks` (`planDate`)")
+
+                // 3. 高频查询索引
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_variantGroupId` ON `messages` (`variantGroupId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ledger_entries_occurredAt` ON `ledger_entries` (`occurredAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reminders_enabled_triggerAt` ON `reminders` (`enabled`, `triggerAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_agent_hooks_enabled_event_roleId` ON `agent_hooks` (`enabled`, `event`, `roleId`)")
+            }
+        }
+
+        /** 25 -> 26：移除旅行规划与自定义模块功能，顺带删掉对应数据表。 */
+        private val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `trip_stops`")
+                db.execSQL("DROP TABLE IF EXISTS `trip_plans`")
+                db.execSQL("DROP TABLE IF EXISTS `custom_module_records`")
+                db.execSQL("DROP TABLE IF EXISTS `custom_modules`")
+            }
+        }
+
+        /** 26 -> 27：小程序支持内置只读应用（AI 可操作数据、不可改代码）。 */
+        private val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `mini_apps` ADD COLUMN `builtIn` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `mini_apps` ADD COLUMN `builtInKey` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * 27 -> 28：下线 ledger 工具、备忘录与提醒功能。
+         * 记账改由内置「记账本」小程序承载，相关历史表一并清理。
+         */
+        private val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `reminders`")
+                db.execSQL("DROP TABLE IF EXISTS `notes`")
+                db.execSQL("DROP TABLE IF EXISTS `ledger_entries`")
+            }
+        }
+
+        /**
+         * 28 -> 29：新增 skills 表（可复用的能力提示词）。
+         */
+        private val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `skills` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `key` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `emoji` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `prompt` TEXT NOT NULL,
+                        `whenToUse` TEXT NOT NULL,
+                        `allowedToolsJson` TEXT NOT NULL,
+                        `tags` TEXT NOT NULL,
+                        `builtIn` INTEGER NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /**
+         * 29 -> 30：新增 app_connectors 表（连接手机原生 App）。
+         */
+        private val MIGRATION_29_30 = object : Migration(29, 30) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `app_connectors` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `key` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `emoji` TEXT NOT NULL,
+                        `packageName` TEXT NOT NULL,
+                        `altPackages` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `actionsJson` TEXT NOT NULL,
+                        `builtIn` INTEGER NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `lastConnectedAt` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /**
+         * 30 -> 31：连接器改为开放平台 OAuth —— 重建表（新增 OAuth 字段）并加令牌表。
+         */
+        private val MIGRATION_30_31 = object : Migration(30, 31) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `app_connectors`")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `app_connectors` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `key` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `emoji` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `authType` TEXT NOT NULL,
+                        `authorizeUrl` TEXT NOT NULL,
+                        `tokenUrl` TEXT NOT NULL,
+                        `refreshUrl` TEXT NOT NULL,
+                        `clientKey` TEXT NOT NULL,
+                        `clientSecretEnc` TEXT NOT NULL,
+                        `scopes` TEXT NOT NULL,
+                        `redirectUri` TEXT NOT NULL,
+                        `apiBase` TEXT NOT NULL,
+                        `actionsJson` TEXT NOT NULL,
+                        `builtIn` INTEGER NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `lastConnectedAt` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `app_connector_tokens` (
+                        `connectorId` INTEGER NOT NULL,
+                        `accessTokenEnc` TEXT NOT NULL,
+                        `refreshTokenEnc` TEXT NOT NULL,
+                        `openId` TEXT NOT NULL,
+                        `scope` TEXT NOT NULL,
+                        `expiresAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`connectorId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean {
+            db.query("PRAGMA table_info(`$table`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (nameIndex >= 0 && cursor.getString(nameIndex) == column) return true
+                }
+            }
+            return false
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -470,7 +705,9 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
                         MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
                         MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
-                        MIGRATION_19_20, MIGRATION_20_21
+                        MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
+                        MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27,
+                        MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31
                     )
                     .build()
                     .also { INSTANCE = it }

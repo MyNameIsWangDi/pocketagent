@@ -12,7 +12,15 @@ data class AgentPersona(
     val replyStyle: String = "balanced",
     val temperature: Float = -1f,
     val allowClarify: Boolean = true,
-    val quickPrompts: List<String> = emptyList()
+    val quickPrompts: List<String> = emptyList(),
+    /** 角色级补充指令，追加在 systemPrompt 之后 */
+    val extraPrompt: String = "",
+    /** 工具白名单（空 = 不限制） */
+    val allowedTools: Set<String> = emptySet(),
+    /** 工具黑名单 */
+    val deniedTools: Set<String> = emptySet(),
+    /** 该角色偏好的小程序模式：native / web / wechat / ""（每次询问） */
+    val miniAppModePreference: String = ""
 ) {
     fun styleInstruction(): String = when (replyStyle) {
         "concise" -> "回答务必简短，优先用要点列表，不要展开无关细节。"

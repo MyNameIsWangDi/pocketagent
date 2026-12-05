@@ -2,7 +2,9 @@ package com.pocketagent.app.data.remote
 
 import com.pocketagent.app.data.model.ApiProfile
 import com.pocketagent.app.data.model.ToolCallRecord
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -57,13 +59,17 @@ class OpenAiClient(
             .build()
 
         val call: Call = httpClient.newCall(request)
+        // 协程一旦被取消（点「停止」），立刻取消 OkHttp Call 打断阻塞读写，不必等 300 秒超时
+        val cancelHook = kotlin.coroutines.coroutineContext[Job]?.invokeOnCompletion {
+            call.cancel()
+        }
         var completed = false
 
         try {
             val response = withContext(Dispatchers.IO) { call.execute() }
             response.use { resp ->
                 if (!resp.isSuccessful) {
-                    val errBody = resp.body?.string().orEmpty()
+                    val errBody = withContext(Dispatchers.IO) { resp.body?.string().orEmpty() }
                     val parsedMsg = extractErrorMessage(errBody)
                     trySend(StreamEvent.Error("HTTP ${resp.code}: ${parsedMsg.ifBlank { resp.message }}"))
                     completed = true
@@ -240,21 +246,13 @@ class OpenAiClient(
                     val truncated = finishReason == "length"
                     val abnormalEnd = !doneReceived && !truncated
 
-                    if (truncated) {
-                        // 被 max_tokens 截断：内容其实收到了，但没写完。
-                        trySend(
-                            StreamEvent.Error(
-                                "输出被 max_tokens 截断，思考/回答没有写完。" +
-                                    "请在「API 配置」里把 max_tokens 调大（建议 8192 或 16384），或让我分段继续。"
-                            )
-                        )
-                        completed = true
-                    } else if (abnormalEnd && contentBuilder.isEmpty() &&
-                        reasoningBuilder.isEmpty() && toolCalls.isEmpty()
+                    if (abnormalEnd && contentBuilder.isEmpty() &&
+                        reasoningBuilder.isEmpty() && toolCalls.isEmpty() && !truncated
                     ) {
                         trySend(StreamEvent.Error("服务器未返回任何数据就断开了连接"))
                         completed = true
                     } else {
+                        // finish_reason == "length" 也走 Completed，让 Orchestrator 保留已输出内容并决定是否续写
                         trySend(
                             StreamEvent.Completed(
                                 fullContent = contentBuilder.toString(),
@@ -267,6 +265,9 @@ class OpenAiClient(
                     }
                 }
             }
+        } catch (ce: CancellationException) {
+            call.cancel()
+            throw ce
         } catch (e: IOException) {
             if (!call.isCanceled() && !completed) {
                 trySend(StreamEvent.Error("网络请求失败: ${e.message ?: "连接中断"}"))
@@ -275,10 +276,13 @@ class OpenAiClient(
             if (!call.isCanceled() && !completed) {
                 trySend(StreamEvent.Error("请求异常: ${e.message ?: e.javaClass.simpleName}"))
             }
+        } finally {
+            cancelHook?.dispose()
         }
 
         close()
         awaitClose {
+            cancelHook?.dispose()
             call.cancel()
         }
     }
@@ -372,12 +376,12 @@ class OpenAiClient(
             }
         }
 
-        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultHttpClient(): OkHttpClient = HttpClients.base.newBuilder()
             .connectTimeout(30, TimeUnit.SECONDS)
             // 推理型模型首字可能很久，读取超时放宽到 5 分钟，避免"思考到一半"被掐断
             .readTimeout(300, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
+            .retryOnConnectionFailure(false)
             .build()
     }
 }

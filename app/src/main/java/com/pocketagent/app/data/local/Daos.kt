@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -33,6 +34,12 @@ interface ApiProfileDao {
 
     @Query("UPDATE api_profiles SET isDefault = 1 WHERE id = :id")
     suspend fun setDefault(id: Long)
+
+    @Transaction
+    suspend fun setDefaultTransaction(id: Long) {
+        clearDefault()
+        setDefault(id)
+    }
 
     @Query("DELETE FROM api_profiles WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -109,6 +116,12 @@ interface MessageDao {
     @Query("UPDATE messages SET isActive = 1 WHERE id = :id")
     suspend fun activateMessage(id: Long)
 
+    @Transaction
+    suspend fun switchVariantTransaction(groupId: Long, messageId: Long) {
+        deactivateGroup(groupId)
+        activateMessage(messageId)
+    }
+
     @Query("SELECT * FROM messages WHERE variantGroupId = :groupId ORDER BY createdAt ASC, id ASC")
     suspend fun getVariants(groupId: Long): List<MessageEntity>
 
@@ -120,22 +133,8 @@ interface MessageDao {
 
     @Query("DELETE FROM messages WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM messages WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
 }
 
-@Dao
-interface NoteDao {
-    @Query("SELECT * FROM notes ORDER BY updatedAt DESC")
-    fun observeAll(): Flow<List<NoteEntity>>
-
-    @Query("SELECT * FROM notes ORDER BY updatedAt DESC")
-    suspend fun getAll(): List<NoteEntity>
-
-    @Query("SELECT * FROM notes WHERE title LIKE '%' || :query || '%' OR content LIKE '%' || :query || '%' ORDER BY updatedAt DESC")
-    suspend fun search(query: String): List<NoteEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(note: NoteEntity): Long
-
-    @Query("DELETE FROM notes WHERE id = :id")
-    suspend fun deleteById(id: Long)
-}

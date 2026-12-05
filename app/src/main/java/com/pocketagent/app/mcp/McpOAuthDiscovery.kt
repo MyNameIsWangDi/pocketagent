@@ -29,7 +29,7 @@ object McpOAuthDiscovery {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val http = OkHttpClient.Builder()
+    private val http = com.pocketagent.app.data.remote.HttpClients.base.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)

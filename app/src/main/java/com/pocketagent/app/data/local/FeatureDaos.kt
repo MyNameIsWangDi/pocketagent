@@ -8,27 +8,6 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface LedgerDao {
-    @Query("SELECT * FROM ledger_entries ORDER BY occurredAt DESC, id DESC")
-    fun observeAll(): Flow<List<LedgerEntryEntity>>
-
-    @Query("SELECT * FROM ledger_entries ORDER BY occurredAt DESC, id DESC")
-    suspend fun getAll(): List<LedgerEntryEntity>
-
-    @Query("SELECT * FROM ledger_entries WHERE occurredAt >= :from AND occurredAt < :to ORDER BY occurredAt DESC")
-    suspend fun getBetween(from: Long, to: Long): List<LedgerEntryEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(entry: LedgerEntryEntity): Long
-
-    @Update
-    suspend fun update(entry: LedgerEntryEntity)
-
-    @Query("DELETE FROM ledger_entries WHERE id = :id")
-    suspend fun deleteById(id: Long)
-}
-
-@Dao
 interface CustomToolDao {
     @Query("SELECT * FROM custom_tools ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<CustomToolEntity>>

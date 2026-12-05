@@ -1,12 +1,18 @@
 package com.pocketagent.app.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/** 记账条目：支出 / 收入。 */
-@Entity(tableName = "ledger_entries")
+/**
+ * 旧记账条目表（已下线 ledger 工具，记账改由内置「记账本」小程序承载）。
+ *
+ * 实体不再注册进 AppDatabase，仅保留定义以说明历史表结构；
+ * 老数据表会在数据库里继续存在，但不再读写。
+ */
+@Deprecated("ledger 工具已下线，改用内置记账本小程序（mini_app_data）")
 data class LedgerEntryEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val id: Long = 0,
     val amount: Double,
     /** expense 支出 / income 收入 */
     val type: String = "expense",
@@ -35,5 +41,13 @@ data class CustomToolEntity(
     val enabled: Boolean = true,
     /** 结果如何展示：text 纯文本 / card 卡片 */
     val resultMode: String = "text",
+    /**
+     * 工具类型：
+     *  - `http`：调用 HTTP 接口（urlTemplate / headersJson / bodyTemplate）
+     *  - `script`：本地 JS 脚本（script 字段），可做计算/格式化/组合数据
+     */
+    val kind: String = "http",
+    /** kind=script 时的 JS 源码。约定：参数在 ctx.args，用 return 返回结果 */
+    val script: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )

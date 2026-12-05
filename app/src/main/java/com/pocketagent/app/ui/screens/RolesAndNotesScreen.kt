@@ -27,10 +27,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.NoteAlt
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SmartToy
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -42,7 +40,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,10 +58,6 @@ import com.pocketagent.app.data.local.AgentRoleEntity
 import com.pocketagent.app.ui.MainViewModel
 import com.pocketagent.app.ui.components.frostBackground
 import com.pocketagent.app.ui.theme.LocalPocketColors
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-
 @Composable
 fun RolesAndNotesScreen(
     viewModel: MainViewModel,
@@ -72,12 +65,10 @@ fun RolesAndNotesScreen(
     onBack: () -> Unit
 ) {
     val roles by viewModel.roles.collectAsStateWithLifecycle()
-    val notes by viewModel.notes.collectAsStateWithLifecycle()
     val extra = LocalPocketColors.current
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddRole by remember { mutableStateOf(false) }
-    var showAddNote by remember { mutableStateOf(false) }
     var editingRole by remember { mutableStateOf<AgentRoleEntity?>(null) }
 
     if (showAddRole || editingRole != null) {
@@ -95,48 +86,6 @@ fun RolesAndNotesScreen(
         )
     }
 
-
-    if (showAddNote) {
-        var title by remember { mutableStateOf("") }
-        var content by remember { mutableStateOf("") }
-
-        AlertDialog(
-            onDismissRequest = { showAddNote = false },
-            title = { Text("新增备忘录") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text("标题") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = content,
-                        onValueChange = { content = it },
-                        label = { Text("内容") },
-                        minLines = 3,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = content.isNotBlank(),
-                    onClick = {
-                        viewModel.saveNote(title.ifBlank { "手动备忘" }, content)
-                        showAddNote = false
-                    }
-                ) { Text("保存") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddNote = false }) { Text("取消") }
-            }
-        )
-    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -170,7 +119,7 @@ fun RolesAndNotesScreen(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Agent 角色与备忘录",
+                                text = "Agent 角色",
                                 style = MaterialTheme.typography.titleLarge
                             )
                             Text(
@@ -195,14 +144,8 @@ fun RolesAndNotesScreen(
                         ) {
                             SegmentButton(
                                 title = "Agent 角色 (${roles.size})",
-                                selected = selectedTab == 0,
+                                selected = true,
                                 onClick = { selectedTab = 0 },
-                                modifier = Modifier.weight(1f)
-                            )
-                            SegmentButton(
-                                title = "本地备忘录 (${notes.size})",
-                                selected = selectedTab == 1,
-                                onClick = { selectedTab = 1 },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -213,7 +156,7 @@ fun RolesAndNotesScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { if (selectedTab == 0) showAddRole = true else showAddNote = true },
+                onClick = { showAddRole = true },
                 containerColor = extra.coral,
                 contentColor = Color.White,
                 shape = CircleShape
@@ -374,96 +317,6 @@ fun RolesAndNotesScreen(
                                             color = Color.White
                                         )
                                     }
-                                }
-                            }
-                        }
-                    }
-                }
-                item { Spacer(Modifier.height(72.dp)) }
-            }
-        } else {
-            val timeFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.CHINA) }
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .frostBackground(extra)
-                    .padding(innerPadding),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (notes.isEmpty()) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = extra.cardElevated,
-                            border = BorderStroke(1.dp, extra.borderSubtle),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    Icons.Outlined.NoteAlt,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Text("暂无本地备忘录", style = MaterialTheme.typography.titleMedium)
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "对话中可直接让 Agent 帮您记笔记，或点击右下角 + 手动添加。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    items(notes, key = { it.id }) { note ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = extra.cardElevated,
-                            border = BorderStroke(1.dp, extra.borderSubtle),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = note.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = timeFmt.format(Date(note.updatedAt)),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = note.content,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                IconButton(onClick = { viewModel.deleteNote(note.id) }) {
-                                    Icon(
-                                        Icons.Outlined.DeleteOutline,
-                                        contentDescription = "删除",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
                                 }
                             }
                         }

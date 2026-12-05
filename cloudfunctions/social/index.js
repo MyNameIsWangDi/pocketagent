@@ -1,0 +1,875 @@
+/* PocketAgent · 社交后端（好友 / 单聊 / 群聊 / 广场动态）
+ *
+ * 一个 Event 云函数挂两种入口：
+ *   1) 小程序 / 安卓经 HTTP 网关 POST /social，body 形如 { action, token, ... }；
+ *   2) 也可以 cloud.callFunction({ name: 'social', data: {...} }) 直接调。
+ *
+ * 身份不依赖微信 openid：首次 register 生成 uid + 长期 token，
+ * 之后所有请求带 token，服务端查库校验，客户端伪造不了别人的 uid。
+ *
+ * 数据集合（首次调用前请在控制台建好，或让 ensure 逻辑自动建）：
+ *   social_users          用户资料 + token
+ *   social_friendships    好友关系（a、b 两个 uid 排序后唯一）
+ *   social_friend_requests 好友申请
+ *   social_conversations  会话（单聊 / 群聊）
+ *   social_messages       消息
+ *   social_posts          广场动态
+ *   social_post_likes     点赞
+ *   social_post_comments  评论
+ */
+
+const cloud = require('wx-server-sdk')
+
+cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
+
+const db = cloud.database()
+const _ = db.command
+
+const USERS = 'social_users'
+const FRIENDS = 'social_friendships'
+const REQUESTS = 'social_friend_requests'
+const CONVS = 'social_conversations'
+const MSGS = 'social_messages'
+const POSTS = 'social_posts'
+const LIKES = 'social_post_likes'
+const COMMENTS = 'social_post_comments'
+
+const MAX_TEXT = 2000
+const MAX_NAME = 20
+const PAGE = 30
+
+/* ------------------------------------------------------------------ 工具 */
+
+function reply(payload, statusCode) {
+  return {
+    statusCode: statusCode || 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': 'Content-Type, X-Social-Token',
+      'Access-Control-Allow-Methods': 'POST,OPTIONS',
+      'Cache-Control': 'no-store'
+    },
+    isBase64Encoded: false,
+    body: JSON.stringify(payload)
+  }
+}
+
+function ok(data) {
+  return reply(Object.assign({ ok: true }, data || {}))
+}
+
+function fail(reason, message) {
+  return reply({ ok: false, reason: reason, message: message || '' })
+}
+
+function readBody(event) {
+  if (!event) return {}
+  if (event.httpMethod || event.requestContext) {
+    let raw = event.body || ''
+    if (event.isBase64Encoded && raw) raw = Buffer.from(raw, 'base64').toString('utf8')
+    if (!raw) return {}
+    try {
+      return JSON.parse(raw)
+    } catch (e) {
+      return null
+    }
+  }
+  return event
+}
+
+function txt(value, max) {
+  return String(value === undefined || value === null ? '' : value).trim().slice(0, max || MAX_TEXT)
+}
+
+function num(value, fallback) {
+  const n = Number(value)
+  return isFinite(n) ? n : fallback
+}
+
+function rand(size) {
+  let out = ''
+  const chars = 'abcdefghijkmnpqrstuvwxyz23456789'
+  for (let i = 0; i < size; i++) out += chars[Math.floor(Math.random() * chars.length)]
+  return out
+}
+
+function newUid() {
+  return 'u_' + rand(10)
+}
+
+function newToken() {
+  return rand(24) + rand(24)
+}
+
+function pairKey(a, b) {
+  return a < b ? a + '|' + b : b + '|' + a
+}
+
+function singleConvId(a, b) {
+  return 's_' + pairKey(a, b).replace('|', '_')
+}
+
+function profileOf(user) {
+  if (!user) return null
+  return {
+    uid: user._id,
+    nickName: user.nickName || '未命名',
+    avatarSeed: num(user.avatarSeed, 0),
+    signature: user.signature || '',
+    createdAt: num(user.createdAt, 0)
+  }
+}
+
+async function getUser(uid) {
+  if (!uid) return null
+  try {
+    const res = await db.collection(USERS).doc(uid).get()
+    return res && res.data ? res.data : null
+  } catch (e) {
+    return null
+  }
+}
+
+async function getUsers(uids) {
+  const unique = Array.from(new Set((uids || []).filter(Boolean)))
+  if (!unique.length) return {}
+  const out = {}
+  // 云数据库 in 查询一次最多 100 个，这里按 20 个一批查，够用且稳
+  for (let i = 0; i < unique.length; i += 20) {
+    const batch = unique.slice(i, i + 20)
+    const res = await db.collection(USERS).where({ _id: _.in(batch) }).limit(100).get()
+    ;(res.data || []).forEach(function (u) {
+      out[u._id] = u
+    })
+  }
+  return out
+}
+
+async function requireMe(body) {
+  const token = txt(body.token, 80)
+  if (!token) return null
+  const res = await db.collection(USERS).where({ token: token }).limit(1).get()
+  const user = (res.data || [])[0]
+  if (!user) return null
+  // 顺手更新活跃时间，失败不影响主流程
+  db.collection(USERS).doc(user._id).update({ data: { lastSeenAt: Date.now() } }).catch(function () {})
+  return user
+}
+
+async function areFriends(a, b) {
+  try {
+    const res = await db.collection(FRIENDS).doc(pairKey(a, b)).get()
+    return !!(res && res.data)
+  } catch (e) {
+    return false
+  }
+}
+
+async function isMember(convId, uid) {
+  const conv = await getConv(convId)
+  if (!conv) return null
+  if ((conv.members || []).indexOf(uid) < 0) return null
+  return conv
+}
+
+async function getConv(convId) {
+  if (!convId) return null
+  try {
+    const res = await db.collection(CONVS).doc(convId).get()
+    return res && res.data ? res.data : null
+  } catch (e) {
+    return null
+  }
+}
+
+function previewOf(message) {
+  if (!message) return ''
+  if (message.recalled) return '[已撤回]'
+  switch (message.kind) {
+    case 'image':
+      return '[图片]'
+    case 'voice':
+      return '[语音] ' + num(message.voiceSeconds, 0) + '″'
+    case 'transfer':
+      return '[转账] ' + txt(message.amount, 20)
+    case 'system':
+      return txt(message.text, 60)
+    default:
+      return txt(message.text, 60)
+  }
+}
+
+async function latestMessage(convId) {
+  const res = await db.collection(MSGS)
+    .where({ convId: convId })
+    .orderBy('createdAt', 'desc')
+    .limit(1)
+    .get()
+  return (res.data || [])[0] || null
+}
+
+async function pushSystemMessage(convId, fromUid, text) {
+  const now = Date.now()
+  await db.collection(MSGS).add({
+    data: {
+      convId: convId,
+      fromUid: fromUid || '',
+      kind: 'system',
+      text: text,
+      createdAt: now,
+      recalled: false
+    }
+  })
+  await db.collection(CONVS).doc(convId).update({
+    data: { lastText: text, lastAt: now }
+  })
+}
+
+/* ------------------------------------------------------------------ 账号 */
+
+async function actionRegister(body) {
+  const nickName = txt(body.nickName, MAX_NAME) || '新朋友' + rand(3)
+  const avatarSeed = num(body.avatarSeed, Math.floor(Math.random() * 8))
+  const uid = newUid()
+  const token = newToken()
+  const now = Date.now()
+  await db.collection(USERS).add({
+    data: {
+      _id: uid,
+      token: token,
+      nickName: nickName,
+      avatarSeed: avatarSeed,
+      signature: txt(body.signature, 60),
+      createdAt: now,
+      lastSeenAt: now
+    }
+  })
+  return ok({
+    token: token,
+    profile: { uid: uid, nickName: nickName, avatarSeed: avatarSeed, signature: txt(body.signature, 60), createdAt: now }
+  })
+}
+
+async function actionMe(body, me) {
+  return ok({ profile: profileOf(me) })
+}
+
+async function actionUpdateProfile(body, me) {
+  const patch = { updatedAt: Date.now() }
+  const nickName = txt(body.nickName, MAX_NAME)
+  if (nickName) patch.nickName = nickName
+  if (body.avatarSeed !== undefined) patch.avatarSeed = num(body.avatarSeed, me.avatarSeed || 0)
+  if (body.signature !== undefined) patch.signature = txt(body.signature, 60)
+  await db.collection(USERS).doc(me._id).update({ data: patch })
+  const fresh = await getUser(me._id)
+  return ok({ profile: profileOf(fresh) })
+}
+
+/* ------------------------------------------------------------------ 找人 / 好友 */
+
+async function actionSearchUsers(body, me) {
+  const keyword = txt(body.keyword, 40)
+  if (!keyword) return ok({ users: [] })
+  const res = await db.collection(USERS)
+    .where(_.or([
+      { _id: keyword },
+      { nickName: db.RegExp({ regexp: keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), options: 'i' }) }
+    ]))
+    .limit(20)
+    .get()
+  const users = (res.data || []).filter(function (u) { return u._id !== me._id })
+  const out = []
+  for (let i = 0; i < users.length; i++) {
+    const u = users[i]
+    out.push({
+      profile: profileOf(u),
+      friend: await areFriends(me._id, u._id)
+    })
+  }
+  return ok({ users: out })
+}
+
+async function actionFriendList(body, me) {
+  const [asA, asB] = await Promise.all([
+    db.collection(FRIENDS).where({ a: me._id }).limit(200).get(),
+    db.collection(FRIENDS).where({ b: me._id }).limit(200).get()
+  ])
+  const rows = (asA.data || []).concat(asB.data || [])
+  const peerIds = rows.map(function (r) { return r.a === me._id ? r.b : r.a })
+  const users = await getUsers(peerIds)
+  const friends = rows.map(function (r) {
+    const peer = users[r.a === me._id ? r.b : r.a]
+    return {
+      profile: profileOf(peer) || { uid: r.a === me._id ? r.b : r.a, nickName: '已注销用户', avatarSeed: 0, signature: '' },
+      since: num(r.createdAt, 0)
+    }
+  })
+  return ok({ friends: friends, total: friends.length })
+}
+
+async function actionFriendRequests(body, me) {
+  const box = txt(body.box, 20) || 'in'
+  const field = box === 'out' ? 'from' : 'to'
+  const res = await db.collection(REQUESTS)
+    .where({ [field]: me._id, status: 'pending' })
+    .orderBy('createdAt', 'desc')
+    .limit(50)
+    .get()
+  const rows = res.data || []
+  const users = await getUsers(rows.map(function (r) { return box === 'out' ? r.to : r.from }))
+  const list = rows.map(function (r) {
+    const otherId = box === 'out' ? r.to : r.from
+    return {
+      id: r._id,
+      note: r.note || '',
+      createdAt: num(r.createdAt, 0),
+      profile: profileOf(users[otherId]) || { uid: otherId, nickName: '用户', avatarSeed: 0, signature: '' }
+    }
+  })
+  return ok({ requests: list })
+}
+
+async function actionFriendRequest(body, me) {
+  const toUid = txt(body.toUid, 40)
+  if (!toUid || toUid === me._id) return fail('BAD_TARGET', '不能加自己')
+  const target = await getUser(toUid)
+  if (!target) return fail('NO_USER', '对方不存在')
+  if (await areFriends(me._id, toUid)) return ok({ already: true })
+
+  const pending = await db.collection(REQUESTS)
+    .where({ from: me._id, to: toUid, status: 'pending' })
+    .limit(1)
+    .get()
+  if ((pending.data || []).length) return ok({ already: true })
+
+  // 对方也在申请我 → 直接互加
+  const mutual = await db.collection(REQUESTS)
+    .where({ from: toUid, to: me._id, status: 'pending' })
+    .limit(1)
+    .get()
+  if ((mutual.data || []).length) {
+    const row = mutual.data[0]
+    await db.collection(REQUESTS).doc(row._id).update({
+      data: { status: 'accepted', handledAt: Date.now() }
+    })
+    return await actionAcceptFriend({ requestId: row._id }, me)
+  }
+
+  const res = await db.collection(REQUESTS).add({
+    data: {
+      from: me._id,
+      to: toUid,
+      note: txt(body.note, 60),
+      status: 'pending',
+      createdAt: Date.now(),
+      handledAt: 0
+    }
+  })
+  return ok({ requestId: res._id })
+}
+
+async function actionAcceptFriend(body, me) {
+  const requestId = txt(body.requestId, 60)
+  let row = null
+  try {
+    const res = await db.collection(REQUESTS).doc(requestId).get()
+    row = res.data
+  } catch (e) {
+    row = null
+  }
+  if (!row) return fail('NO_REQUEST', '申请不存在')
+  if (row.to !== me._id) return fail('FORBIDDEN', '只有接收方可以同意')
+  if (row.status !== 'pending') return ok({ already: true })
+
+  const now = Date.now()
+  await db.collection(REQUESTS).doc(requestId).update({
+    data: { status: 'accepted', handledAt: now }
+  })
+
+  const key = pairKey(row.from, row.to)
+  const existed = await db.collection(FRIENDS).doc(key).get().catch(function () { return null })
+  if (!existed || !existed.data) {
+    await db.collection(FRIENDS).add({
+      data: { _id: key, a: row.from, b: row.to, createdAt: now }
+    })
+  }
+
+  const convId = await ensureSingleConversation(row.from, row.to)
+  await pushSystemMessage(convId, row.from, '你们已经成为好友，开始聊天吧')
+
+  return ok({ convId: convId })
+}
+
+async function actionRejectFriend(body, me) {
+  const requestId = txt(body.requestId, 60)
+  const res = await db.collection(REQUESTS).doc(requestId).get().catch(function () { return null })
+  const row = res && res.data
+  if (!row) return fail('NO_REQUEST', '申请不存在')
+  if (row.to !== me._id) return fail('FORBIDDEN', '没有权限')
+  await db.collection(REQUESTS).doc(requestId).update({
+    data: { status: 'rejected', handledAt: Date.now() }
+  })
+  return ok({})
+}
+
+async function actionRemoveFriend(body, me) {
+  const peerUid = txt(body.uid, 40)
+  const key = pairKey(me._id, peerUid)
+  await db.collection(FRIENDS).doc(key).remove().catch(function () {})
+  return ok({})
+}
+
+/* ------------------------------------------------------------------ 会话 */
+
+async function ensureSingleConversation(a, b) {
+  const id = singleConvId(a, b)
+  const existed = await getConv(id)
+  if (existed) return id
+  const now = Date.now()
+  try {
+    await db.collection(CONVS).add({
+      data: {
+        _id: id,
+        type: 'single',
+        members: [a, b],
+        name: '',
+        avatarSeed: 0,
+        owner: '',
+        lastText: '',
+        lastAt: now,
+        createdAt: now,
+        unread: {},
+        reads: {},
+        pinned: {},
+        muted: {}
+      }
+    })
+  } catch (e) {
+    // 并发下可能已被另一端创建，忽略
+  }
+  return id
+}
+
+async function decorateConversation(conv, me, users) {
+  const unreadMap = conv.unread || {}
+  const pinnedMap = conv.pinned || {}
+  const mutedMap = conv.muted || {}
+  const reads = conv.reads || {}
+  if (conv.type === 'single') {
+    const peerId = (conv.members || []).filter(function (id) { return id !== me._id })[0]
+    const peer = users[peerId]
+    return {
+      id: conv._id,
+      type: 'single',
+      name: peer ? peer.nickName : '已注销用户',
+      avatarSeed: peer ? num(peer.avatarSeed, 0) : 0,
+      avatarText: peer ? String(peer.nickName || '?').slice(0, 1) : '?',
+      peerUid: peerId || '',
+      peerOnline: peer ? Date.now() - num(peer.lastSeenAt, 0) < 5 * 60 * 1000 : false,
+      signature: peer ? peer.signature || '' : '',
+      unread: num(unreadMap[me._id], 0),
+      pinned: !!pinnedMap[me._id],
+      muted: !!mutedMap[me._id],
+      lastText: conv.lastText || '',
+      lastAt: num(conv.lastAt, num(conv.createdAt, 0)),
+      memberCount: 2,
+      peerReadAt: num(reads[peerId], 0)
+    }
+  }
+  return {
+    id: conv._id,
+    type: 'group',
+    name: conv.name || '群聊',
+    avatarSeed: num(conv.avatarSeed, 0),
+    avatarText: String(conv.name || '群').slice(0, 1),
+    peerUid: '',
+    peerOnline: false,
+    signature: '',
+    unread: num(unreadMap[me._id], 0),
+    pinned: !!pinnedMap[me._id],
+    muted: !!mutedMap[me._id],
+    lastText: conv.lastText || '',
+    lastAt: num(conv.lastAt, num(conv.createdAt, 0)),
+    memberCount: (conv.members || []).length,
+    peerReadAt: 0
+  }
+}
+
+async function actionChatList(body, me) {
+  const res = await db.collection(CONVS)
+    .where({ members: me._id })
+    .orderBy('lastAt', 'desc')
+    .limit(100)
+    .get()
+  const convs = res.data || []
+  const peerIds = []
+  convs.forEach(function (c) {
+    if (c.type === 'single') {
+      ;(c.members || []).forEach(function (id) {
+        if (id !== me._id) peerIds.push(id)
+      })
+    }
+  })
+  const users = await getUsers(peerIds)
+  const list = []
+  for (let i = 0; i < convs.length; i++) {
+    list.push(await decorateConversation(convs[i], me, users))
+  }
+  const unreadTotal = list.reduce(function (sum, c) { return sum + num(c.unread, 0) }, 0)
+  return ok({ conversations: list, unreadTotal: unreadTotal })
+}
+
+async function actionChatOpen(body, me) {
+  const peerUid = txt(body.peerUid, 40)
+  if (!peerUid) return fail('BAD_TARGET', '缺少对方 uid')
+  const convId = await ensureSingleConversation(me._id, peerUid)
+  const users = await getUsers([peerUid])
+  return ok({ convId: convId, peer: profileOf(users[peerUid]) })
+}
+
+async function actionChatMessages(body, me) {
+  const convId = txt(body.convId, 80)
+  const conv = await isMember(convId, me._id)
+  if (!conv) return fail('FORBIDDEN', '不在这个会话里')
+  const limit = Math.min(num(body.limit, PAGE), 100)
+  const before = num(body.before, 0)
+  const query = before > 0
+    ? db.collection(MSGS).where({ convId: convId, createdAt: _.lt(before) })
+    : db.collection(MSGS).where({ convId: convId })
+  const res = await query.orderBy('createdAt', 'desc').limit(limit).get()
+  const rows = (res.data || []).slice().reverse()
+  const users = await getUsers(rows.map(function (m) { return m.fromUid }))
+  const reads = conv.reads || {}
+  const peerId = (conv.members || []).filter(function (id) { return id !== me._id })[0] || ''
+  const peerReadAt = num(reads[peerId], 0)
+  const messages = rows.map(function (m) {
+    const sender = users[m.fromUid]
+    return {
+      id: m._id,
+      convId: m.convId,
+      fromUid: m.fromUid,
+      fromMe: m.fromUid === me._id,
+      kind: m.kind || 'text',
+      text: m.recalled ? '' : (m.text || ''),
+      imageLabel: m.imageLabel || '',
+      imageUrl: m.imageUrl || '',
+      voiceSeconds: num(m.voiceSeconds, 0),
+      amount: m.amount || '',
+      senderName: sender ? sender.nickName : '',
+      senderSeed: sender ? num(sender.avatarSeed, 0) : 0,
+      createdAt: num(m.createdAt, 0),
+      recalled: !!m.recalled,
+      read: conv.type === 'single' ? peerReadAt >= num(m.createdAt, 0) : true
+    }
+  })
+  const hasMore = rows.length >= limit
+  return ok({ messages: messages, hasMore: hasMore })
+}
+
+async function actionChatSend(body, me) {
+  const convId = txt(body.convId, 80)
+  const conv = await isMember(convId, me._id)
+  if (!conv) return fail('FORBIDDEN', '不在这个会话里')
+  const kind = txt(body.kind, 10) || 'text'
+  const text = txt(body.text, MAX_TEXT)
+  if (kind === 'text' && !text) return fail('EMPTY', '消息不能为空')
+
+  const now = Date.now()
+  const data = {
+    convId: convId,
+    fromUid: me._id,
+    kind: kind,
+    text: text,
+    imageLabel: txt(body.imageLabel, 60),
+    imageUrl: txt(body.imageUrl, 400),
+    voiceSeconds: num(body.voiceSeconds, 0),
+    amount: txt(body.amount, 20),
+    createdAt: now,
+    recalled: false
+  }
+  const res = await db.collection(MSGS).add({ data: data })
+
+  const patch = { lastText: previewOf(data), lastAt: now }
+  ;(conv.members || []).forEach(function (uid) {
+    if (uid === me._id) {
+      patch['unread.' + uid] = 0
+      patch['reads.' + uid] = now
+    } else {
+      const current = num((conv.unread || {})[uid], 0)
+      patch['unread.' + uid] = current + 1
+    }
+  })
+  await db.collection(CONVS).doc(convId).update({ data: patch })
+
+  return ok({ id: res._id, createdAt: now })
+}
+
+async function actionChatRead(body, me) {
+  const convId = txt(body.convId, 80)
+  const conv = await isMember(convId, me._id)
+  if (!conv) return fail('FORBIDDEN', '不在这个会话里')
+  const now = Date.now()
+  const patch = { readAt: now }
+  patch['unread.' + me._id] = 0
+  patch['reads.' + me._id] = now
+  await db.collection(CONVS).doc(convId).update({ data: patch })
+  return ok({})
+}
+
+async function actionChatRecall(body, me) {
+  const convId = txt(body.convId, 80)
+  const messageId = txt(body.messageId, 80)
+  const conv = await isMember(convId, me._id)
+  if (!conv) return fail('FORBIDDEN', '不在这个会话里')
+  const res = await db.collection(MSGS).doc(messageId).get().catch(function () { return null })
+  const msg = res && res.data
+  if (!msg) return fail('NO_MESSAGE', '消息不存在')
+  if (msg.fromUid !== me._id) return fail('FORBIDDEN', '只能撤回自己的消息')
+  if (Date.now() - num(msg.createdAt, 0) > 2 * 60 * 1000) return fail('EXPIRED', '超过 2 分钟不能撤回')
+  await db.collection(MSGS).doc(messageId).update({ data: { recalled: true, text: '' } })
+  await db.collection(CONVS).doc(convId).update({
+    data: { lastText: '[已撤回]', lastAt: num(msg.createdAt, Date.now()) }
+  })
+  return ok({})
+}
+
+async function actionSetConversationFlag(body, me) {
+  const convId = txt(body.convId, 80)
+  const flag = txt(body.flag, 10)
+  if (['pinned', 'muted'].indexOf(flag) < 0) return fail('BAD_FLAG', '不支持的标记')
+  const conv = await isMember(convId, me._id)
+  if (!conv) return fail('FORBIDDEN', '不在这个会话里')
+  const current = !!(conv[flag] || {})[me._id]
+  const patch = {}
+  patch[flag + '.' + me._id] = !current
+  await db.collection(CONVS).doc(convId).update({ data: patch })
+  return ok({ value: !current })
+}
+
+/* ------------------------------------------------------------------ 群聊 */
+
+async function actionGroupCreate(body, me) {
+  const name = txt(body.name, MAX_NAME) || '新的群聊'
+  const memberUids = Array.isArray(body.memberUids) ? body.memberUids.map(function (u) { return txt(u, 40) }) : []
+  const members = Array.from(new Set([me._id].concat(memberUids.filter(Boolean)))).slice(0, 100)
+  const now = Date.now()
+  const convId = 'g_' + rand(12)
+  await db.collection(CONVS).add({
+    data: {
+      _id: convId,
+      type: 'group',
+      members: members,
+      name: name,
+      avatarSeed: Math.floor(Math.random() * 8),
+      owner: me._id,
+      lastText: '群聊已创建',
+      lastAt: now,
+      createdAt: now,
+      unread: {},
+      reads: {},
+      pinned: {},
+      muted: {}
+    }
+  })
+  await pushSystemMessage(convId, me._id, me.nickName + ' 创建了群聊')
+  return ok({ convId: convId })
+}
+
+async function actionGroupAdd(body, me) {
+  const convId = txt(body.convId, 80)
+  const conv = await isMember(convId, me._id)
+  if (!conv) return fail('FORBIDDEN', '不在这个会话里')
+  if (conv.type !== 'group') return fail('BAD_TYPE', '不是群聊')
+  const memberUids = Array.isArray(body.memberUids) ? body.memberUids.map(function (u) { return txt(u, 40) }) : []
+  if (!memberUids.length) return fail('EMPTY', '没有要拉的人')
+  await db.collection(CONVS).doc(convId).update({
+    data: { members: _.addToSet(_.each(memberUids)) }
+  })
+  await pushSystemMessage(convId, me._id, '有新的成员加入群聊')
+  return ok({})
+}
+
+async function actionGroupLeave(body, me) {
+  const convId = txt(body.convId, 80)
+  const conv = await isMember(convId, me._id)
+  if (!conv) return fail('FORBIDDEN', '不在这个会话里')
+  await db.collection(CONVS).doc(convId).update({ data: { members: _.pull(me._id) } })
+  return ok({})
+}
+
+async function actionGroupMembers(body, me) {
+  const convId = txt(body.convId, 80)
+  const conv = await isMember(convId, me._id)
+  if (!conv) return fail('FORBIDDEN', '不在这个会话里')
+  const users = await getUsers(conv.members || [])
+  const members = (conv.members || []).map(function (uid) {
+    return profileOf(users[uid]) || { uid: uid, nickName: '已注销用户', avatarSeed: 0, signature: '' }
+  })
+  return ok({ members: members, owner: conv.owner || '' })
+}
+
+/* ------------------------------------------------------------------ 广场 */
+
+async function decoratePost(post, me, authorMap, likedSet) {
+  const likeCount = await db.collection(LIKES).where({ postId: post._id }).count().catch(function () { return { total: 0 } })
+  const commentCount = await db.collection(COMMENTS).where({ postId: post._id }).count().catch(function () { return { total: 0 } })
+  return {
+    id: post._id,
+    text: post.text || '',
+    images: post.images || [],
+    createdAt: num(post.createdAt, 0),
+    author: profileOf(authorMap[post.uid]) || { uid: post.uid, nickName: '用户', avatarSeed: 0, signature: '' },
+    likeCount: num(likeCount.total, 0),
+    commentCount: num(commentCount.total, 0),
+    liked: likedSet.indexOf(post._id) >= 0,
+    mine: post.uid === me._id
+  }
+}
+
+async function actionFeedList(body, me) {
+  const before = num(body.before, 0)
+  const query = before > 0
+    ? db.collection(POSTS).where({ createdAt: _.lt(before) })
+    : db.collection(POSTS).where({ createdAt: _.gt(0) })
+  const res = await query.orderBy('createdAt', 'desc').limit(20).get()
+  const rows = res.data || []
+  const authorMap = await getUsers(rows.map(function (p) { return p.uid }))
+  const ids = rows.map(function (p) { return p._id })
+  let likedIds = []
+  if (ids.length) {
+    const likeRes = await db.collection(LIKES)
+      .where({ uid: me._id, postId: _.in(ids) })
+      .limit(100)
+      .get()
+    likedIds = (likeRes.data || []).map(function (l) { return l.postId })
+  }
+  const posts = await Promise.all(rows.map(function (p) {
+    return decoratePost(p, me, authorMap, likedIds)
+  }))
+  return ok({ posts: posts, hasMore: rows.length >= 20 })
+}
+
+async function actionFeedPublish(body, me) {
+  const text = txt(body.text, MAX_TEXT)
+  const images = Array.isArray(body.images) ? body.images.slice(0, 9).map(function (u) { return txt(u, 400) }) : []
+  if (!text && !images.length) return fail('EMPTY', '写点什么再发')
+  const now = Date.now()
+  const res = await db.collection(POSTS).add({
+    data: { uid: me._id, text: text, images: images, createdAt: now, deleted: false }
+  })
+  return ok({ id: res._id })
+}
+
+async function actionFeedLike(body, me) {
+  const postId = txt(body.postId, 80)
+  if (!postId) return fail('BAD_TARGET', '缺少动态 id')
+  const key = postId + '_' + me._id
+  const existed = await db.collection(LIKES).doc(key).get().catch(function () { return null })
+  if (existed && existed.data) {
+    await db.collection(LIKES).doc(key).remove().catch(function () {})
+    return ok({ liked: false })
+  }
+  await db.collection(LIKES).add({
+    data: { _id: key, postId: postId, uid: me._id, createdAt: Date.now() }
+  }).catch(function () {})
+  return ok({ liked: true })
+}
+
+async function actionFeedComment(body, me) {
+  const postId = txt(body.postId, 80)
+  const text = txt(body.text, 300)
+  if (!postId || !text) return fail('EMPTY', '评论不能为空')
+  const now = Date.now()
+  await db.collection(COMMENTS).add({
+    data: { postId: postId, uid: me._id, text: text, createdAt: now }
+  })
+  return ok({})
+}
+
+async function actionFeedComments(body, me) {
+  const postId = txt(body.postId, 80)
+  const res = await db.collection(COMMENTS)
+    .where({ postId: postId })
+    .orderBy('createdAt', 'asc')
+    .limit(50)
+    .get()
+  const rows = res.data || []
+  const users = await getUsers(rows.map(function (c) { return c.uid }))
+  const comments = rows.map(function (c) {
+    return {
+      id: c._id,
+      text: c.text || '',
+      createdAt: num(c.createdAt, 0),
+      author: profileOf(users[c.uid]) || { uid: c.uid, nickName: '用户', avatarSeed: 0, signature: '' }
+    }
+  })
+  return ok({ comments: comments })
+}
+
+async function actionFeedDelete(body, me) {
+  const postId = txt(body.postId, 80)
+  const res = await db.collection(POSTS).doc(postId).get().catch(function () { return null })
+  const post = res && res.data
+  if (!post) return fail('NO_POST', '动态不存在')
+  if (post.uid !== me._id) return fail('FORBIDDEN', '只能删自己的动态')
+  await db.collection(POSTS).doc(postId).remove().catch(function () {})
+  return ok({})
+}
+
+/* ------------------------------------------------------------------ 入口 */
+
+const HANDLERS = {
+  'auth.register': actionRegister,
+  'auth.me': actionMe,
+  'auth.update': actionUpdateProfile,
+  'user.search': actionSearchUsers,
+  'friend.list': actionFriendList,
+  'friend.requests': actionFriendRequests,
+  'friend.request': actionFriendRequest,
+  'friend.accept': actionAcceptFriend,
+  'friend.reject': actionRejectFriend,
+  'friend.remove': actionRemoveFriend,
+  'chat.list': actionChatList,
+  'chat.open': actionChatOpen,
+  'chat.messages': actionChatMessages,
+  'chat.send': actionChatSend,
+  'chat.read': actionChatRead,
+  'chat.recall': actionChatRecall,
+  'chat.flag': actionSetConversationFlag,
+  'group.create': actionGroupCreate,
+  'group.add': actionGroupAdd,
+  'group.leave': actionGroupLeave,
+  'group.members': actionGroupMembers,
+  'feed.list': actionFeedList,
+  'feed.publish': actionFeedPublish,
+  'feed.like': actionFeedLike,
+  'feed.comment': actionFeedComment,
+  'feed.comments': actionFeedComments,
+  'feed.delete': actionFeedDelete
+}
+
+exports.main = async (event) => {
+  if (event && String(event.httpMethod || '').toUpperCase() === 'OPTIONS') {
+    return reply({ ok: true }, 204)
+  }
+  const body = readBody(event)
+  if (!body) return fail('BAD_JSON', '请求体不是合法 JSON')
+  const action = txt(body.action, 40)
+
+  if (action === 'ping') return ok({ now: Date.now() })
+
+  const handler = HANDLERS[action]
+  if (!handler) return fail('UNKNOWN_ACTION', '未知操作：' + action)
+
+  try {
+    if (action === 'auth.register') return await handler(body, null)
+    const me = await requireMe(body)
+    if (!me) return fail('BAD_TOKEN', '登录已失效，请重新进入社交页')
+    return await handler(body, me)
+  } catch (e) {
+    const message = String((e && (e.errMsg || e.message)) || e)
+    console.error('[social]', action, message)
+    return fail('SERVER_ERROR', message)
+  }
+}

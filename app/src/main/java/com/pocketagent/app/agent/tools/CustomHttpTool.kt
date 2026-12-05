@@ -39,13 +39,19 @@ class CustomHttpTool(
         putJsonObject("properties") {
             params.forEach { param ->
                 putJsonObject(param.name) {
-                    put("type", if (param.type == "number") "number" else "string")
+                    put("type", param.type.takeIf {
+                        it in setOf("number", "integer", "boolean", "array", "object")
+                    } ?: "string")
                     if (param.description.isNotBlank()) put("description", param.description)
                     if (param.enumValues.isNotEmpty()) {
                         put("enum", buildJsonArray {
                             param.enumValues.forEach { add(JsonPrimitive(it)) }
                         })
                     }
+                    if (param.type == "array" && param.itemType != null) {
+                        putJsonObject("items") { put("type", param.itemType) }
+                    }
+                    param.defaultValue?.let { put("default", it) }
                 }
             }
         }
@@ -61,6 +67,19 @@ class CustomHttpTool(
             return@withContext "错误: 缺少必填参数 ${missing.joinToString(", ") { it.name }}"
         }
 
+        // 脚本型工具：本地执行，不发网络请求
+        if (entity.kind == "script") {
+            val r = com.pocketagent.app.data.script.ScriptToolRuntime.run(
+                code = entity.script,
+                args = args
+            )
+            return@withContext if (r.ok) {
+                r.output.ifBlank { "（脚本返回空）" }
+            } else {
+                "工具执行失败：${r.error}"
+            }
+        }
+
         val replacedUrl = replacePlaceholders(entity.urlTemplate, args)
         if (!replacedUrl.startsWith("http")) {
             return@withContext "错误: URL 模板必须以 http:// 或 https:// 开头"
@@ -74,7 +93,8 @@ class CustomHttpTool(
             runCatching {
                 val headersJson = json.parseToJsonElement(entity.headersJson).jsonObjectOrEmpty()
                 headersJson.forEach { (key, value) ->
-                    (value as? JsonPrimitive)?.content?.let { builder.header(key, it) }
+                    val raw = (value as? JsonPrimitive)?.content ?: return@forEach
+                    builder.header(key, replacePlaceholders(raw, args))
                 }
             }
 

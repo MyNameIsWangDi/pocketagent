@@ -30,19 +30,47 @@ class GoalRepository(private val db: AppDatabase) {
 
     suspend fun saveGoal(goal: GoalEntity): Long {
         val existing = if (goal.id > 0) dao.getById(goal.id) else dao.findByTitle(goal.title)
-        val id = dao.insert(
-            goal.copy(
-                id = existing?.id ?: 0,
-                createdAt = existing?.createdAt ?: System.currentTimeMillis(),
-                updatedAt = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        val id = if (existing != null) {
+            dao.update(
+                goal.copy(
+                    id = existing.id,
+                    createdAt = existing.createdAt,
+                    updatedAt = now
+                )
             )
-        )
+            existing.id
+        } else {
+            dao.insert(
+                goal.copy(
+                    id = 0,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        }
         recalcProgress(id)
         return id
     }
 
     suspend fun deleteGoal(id: Long) {
-        dao.deleteById(id)
+        dao.deleteGoalAndTasks(id)
+    }
+
+    suspend fun markAllTasksDoneAndFinish(goalId: Long) {
+        val now = System.currentTimeMillis()
+        dao.markAllTasksDone(goalId, now)
+        val goal = dao.getById(goalId) ?: return
+        val total = dao.countTasks(goalId)
+        val progress = if (total > 0) 100 else goal.progress
+        dao.update(
+            goal.copy(
+                progress = progress,
+                status = "done",
+                updatedAt = now,
+                completedAt = now
+            )
+        )
     }
 
     suspend fun setGoalStatus(id: Long, status: String) {
@@ -119,9 +147,11 @@ class GoalRepository(private val db: AppDatabase) {
         }
     }
 
-    /** 当前进行中的计划（用于 AI 跨轮次续接）。 */
-    suspend fun activePlanSnapshot(): GoalEntity? =
-        dao.observeAll().first().firstOrNull { it.status == "active" }
+    /** 当前进行中的计划（按对话隔离，避免并发对话之间计划串台）。 */
+    suspend fun activePlanSnapshot(conversationId: Long = 0L): GoalEntity? =
+        dao.observeAll().first().firstOrNull { g ->
+            g.status == "active" && (conversationId <= 0L || g.conversationId == conversationId)
+        }
 
     /** 一次性取出某计划的全部任务（按执行顺序）。 */
     suspend fun activePlanTasks(goalId: Long): List<GoalTaskEntity> =

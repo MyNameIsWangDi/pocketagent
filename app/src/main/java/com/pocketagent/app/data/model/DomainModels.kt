@@ -35,6 +35,28 @@ object DefaultApiConfig {
     const val MODEL = "Xing4.1-Preview"
 }
 
+/** 天翼 AI（TeleAI）语音识别默认配置（对齐 2202011 短语音识别文档）。 */
+object DefaultVoiceApiConfig {
+    const val SHORT_ASR_ENDPOINT = "https://api-maas.teleai.com.cn/aipaas/voice/v1/asr/short"
+    const val ENDPOINT = SHORT_ASR_ENDPOINT
+    /** 不再内置任何密钥：避免 APK 被反编译后公用同一份额度，也避免误用已失效的 Key。 */
+    const val API_KEY = ""
+    const val MODEL = "TeleSpeech-ASR"
+}
+
+data class VoiceConfig(
+    val useTeleAi: Boolean = true,
+    val endpoint: String = DefaultVoiceApiConfig.ENDPOINT,
+    val apiKey: String = DefaultVoiceApiConfig.API_KEY,
+    val model: String = DefaultVoiceApiConfig.MODEL
+) {
+    fun maskedKey(): String = when {
+        apiKey.isBlank() -> "未配置"
+        apiKey.length <= 8 -> "****"
+        else -> "${apiKey.take(4)}****${apiKey.takeLast(4)}"
+    }
+}
+
 object ApiPresets {
     val list = listOf(
         ApiPreset(

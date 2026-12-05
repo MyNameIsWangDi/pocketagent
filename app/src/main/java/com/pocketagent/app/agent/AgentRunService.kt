@@ -36,15 +36,28 @@ class AgentRunService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action
+        if (intent == null) {
+            // 进程被杀重建时内存中的 AgentRunner 任务已清空：先履行前台约定再自停，避免僵尸唤醒锁
+            startForeground(NOTIFICATION_ID, buildNotification())
+            val runner = (application as? PocketAgentApp)?.agentRunner
+            if (runner?.isAnyRunning() != true) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            return START_NOT_STICKY
+        }
+        val action = intent.action
         if (action == ACTION_STOP) {
-            (application as? PocketAgentApp)?.agentRunner?.cancel()
-            stopSelf()
+            val runner = (application as? PocketAgentApp)?.agentRunner
+            val target = intent.getLongExtra(EXTRA_CONVERSATION_ID, 0L)
+            if (target > 0L) runner?.cancel(target) else runner?.cancelAll()
+            // 其他对话还在跑时不停服务
+            if (runner?.isAnyRunning() != true) stopSelf()
             return START_NOT_STICKY
         }
 
         startForeground(NOTIFICATION_ID, buildNotification())
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -84,14 +97,13 @@ class AgentRunService : Service() {
 
     private fun acquireWakeLock() {
         runCatching {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(
+            val lock = wakeLock ?: (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK,
                 "PocketAgent::AgentRun"
             ).apply {
                 setReferenceCounted(false)
-                acquire(WAKE_LOCK_TIMEOUT_MS)
-            }
+            }.also { wakeLock = it }
+            lock.acquire(WAKE_LOCK_TIMEOUT_MS)
         }
     }
 
@@ -146,6 +158,7 @@ class AgentRunService : Service() {
         /** 续期间隔：略小于单次上限，确保不会出现空档。 */
         private const val WAKE_LOCK_RENEW_MS = 10 * 60 * 1000L
         private const val ACTION_STOP = "com.pocketagent.app.STOP_AGENT_RUN"
+        private const val EXTRA_CONVERSATION_ID = "conversation_id"
 
         fun start(context: Context) {
             val intent = Intent(context, AgentRunService::class.java)
@@ -157,7 +170,12 @@ class AgentRunService : Service() {
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, AgentRunService::class.java))
+            // 多对话并发时，仍有其他对话在运行则不关停前台服务
+            val stillRunning = (context.applicationContext as? PocketAgentApp)
+                ?.agentRunner?.isAnyRunning() == true
+            if (!stillRunning) {
+                context.stopService(Intent(context, AgentRunService::class.java))
+            }
         }
     }
 }

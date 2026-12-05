@@ -1,7 +1,6 @@
 package com.pocketagent.app.data.local
 
 import androidx.room.Entity
-import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -11,9 +10,14 @@ import androidx.room.PrimaryKey
  * 与 todo 的区别：目标是「想成为什么 / 想完成什么」，
  * 一个目标下可以挂多个计划步骤，并跟踪总进度。
  */
-@Entity(tableName = "goals")
+@Entity(
+    tableName = "goals",
+    indices = [Index("conversationId")]
+)
 data class GoalEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** 所属对话（0 表示用户在目标页手动创建的全局目标） */
+    val conversationId: Long = 0,
     val title: String,
     val note: String = "",
     /** health 健康 / study 学习 / work 工作 / finance 财务 / life 生活 / other 其他 */
@@ -39,14 +43,6 @@ data class GoalEntity(
  */
 @Entity(
     tableName = "goal_tasks",
-    foreignKeys = [
-        ForeignKey(
-            entity = GoalEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["goalId"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
     indices = [Index("goalId"), Index("planDate")]
 )
 data class GoalTaskEntity(

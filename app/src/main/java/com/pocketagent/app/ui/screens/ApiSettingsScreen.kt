@@ -2,6 +2,10 @@ package com.pocketagent.app.ui.screens
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +40,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -79,6 +84,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pocketagent.app.data.model.ApiPresets
 import com.pocketagent.app.data.model.ApiProfile
+import com.pocketagent.app.data.model.DefaultVoiceApiConfig
+import com.pocketagent.app.data.model.VoiceConfig
 import com.pocketagent.app.overlay.OverlayController
 import com.pocketagent.app.ui.ConnectionUiState
 import com.pocketagent.app.ui.MainViewModel
@@ -215,9 +222,26 @@ fun ApiSettingsScreen(
             }
 
             item {
+                ConcurrencyLimitCard(
+                    limit = viewModel.concurrencyLimit.collectAsStateWithLifecycle().value,
+                    runningCount = viewModel.runningConversationIds
+                        .collectAsStateWithLifecycle().value.size,
+                    onChange = { viewModel.setConcurrencyLimit(it) }
+                )
+            }
+
+            item {
                 StatusDashboardCard(
                     state = dashboard,
                     onRefresh = { viewModel.checkApiHealth(defaultProfile) }
+                )
+            }
+
+            item {
+                VoiceSettingsCard(
+                    config = viewModel.voiceConfig.collectAsStateWithLifecycle().value,
+                    onSave = { viewModel.saveVoiceConfig(it) },
+                    onReset = { viewModel.resetVoiceConfig() }
                 )
             }
 
@@ -567,6 +591,112 @@ fun ApiSettingsScreen(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+/** 并行对话上限：0 = 无上限。 */
+@Composable
+private fun ConcurrencyLimitCard(
+    limit: Int,
+    runningCount: Int,
+    onChange: (Int) -> Unit
+) {
+    val extra = LocalPocketColors.current
+    val options = listOf(0, 1, 2, 3, 5)
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = extra.cardElevated,
+        border = BorderStroke(1.dp, extra.borderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(extra.thinkingBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Outlined.Layers,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "并行对话上限",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = if (limit == 0) "不限制，可同时进行多个对话" else "最多同时进行 $limit 个对话",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (runningCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = extra.successContainer
+                    ) {
+                        Text(
+                            text = "运行中 $runningCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = extra.success,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                options.forEach { opt ->
+                    val selected = limit == opt
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                else extra.surfaceSoft
+                            )
+                            .border(
+                                1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                else extra.borderSubtle,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onChange(opt) }
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (opt == 0) "不限" else "$opt",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "同一对话连发消息时会自动排队，不受此上限影响。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ApiProfileEditorSheet(
     initial: ApiProfile?,
@@ -856,6 +986,173 @@ private fun ApiProfileEditorSheet(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("保存配置")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceSettingsCard(
+    config: VoiceConfig,
+    onSave: (VoiceConfig) -> Unit,
+    onReset: () -> Unit
+) {
+    val extra = LocalPocketColors.current
+    var expanded by remember { mutableStateOf(false) }
+    var endpoint by remember(config.endpoint) { mutableStateOf(config.endpoint) }
+    var apiKey by remember(config.apiKey) { mutableStateOf(config.apiKey) }
+    var showKey by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = extra.cardElevated,
+        border = BorderStroke(1.dp, extra.borderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(extra.surfaceSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Outlined.Mic,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "语音识别引擎",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = when {
+                                !config.useTeleAi -> "系统本地语音识别"
+                                config.apiKey.isBlank() -> "未配置天翼密钥 · 将使用系统识别"
+                                else -> "天翼 AI 短语音识别 · ${config.maskedKey()}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Switch(
+                    checked = config.useTeleAi,
+                    onCheckedChange = { enabled ->
+                        onSave(config.copy(useTeleAi = enabled))
+                    }
+                )
+            }
+
+            if (config.useTeleAi) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "短语音识别 · 单次上传 · 最长 60 秒",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(
+                        onClick = { expanded = !expanded },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(if (expanded) "收起配置" else "编辑天翼密钥")
+                    }
+                }
+            }
+
+            if (config.useTeleAi && expanded) {
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = extra.borderSubtle)
+                Spacer(Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = endpoint,
+                    onValueChange = { endpoint = it },
+                    label = { Text("ASR 接口地址") },
+                    placeholder = { Text(DefaultVoiceApiConfig.ENDPOINT) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("天翼 AI 语音 API Key") },
+                    singleLine = true,
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showKey = !showKey }) {
+                            Icon(
+                                if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (showKey) "隐藏密钥" else "显示密钥"
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "提示：短语音接口按次计费；识别失败不会自动重试，未检测到人声时不会上传。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onReset()
+                            expanded = false
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("恢复默认")
+                    }
+                    Button(
+                        onClick = {
+                            onSave(
+                                config.copy(
+                                    endpoint = endpoint.trim().ifBlank { DefaultVoiceApiConfig.ENDPOINT },
+                                    apiKey = apiKey.trim(),
+                                    model = config.model
+                                )
+                            )
+                            expanded = false
+                        },
+                        enabled = apiKey.isNotBlank(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("保存语音配置")
+                    }
                 }
             }
         }

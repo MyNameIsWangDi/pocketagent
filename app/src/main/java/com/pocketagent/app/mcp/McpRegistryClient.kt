@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  * 远端 MCP 目录：从公开注册表拉取可用服务器清单，无需配置 AI 模型即可浏览。
  */
 class McpRegistryClient(
-    private val http: OkHttpClient = OkHttpClient.Builder()
+    private val http: OkHttpClient = com.pocketagent.app.data.remote.HttpClients.base.newBuilder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()

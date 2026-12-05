@@ -69,6 +69,8 @@ object HighlightOverlay {
         }
     }
 
+    private val hideRunnable = Runnable { hideInternal() }
+
     /**
      * 高亮一个区域。
      * @param durationMs 显示时长，默认 600ms
@@ -79,6 +81,7 @@ object HighlightOverlay {
         label: String = "",
         durationMs: Long = 600
     ) {
+        handler.removeCallbacks(hideRunnable)
         handler.post {
             runCatching {
                 hideInternal()
@@ -113,12 +116,13 @@ object HighlightOverlay {
                 view = v
                 params = p
 
-                handler.postDelayed({ hideInternal() }, durationMs)
+                handler.postDelayed(hideRunnable, durationMs)
             }
         }
     }
 
     fun hide() {
+        handler.removeCallbacks(hideRunnable)
         handler.post { hideInternal() }
     }
 

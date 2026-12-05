@@ -10,14 +10,11 @@ import org.mozilla.javascript.BaseFunction
 import org.mozilla.javascript.Callable
 import org.mozilla.javascript.Context
 import org.mozilla.javascript.ContextAction
-import org.mozilla.javascript.ContextFactory
-import org.mozilla.javascript.EvaluatorException
 import org.mozilla.javascript.Scriptable
 import org.mozilla.javascript.ScriptableObject
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 小程序运行时。
@@ -110,6 +107,67 @@ object MiniAppRuntime {
         return runCatching { json.parseToJsonElement(raw) }.getOrDefault(JsonObject(emptyMap()))
     }
 
+    /**
+     * 已知组件白名单。AI 写错组件名时给出明确错误，
+     * 而不是静默渲染成白板——让它能自我纠正。
+     */
+    val KNOWN_NODE_TYPES: Set<String> = setOf(
+        // 布局
+        "column", "row", "grid", "stack", "center", "scroll", "card", "surface",
+        // 内容
+        "text", "title", "label", "badge", "tag", "icon", "emoji", "image", "avatar",
+        "stat", "stats", "list", "table", "chart", "progress", "ring", "timeline",
+        // 交互
+        "input", "textarea", "switch", "checkbox", "radio", "slider", "stepper",
+        "select", "tabs", "button", "link",
+        // 反馈
+        "alert", "empty", "loading", "divider", "spacer"
+    )
+
+    /** 微信小程序风格的组件别名 → 原生组件 */
+    private val WECHAT_ALIASES: Map<String, String> = mapOf(
+        "view" to "column",
+        "scroll-view" to "scroll",
+        "swiper" to "scroll",
+        "block" to "column",
+        "rich-text" to "text",
+        "navigator" to "link",
+        "form" to "column",
+        "label" to "label",
+        "picker" to "select",
+        "checkbox-group" to "column",
+        "radio-group" to "column",
+        "progress" to "progress",
+        "icon" to "icon",
+        "image" to "image",
+        "textarea" to "textarea"
+    )
+
+    /**
+     * 校验 view 树里的组件名。返回第一个未知组件（用于报错），
+     * 全部合法则返回 null。同时把微信别名规范化为内部名。
+     */
+    fun validateAndNormalize(viewJson: String): String? {
+        val root = runCatching { json.parseToJsonElement(viewJson) }.getOrNull()
+            ?: return "界面 JSON 解析失败"
+        return validateNode(root as? JsonObject ?: return "界面根节点必须是对象")
+    }
+
+    private fun validateNode(node: JsonObject): String? {
+        val type = (node["type"] as? JsonPrimitive)?.content?.lowercase().orEmpty()
+        if (type.isNotBlank() && type !in KNOWN_NODE_TYPES && type !in WECHAT_ALIASES) {
+            val hint = KNOWN_NODE_TYPES.sorted().joinToString(", ")
+            return "未知组件 '$type'。可用组件：$hint"
+        }
+        val children = node["children"] as? JsonArray
+        children?.forEach { el ->
+            (el as? JsonObject)?.let { child ->
+                validateNode(child)?.let { return it }
+            }
+        }
+        return null
+    }
+
     private fun execute(
         code: String,
         state: JsonElement,
@@ -121,26 +179,10 @@ object MiniAppRuntime {
     ): Result {
         val logs = mutableListOf<String>()
         val hostCalls = mutableListOf<HostCall>()
-        val used = AtomicInteger(0)
-
-        val factory = object : ContextFactory() {
-            override fun hasFeature(cx: Context, featureIndex: Int): Boolean =
-                if (featureIndex == 0) true else super.hasFeature(cx, featureIndex)
-
-            override fun makeContext(): Context {
-                val cx = super.makeContext()
-                // 解释模式：指令回调在解释器主循环里是无条件检查的，编译模式会跳过。
-                runCatching { cx.optimizationLevel = -1 }
-                runCatching { cx.languageVersion = Context.VERSION_ES6 }
-                return cx
-            }
-
-            override fun observeInstructionCount(cx: Context, instructionCount: Int) {
-                if (used.addAndGet(instructionCount) > maxInstructions) {
-                    throw EvaluatorException("小程序执行步数超限，可能有死循环")
-                }
-            }
-        }
+        val factory = RhinoSandbox.newGuardedFactory(
+            maxInstructions = maxInstructions,
+            timeoutMessage = "小程序执行步数超限，可能有死循环"
+        )
 
         val actionCallback = ContextAction<Result> { cx ->
             try {

@@ -1,16 +1,18 @@
 package com.pocketagent.app.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.pocketagent.app.data.local.AgentRoleEntity
 import com.pocketagent.app.data.local.AppDatabase
 import com.pocketagent.app.data.local.ApiProfileEntity
 import com.pocketagent.app.data.local.ConversationEntity
 import com.pocketagent.app.data.local.MessageEntity
-import com.pocketagent.app.data.local.NoteEntity
 import com.pocketagent.app.data.model.ApiProfile
 import com.pocketagent.app.data.model.DefaultApiConfig
 import com.pocketagent.app.data.security.SecretCipher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 class AgentRepository(
@@ -21,10 +23,11 @@ class AgentRepository(
     private val roleDao = db.agentRoleDao()
     private val conversationDao = db.conversationDao()
     private val messageDao = db.messageDao()
-    private val noteDao = db.noteDao()
 
     fun observeProfiles(): Flow<List<ApiProfile>> =
-        profileDao.observeAll().map { list -> list.map { it.toDomain() } }
+        profileDao.observeAll()
+            .map { list -> list.map { it.toDomain() } }
+            .flowOn(Dispatchers.IO)
 
     suspend fun getProfiles(): List<ApiProfile> =
         profileDao.getAll().map { it.toDomain() }
@@ -35,7 +38,7 @@ class AgentRepository(
     suspend fun getDefaultProfile(): ApiProfile? =
         profileDao.getDefault()?.toDomain() ?: profileDao.getAll().firstOrNull()?.toDomain()
 
-    suspend fun saveProfile(profile: ApiProfile): Long {
+    suspend fun saveProfile(profile: ApiProfile): Long = db.withTransaction {
         val existing = profileDao.getAll()
         val shouldBeDefault = profile.isDefault || existing.isEmpty()
         if (shouldBeDefault) {
@@ -53,15 +56,14 @@ class AgentRepository(
             isDefault = shouldBeDefault,
             createdAt = profile.createdAt
         )
-        return profileDao.insert(entity)
+        profileDao.insert(entity)
     }
 
     suspend fun setDefaultProfile(id: Long) {
-        profileDao.clearDefault()
-        profileDao.setDefault(id)
+        profileDao.setDefaultTransaction(id)
     }
 
-    suspend fun deleteProfile(id: Long) {
+    suspend fun deleteProfile(id: Long) = db.withTransaction {
         profileDao.deleteById(id)
         val remaining = profileDao.getAll()
         if (remaining.isNotEmpty() && remaining.none { it.isDefault }) {
@@ -80,7 +82,7 @@ class AgentRepository(
                     apiKey = DefaultApiConfig.API_KEY,
                     model = DefaultApiConfig.MODEL,
                     temperature = 0.7f,
-                    maxTokens = 4096,
+                    maxTokens = 8192,
                     supportsToolCalling = true,
                     isDefault = true
                 )
@@ -102,13 +104,18 @@ class AgentRepository(
     suspend fun deleteRole(role: AgentRoleEntity) = roleDao.delete(role)
 
     suspend fun ensureBuiltInRoles() {
-        if (roleDao.count() > 0) return
+        if (roleDao.count() > 0) {
+            // 老用户：把内置「通用智能 Agent」的提示词升级到结构化版本。
+            // 只升级内置角色，用户自建的不动；用户改过的内置角色也不覆盖（用标记判断）。
+            runCatching { upgradeDefaultRolePrompt() }
+            return
+        }
         roleDao.insertAll(
             listOf(
                 AgentRoleEntity(
                     name = "通用智能 Agent",
-                    description = "兼顾日常问答、工具调用（时间、计算、网页搜索、记账、卡片、备忘录）的万能助手",
-                    systemPrompt = "你是一个运行在用户安卓手机上的智能 Agent 助手，名叫 PocketAgent。回答问题要准确、清晰、结构化。遇到需要实时信息、计算、网页查询、记账、卡片展示或备忘录记录的任务时，主动调用合适的工具，不要编造信息。当需要把结果直观呈现给用户时，优先使用 show_card 工具展示卡片。",
+                    description = "兼顾日常问答、工具调用（时间、计算、网页搜索、记账本、卡片、技能）的万能助手",
+                    systemPrompt = DEFAULT_AGENT_PROMPT,
                     enableUtilityTools = true,
                     enableDeviceTools = false,
                     enableCustomTools = true,
@@ -125,8 +132,10 @@ class AgentRepository(
                 ),
                 AgentRoleEntity(
                     name = "记账与理财助手",
-                    description = "专注个人记账、月度收支统计与消费分类分析，自动生成账本卡片",
-                    systemPrompt = "你是用户的私人记账助手。当用户提到花销、收入、消费、报销、预算等，请调用 ledger 工具：记录用 action=add（含 amount、type、category、note），查询统计用 action=summary 或 action=list，删除用 action=delete。记录或统计后用简洁中文复述金额与本月结余，不要编造数字。",
+                    description = "专注个人记账、月度收支统计与消费分类分析，操作内置「记账本」小程序",
+                    systemPrompt = "你是用户的私人记账助手。当用户提到花销、收入、消费、报销、预算等，请调用 mini_app_data 工具操作内置「记账本」：" +
+                        "记账用 action=\"ledger\", cmd=\"add|项目|金额|分类\"（金额正数=收入、负数=支出，例如 add|午饭|-32|餐饮）；" +
+                        "删除用 cmd=\"del:id\"；清空用 cmd=\"clear\"；只想看数据可留空 cmd。记录或统计后用简洁中文复述金额与结余，不要编造数字。",
                     enableUtilityTools = true,
                     enableDeviceTools = false,
                     enableCustomTools = true,
@@ -152,8 +161,27 @@ class AgentRepository(
         )
     }
 
-    fun observeConversations(): Flow<List<ConversationEntity>> = conversationDao.observeAll()
+    /**
+     * 升级内置默认角色的提示词到最新版本。
+     *
+     * 只处理名为「通用智能 Agent」且 isBuiltIn 的角色，且只在提示词缺少
+     * 最新标记（`show_info` 展示优先策略）时覆盖一次，避免每次启动都重写。
+     */
+    private suspend fun upgradeDefaultRolePrompt() {
+        val roles = roleDao.getAll()
+        val target = roles.firstOrNull {
+            it.isBuiltIn && it.name == "通用智能 Agent" &&
+                (!it.systemPrompt.contains("<identity>") || !it.systemPrompt.contains("show_info"))
+        } ?: return
+        roleDao.insert(
+            target.copy(
+                systemPrompt = DEFAULT_AGENT_PROMPT,
+                description = DEFAULT_AGENT_DESC
+            )
+        )
+    }
 
+    fun observeConversations(): Flow<List<ConversationEntity>> = conversationDao.observeAll()
     fun observeConversation(id: Long): Flow<ConversationEntity?> = conversationDao.observeById(id)
 
     suspend fun getConversation(id: Long): ConversationEntity? = conversationDao.getById(id)
@@ -196,17 +224,16 @@ class AgentRepository(
     suspend fun getMessages(conversationId: Long): List<MessageEntity> =
         messageDao.getByConversation(conversationId)
 
-    suspend fun insertMessage(message: MessageEntity): Long {
+    suspend fun insertMessage(message: MessageEntity): Long = db.withTransaction {
         val id = messageDao.insert(message)
         // 新变体自带分组时，把同组其他版本置为非激活
         if (message.variantGroupId > 0) {
-            messageDao.deactivateGroup(message.variantGroupId)
-            messageDao.activateMessage(id)
+            messageDao.switchVariantTransaction(message.variantGroupId, id)
         }
         conversationDao.getById(message.conversationId)?.let { conv ->
             conversationDao.update(conv.copy(updatedAt = System.currentTimeMillis()))
         }
-        return id
+        id
     }
 
     /** 读取某条消息的变体列表。 */
@@ -215,8 +242,7 @@ class AgentRepository(
 
     /** 切换到某个变体。 */
     suspend fun switchVariant(groupId: Long, messageId: Long) {
-        messageDao.deactivateGroup(groupId)
-        messageDao.activateMessage(messageId)
+        messageDao.switchVariantTransaction(groupId, messageId)
     }
 
     /** 把某条消息归组（首次生成变体时）。 */
@@ -242,16 +268,10 @@ class AgentRepository(
         messageDao.deleteById(messageId)
     }
 
-    fun observeNotes(): Flow<List<NoteEntity>> = noteDao.observeAll()
-
-    suspend fun getNotes(): List<NoteEntity> = noteDao.getAll()
-
-    suspend fun searchNotes(query: String): List<NoteEntity> = noteDao.search(query)
-
-    suspend fun saveNote(title: String, content: String): Long =
-        noteDao.insert(NoteEntity(title = title.trim(), content = content.trim()))
-
-    suspend fun deleteNote(id: Long) = noteDao.deleteById(id)
+    suspend fun deleteMessages(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        ids.chunked(500).forEach { messageDao.deleteByIds(it) }
+    }
 
     private fun ApiProfileEntity.toDomain(): ApiProfile = ApiProfile(
         id = id,

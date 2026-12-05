@@ -1,8 +1,11 @@
 package com.pocketagent.app.ui.components
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -25,11 +28,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -47,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,7 +65,7 @@ import com.pocketagent.app.ui.theme.LocalPocketColors
 
 /**
  * 卡片内嵌网页浏览器：直接在卡片里渲染 WebView，不跳转外部浏览器。
- * 支持 URL 页面与直接传入的 HTML 片段/整页文档。
+ * 支持 URL 页面、直接传入的 HTML 片段/整页文档，以及 App 内 OAuth 回调拦截。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -68,19 +75,37 @@ fun InlineWebCard(
     url: String?,
     html: String?,
     modifier: Modifier = Modifier,
-    initialExpanded: Boolean = true
+    initialExpanded: Boolean = true,
+    embedHeightDp: Int = 340,
+    statusBanner: String? = null,
+    statusLoading: Boolean = false,
+    statusError: Boolean = false,
+    onInterceptUri: ((Uri) -> Boolean)? = null,
+    onOpenExternal: ((String) -> Unit)? = null
 ) {
     val extra = LocalPocketColors.current
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     var expanded by remember { mutableStateOf(initialExpanded) }
     var showFullscreen by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var pageTitle by remember { mutableStateOf<String?>(null) }
+    var currentUrl by remember(url) { mutableStateOf(url) }
     var canGoBack by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var reloadToken by remember { mutableIntStateOf(0) }
+    var callbackCapturedNotice by remember { mutableStateOf<String?>(null) }
+
+    val effectiveInterceptor: (Uri) -> Boolean = { uri ->
+        val handled = onInterceptUri?.invoke(uri) == true
+        if (handled) {
+            callbackCapturedNotice = "已捕获授权回调，正在完成连接…"
+            showFullscreen = false
+        }
+        handled
+    }
 
     Column(
         modifier = modifier
@@ -119,7 +144,7 @@ fun InlineWebCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = subtitle ?: url?.let { shortenUrl(it) } ?: "内嵌 HTML",
+                    text = subtitle ?: currentUrl?.let { shortenUrl(it) } ?: "内嵌 HTML",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -154,6 +179,31 @@ fun InlineWebCard(
                     modifier = Modifier.size(16.dp)
                 )
             }
+            val externalTarget = currentUrl ?: url
+            if (!externalTarget.isNullOrBlank() && externalTarget.startsWith("http", true)) {
+                IconButton(
+                    onClick = {
+                        if (onOpenExternal != null) {
+                            onOpenExternal(externalTarget)
+                        } else {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(externalTarget))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.OpenInNew,
+                        contentDescription = "外部浏览器打开",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
             IconButton(
                 onClick = { showFullscreen = true },
                 modifier = Modifier.size(28.dp)
@@ -163,6 +213,43 @@ fun InlineWebCard(
                     contentDescription = "全屏浏览",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        val bannerText = statusBanner ?: callbackCapturedNotice
+        if (!bannerText.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (statusError) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+                        else extra.thinkingBg
+                    )
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (statusLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(13.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(7.dp))
+                } else if (!statusError && bannerText.contains("成功")) {
+                    Icon(
+                        Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        tint = extra.success,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(7.dp))
+                }
+                Text(
+                    text = bannerText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (statusError) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -179,7 +266,7 @@ fun InlineWebCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (expanded) 340.dp else 0.dp)
+                .height(if (expanded) embedHeightDp.dp else 0.dp)
         ) {
             if (expanded) {
                 EmbeddedWebView(
@@ -190,8 +277,12 @@ fun InlineWebCard(
                     onProgress = { progress = it },
                     onLoading = { isLoading = it },
                     onTitle = { pageTitle = it },
-                    onGoBackAvailable = { canGoBack = it }
+                    onUrlChanged = { currentUrl = it },
+                    onGoBackAvailable = { canGoBack = it },
+                    onInterceptUri = effectiveInterceptor
                 )
+            } else if (webViewRef != null) {
+                androidx.compose.runtime.SideEffect { webViewRef = null }
             }
         }
 
@@ -215,7 +306,7 @@ fun InlineWebCard(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            val copyText = html ?: url.orEmpty()
+            val copyText = currentUrl ?: html ?: url.orEmpty()
             if (copyText.isNotBlank()) {
                 IconButton(
                     onClick = { clipboard.setText(AnnotatedString(copyText.take(20000))) },
@@ -257,7 +348,7 @@ fun InlineWebCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = url ?: "内嵌 HTML",
+                                text = currentUrl ?: url ?: "内嵌 HTML",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -270,14 +361,16 @@ fun InlineWebCard(
                     }
                     Box(modifier = Modifier.weight(1f)) {
                         EmbeddedWebView(
-                            url = url,
+                            url = currentUrl ?: url,
                             html = html,
                             reloadToken = reloadToken,
                             onCreated = {},
                             onProgress = {},
                             onLoading = {},
-                            onTitle = {},
-                            onGoBackAvailable = {}
+                            onTitle = { pageTitle = it },
+                            onUrlChanged = { currentUrl = it },
+                            onGoBackAvailable = {},
+                            onInterceptUri = effectiveInterceptor
                         )
                     }
                 }
@@ -288,15 +381,17 @@ fun InlineWebCard(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun EmbeddedWebView(
+fun EmbeddedWebView(
     url: String?,
     html: String?,
     reloadToken: Int,
-    onCreated: (WebView) -> Unit,
-    onProgress: (Int) -> Unit,
-    onLoading: (Boolean) -> Unit,
-    onTitle: (String?) -> Unit,
-    onGoBackAvailable: (Boolean) -> Unit
+    onCreated: (WebView) -> Unit = {},
+    onProgress: (Int) -> Unit = {},
+    onLoading: (Boolean) -> Unit = {},
+    onTitle: (String?) -> Unit = {},
+    onUrlChanged: (String?) -> Unit = {},
+    onGoBackAvailable: (Boolean) -> Unit = {},
+    onInterceptUri: ((Uri) -> Boolean)? = null
 ) {
     val isUrlMode = !url.isNullOrBlank()
 
@@ -308,16 +403,27 @@ private fun EmbeddedWebView(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
+                val webView = this
+                CookieManager.getInstance().apply {
+                    setAcceptCookie(true)
+                    setAcceptThirdPartyCookies(webView, true)
+                }
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
                     databaseEnabled = true
+                    allowFileAccess = false
+                    allowContentAccess = false
                     loadWithOverviewMode = true
                     useWideViewPort = true
                     builtInZoomControls = true
                     displayZoomControls = false
+                    setSupportMultipleWindows(false)
+                    javaScriptCanOpenWindowsAutomatically = true
                     cacheMode = WebSettings.LOAD_DEFAULT
                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    // 去掉 WebView 标记，提升部分 OAuth 登录页（如 Google/Notion）兼容性
+                    userAgentString = userAgentString.replace("; wv", "")
                 }
                 setBackgroundColor(android.graphics.Color.WHITE)
                 webChromeClient = object : WebChromeClient() {
@@ -334,11 +440,13 @@ private fun EmbeddedWebView(
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                         super.onPageStarted(view, url, favicon)
                         onLoading(true)
+                        onUrlChanged(url)
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         onLoading(false)
+                        onUrlChanged(url)
                         onGoBackAvailable(view?.canGoBack() == true)
                     }
 
@@ -346,21 +454,35 @@ private fun EmbeddedWebView(
                         view: WebView?,
                         request: WebResourceRequest?
                     ): Boolean {
-                        // 始终在当前 WebView 内导航，绝不跳到外部浏览器
-                        request?.url?.let { view?.loadUrl(it.toString()) }
+                        val uri = request?.url ?: return false
+                        if (onInterceptUri?.invoke(uri) == true) {
+                            return true
+                        }
+                        val scheme = uri.scheme?.lowercase()
+                        if (scheme == "http" || scheme == "https") {
+                            return false
+                        }
                         return true
                     }
                 }
                 onCreated(this)
                 loadContent(this, url, html, isUrlMode)
-                tag = reloadToken
+                tag = Triple(reloadToken, url, html)
             }
         },
         update = { webView ->
-            if (webView.tag != reloadToken) {
-                webView.tag = reloadToken
+            val key = Triple(reloadToken, url, html)
+            if (webView.tag != key) {
+                webView.tag = key
                 loadContent(webView, url, html, isUrlMode)
             }
+        },
+        onRelease = { webView ->
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+            webView.clearHistory()
+            webView.removeAllViews()
+            webView.destroy()
         }
     )
 }

@@ -14,6 +14,16 @@ import kotlinx.serialization.json.putJsonObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
+
+/** 在协程上下文中传递当前执行的对话 ID，使 GoalTool 的计划按对话隔离。 */
+data class AgentConversationContext(
+    val conversationId: Long
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<AgentConversationContext>
+}
 
 /**
  * Agent 的「目标 / 计划」工具。
@@ -79,10 +89,10 @@ class GoalTool(
             else -> ToolResult.Text("不支持的 action，可选：set_plan / step_done / finish / plan_status")
         }
 
-    /** 当前正在执行的那份计划：最近更新且未完成的。 */
+    /** 当前正在执行的那份计划：优先取本对话最近更新且未完成的。 */
     private suspend fun currentPlan(): GoalEntity? {
-        val all = goals.observeGoals().first()
-        return all.firstOrNull { it.status == "active" }
+        val convId = coroutineContext[AgentConversationContext]?.conversationId ?: 0L
+        return goals.activePlanSnapshot(convId)
     }
 
     private fun todayStr(): String =
@@ -107,12 +117,13 @@ class GoalTool(
 
         if (steps.isEmpty()) return ToolResult.Text("错误：set_plan 需要 steps（按顺序列出步骤）")
 
-        // 同名旧计划先归档，避免重复堆积
-        goals.findGoalByTitle(title)?.let { old ->
+        val convId = coroutineContext[AgentConversationContext]?.conversationId ?: 0L
+        // 本对话同标题或进行中的旧计划先归档，避免重复堆积
+        goals.activePlanSnapshot(convId)?.let { old ->
             if (old.status == "active") goals.setGoalStatus(old.id, "archived")
         }
         val goalId = goals.saveGoal(
-            GoalEntity(title = title, category = "work", emoji = "🧭", note = "由 AI 制定")
+            GoalEntity(conversationId = convId, title = title, category = "work", emoji = "🧭", note = "由 AI 制定")
         )
         steps.forEachIndexed { i, s ->
             goals.addTask(
@@ -177,10 +188,7 @@ class GoalTool(
 
     private suspend fun finish(): ToolResult {
         val plan = currentPlan() ?: return ToolResult.Text("当前没有进行中的计划。")
-        val tasks = goals.observeTasksOf(plan.id).first()
-        // 收尾时把剩余步骤一并标完成，避免计划长期挂在「进行中」
-        tasks.filter { !it.done }.forEach { goals.toggleTask(it.id, true) }
-        goals.setGoalStatus(plan.id, "done")
+        goals.markAllTasksDoneAndFinish(plan.id)
         val ordered = goals.observeTasksOf(plan.id).first().sortedBy { it.id }
         return ToolResult.Rich(
             text = "计划「${plan.title}」已全部完成。",

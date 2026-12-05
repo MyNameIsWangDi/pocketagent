@@ -28,6 +28,13 @@ data class MiniAppEntity(
     /** 权限声明：notify / clipboard / alarm / http */
     val permissions: String = "",
     val enabled: Boolean = true,
+    /**
+     * 内置小程序：随 App 预置，代码由系统维护。
+     * AI 可以调用其功能（通过 mini_app_data 工具读写数据），但**不允许修改代码**。
+     */
+    val builtIn: Boolean = false,
+    /** 内置小程序的稳定标识（budget / trip），仅 builtIn=true 时使用 */
+    val builtInKey: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     /** 最近一次打开的毫秒时间戳；0 表示从未使用。用于网格卡片排序。 */

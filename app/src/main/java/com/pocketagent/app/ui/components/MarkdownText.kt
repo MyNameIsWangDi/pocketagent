@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -121,7 +122,7 @@ fun MarkdownText(
                         }
                     }
                 }
-                is MarkdownBlock.CodeBlock -> {
+                is MarkdownBlock.CodeBlock -> key(block.language, block.code) {
                     var copied by remember { mutableStateOf(false) }
                     LaunchedEffect(copied) {
                         if (copied) {
@@ -195,11 +196,13 @@ fun MarkdownText(
     }
 }
 
+private val CODE_BLOCK_REGEX = Regex("```([a-zA-Z0-9_+-]*)\\n([\\s\\S]*?)```")
+private val INLINE_TOKEN_REGEX = Regex("(\\*\\*[^*]+\\*\\*|`[^`]+`)")
+
 private fun parseMarkdownBlocks(raw: String): List<MarkdownBlock> {
     val result = mutableListOf<MarkdownBlock>()
-    val regex = Regex("```([a-zA-Z0-9_+-]*)\\n([\\s\\S]*?)```")
     var lastEnd = 0
-    for (match in regex.findAll(raw)) {
+    for (match in CODE_BLOCK_REGEX.findAll(raw)) {
         if (match.range.first > lastEnd) {
             val plain = raw.substring(lastEnd, match.range.first).trim()
             if (plain.isNotEmpty()) result.add(MarkdownBlock.TextBlock(plain))
@@ -220,10 +223,9 @@ private fun parseMarkdownBlocks(raw: String): List<MarkdownBlock> {
 }
 
 private fun renderInlineFormatting(text: String): AnnotatedString {
-    val tokenRegex = Regex("(\\*\\*[^*]+\\*\\*|`[^`]+`)")
     return buildAnnotatedString {
         var idx = 0
-        for (match in tokenRegex.findAll(text)) {
+        for (match in INLINE_TOKEN_REGEX.findAll(text)) {
             if (match.range.first > idx) {
                 append(text.substring(idx, match.range.first))
             }

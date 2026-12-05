@@ -42,7 +42,31 @@ data class AgentRoleEntity(
     /** 回复风格：balanced / concise / detailed / playful */
     val replyStyle: String = "balanced",
     /** 是否允许 AI 主动追问澄清 */
-    val allowClarify: Boolean = true
+    val allowClarify: Boolean = true,
+
+    // ---------------- 高度自定义（v22）
+    /** 允许调用的工具白名单，JSON 数组；空数组表示「全部允许」（受上面四个开关约束） */
+    val allowedToolsJson: String = "[]",
+    /** 禁止调用的工具黑名单，JSON 数组；优先级高于白名单 */
+    val deniedToolsJson: String = "[]",
+    /** 专属模型名；空表示沿用当前 API 配置的模型 */
+    val modelOverride: String = "",
+    /** 专属温度；-1 表示沿用 API 配置 */
+    val temperatureOverride: Float = -1f,
+    /** 该角色的单轮最大步数；0 表示沿用全局（12/24/48） */
+    val maxStepsOverride: Int = 0,
+    /** 是否启用「专家模式」深度推理（该角色默认开启） */
+    val preferExpertMode: Boolean = false,
+    /** 附加系统提示片段：角色级补充指令（追加在 systemPrompt 之后） */
+    val extraPrompt: String = "",
+    /** 小程序默认模式偏好：native / web / wechat / ""（每次询问） */
+    val miniAppModePreference: String = "",
+    /** 角色专属欢迎语（卡片形式展示） */
+    val welcomeCardJson: String = "",
+    /** 标签，逗号分隔，用于筛选 */
+    val tags: String = "",
+    /** 排序权重，越小越靠前 */
+    val sortOrder: Int = 0
 )
 
 @Entity(tableName = "conversations")
@@ -70,7 +94,7 @@ data class ConversationEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("conversationId")]
+    indices = [Index("conversationId"), Index("variantGroupId")]
 )
 data class MessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -91,12 +115,4 @@ data class MessageEntity(
     /** 父消息 id，用于编辑后分支 */
     val parentId: Long? = null,
     val createdAt: Long = System.currentTimeMillis()
-)
-
-@Entity(tableName = "notes")
-data class NoteEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val title: String,
-    val content: String,
-    val updatedAt: Long = System.currentTimeMillis()
 )

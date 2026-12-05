@@ -18,12 +18,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.FormatListNumbered
-import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LinkOff
@@ -34,7 +34,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,11 +48,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.pocketagent.app.data.model.CardPayload
 import com.pocketagent.app.ui.theme.LocalPocketColors
 
 /**
- * AI 卡片渲染：网页 / 列表 / 数据 / 富文本 / 账本 / 提醒 / 链接 / 步骤 / 确认卡。
+ * AI 卡片渲染：网页 / 列表 / 数据 / 富文本 / 账本 / 提醒 / 链接 / 步骤 / 确认卡 / UI 树 / 独立控件。
  */
 @Composable
 fun RichCard(
@@ -58,21 +64,127 @@ fun RichCard(
     onAction: ((String) -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
     /** 计划卡：用户直接点某一步即可勾选（不必等 AI 回报）。参数为 (goalId, 步骤序号从 0 开始)。 */
-    onPlanStepToggle: ((Long, Int) -> Unit)? = null
+    onPlanStepToggle: ((Long, Int) -> Unit)? = null,
+    /** App 内 MCP OAuth 授权状态联动（在 Web 卡片里完成登录后直接回调换令牌）。 */
+    mcpAuthServerId: Long = 0L,
+    mcpAuthStatus: String? = null,
+    mcpAuthWaiting: Boolean = false,
+    onMcpOAuthCallback: ((Uri) -> Unit)? = null
 ) {
     val extra = LocalPocketColors.current
     val context = LocalContext.current
 
-    // 网页卡：直接在卡片内嵌 WebView 浏览，不跳转外部浏览器
+    // 任意 UI 树 / 独立控件：支持卡片嵌套，也支持 standalone 无外框直出单个控件
+    if (card.type == "ui" || card.type == "widget") {
+        val root = card.ui
+        if (root == null) {
+            MissingWebContentCard(card = card, modifier = modifier)
+        } else {
+            val rt = root.type.lowercase()
+            val boundedModifier = if (card.maxHeight != null) {
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = card.maxHeight.dp)
+                    .verticalScroll(rememberScrollState())
+            } else {
+                Modifier.fillMaxWidth()
+            }
+
+            if (card.standalone) {
+                // 直接调用单独控件：直接渲染控件本身，不额外套卡片框与重复标题
+                Box(modifier = modifier.then(boundedModifier)) {
+                    AiViewRenderer(
+                        root = root,
+                        onAction = { action -> onAction?.invoke(action) }
+                    )
+                }
+            } else if (rt == "card" || rt == "surface" || rt == "web" || rt == "webview" || rt == "html") {
+                // 根节点本身就是卡片或网页容器：不再双层套框，直接渲染避免双边距双边框
+                Box(modifier = modifier.then(boundedModifier)) {
+                    AiViewRenderer(
+                        root = root,
+                        onAction = { action -> onAction?.invoke(action) }
+                    )
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = extra.cardElevated,
+                    border = BorderStroke(1.dp, extra.borderSubtle),
+                    modifier = modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = boundedModifier.padding(14.dp)) {
+                        val rootHasTitle = !root.title.isNullOrBlank() ||
+                            root.children.firstOrNull()?.type.equals("title", ignoreCase = true)
+                        if (card.title.isNotBlank() && !rootHasTitle) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            ) {
+                                card.emoji?.takeIf { it.isNotBlank() }?.let { em ->
+                                    Text(text = em, fontSize = 16.sp)
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = card.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    card.subtitle?.takeIf { it.isNotBlank() }?.let { sub ->
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        AiViewRenderer(
+                            root = root,
+                            onAction = { action -> onAction?.invoke(action) }
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // 网页卡：直接在卡片内嵌 WebView 浏览，并支持拦截 pocketagent://mcp/oauth 完成 App 内授权
     if (card.type == "web") {
         if (card.html.isNullOrBlank() && card.url.isNullOrBlank()) {
             MissingWebContentCard(card = card, modifier = modifier)
         } else {
+            val isThisOAuthCard = card.mcpServerId != null && card.mcpServerId == mcpAuthServerId
+            val banner = if (isThisOAuthCard) mcpAuthStatus else null
+            val bannerError = banner?.let {
+                it.contains("失败") || it.contains("拒绝") || it.contains("错误") || it.contains("不可用")
+            } == true
             InlineWebCard(
                 title = card.title,
                 subtitle = card.subtitle,
                 url = card.url,
                 html = card.html,
+                statusBanner = banner,
+                statusLoading = isThisOAuthCard && mcpAuthWaiting,
+                statusError = bannerError,
+                onInterceptUri = { uri ->
+                    val isMcpCallback = uri.scheme.equals("pocketagent", ignoreCase = true) &&
+                        uri.host.equals("mcp", ignoreCase = true) &&
+                        uri.path?.startsWith("/oauth") == true
+                    if (isMcpCallback && onMcpOAuthCallback != null) {
+                        onMcpOAuthCallback(uri)
+                        true
+                    } else {
+                        false
+                    }
+                },
                 modifier = modifier
             )
         }
@@ -87,16 +199,17 @@ fun RichCard(
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             // Header
+            val accentBrush = remember(card.accent, extra.accentGradient) {
+                runCatching {
+                    card.accent?.let { Color(android.graphics.Color.parseColor(it)) }
+                }.getOrNull()?.let { SolidColor(it) } ?: extra.accentGradient
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(30.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            runCatching {
-                                card.accent?.let { Color(android.graphics.Color.parseColor(it)) }
-                            }.getOrNull()?.let { SolidColor(it) } ?: extra.accentGradient
-                        ),
+                        .background(accentBrush),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!card.emoji.isNullOrBlank()) {
@@ -109,7 +222,7 @@ fun RichCard(
                                 "reminder" -> Icons.Outlined.NotificationsActive
                                 "links" -> Icons.Outlined.Link
                                 "steps" -> Icons.Outlined.FormatListNumbered
-                                "confirm" -> Icons.Outlined.HelpOutline
+                                "confirm", "choice" -> Icons.AutoMirrored.Outlined.HelpOutline
                                 else -> Icons.Outlined.AutoAwesome
                             },
                             contentDescription = null,
@@ -199,26 +312,32 @@ fun RichCard(
                         item.label.removePrefix("✅").removePrefix("⬜")
                             .removePrefix("☑").removePrefix("[x]").trimStart()
                     } else item.label
+                    val choiceAction = item.actionPrompt?.takeIf { it.isNotBlank() }
+                        ?: if (card.type == "choice") label.takeIf { it.isNotBlank() } else null
+                    val itemClickable = item.url != null ||
+                        (choiceAction != null && onAction != null) ||
+                        (numbered && planProgress != null && onPlanStepToggle != null)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(
-                                enabled = item.url != null ||
-                                    (numbered && planProgress != null && onPlanStepToggle != null)
-                            ) {
-                                if (numbered && planProgress != null && onPlanStepToggle != null) {
-                                    // 点一步直接勾选/取消，本机生效，不等 AI
-                                    onPlanStepToggle(planProgress.first, index)
-                                } else {
-                                    item.url?.let { url ->
+                            .clickable(enabled = itemClickable) {
+                                when {
+                                    numbered && planProgress != null && onPlanStepToggle != null -> {
+                                        // 点一步直接勾选/取消，本机生效，不等 AI
+                                        onPlanStepToggle(planProgress.first, index)
+                                    }
+                                    choiceAction != null && onAction != null -> {
+                                        onAction(choiceAction)
+                                    }
+                                    item.url != null -> {
                                         runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url)))
                                         }
                                     }
                                 }
                             }
-                            .padding(vertical = 5.dp),
+                            .padding(vertical = 6.dp, horizontal = if (choiceAction != null) 4.dp else 0.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (numbered) {
@@ -251,6 +370,30 @@ fun RichCard(
                                 modifier = Modifier.size(14.dp),
                                 tint = MaterialTheme.colorScheme.primary
                             )
+                        } else if (!item.image.isNullOrBlank() && item.image!!.startsWith("http", true)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            ) {
+                                RemoteImage(
+                                    url = item.image!!,
+                                    height = 44.dp,
+                                    contentDescription = item.label,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                )
+                            }
+                        } else if (!item.image.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(extra.surfaceSoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(text = item.image!!, fontSize = 18.sp)
+                            }
                         } else {
                             Box(
                                 modifier = Modifier
@@ -309,6 +452,14 @@ fun RichCard(
                                     tint = if (stepDone) extra.success else extra.thinkingAccent
                                 )
                             }
+                        } else if (choiceAction != null && onAction != null) {
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                Icons.Outlined.ChevronRight,
+                                contentDescription = "选择",
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -320,8 +471,11 @@ fun RichCard(
                 MarkdownText(text = md, color = MaterialTheme.colorScheme.onSurface)
             }
 
-            // 确认卡：向用户征求同意，点击后把 actionPrompt 发回给 AI
+            // 确认卡：左右两个按钮都能触发动作（发回指令给 AI / 执行取消回调）
             if (card.type == "confirm" && onAction != null) {
+                var chosenLabel by remember(card) { mutableStateOf<String?>(null) }
+                val dismissText = card.dismissLabel?.takeIf { it.isNotBlank() } ?: "取消"
+                val confirmText = card.confirmLabel?.takeIf { it.isNotBlank() } ?: "确认"
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -333,16 +487,24 @@ fun RichCard(
                         modifier = Modifier
                             .weight(1f)
                             .clip(CircleShape)
-                            .clickable { onDismiss?.invoke() }
+                            .clickable {
+                                val prompt = card.dismissPrompt?.takeIf { it.isNotBlank() }
+                                    ?: dismissText
+                                chosenLabel = dismissText
+                                onAction(prompt)
+                                onDismiss?.invoke()
+                            }
                     ) {
                         Box(
                             modifier = Modifier.padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = card.dismissLabel ?: "取消",
+                                text = dismissText,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -354,9 +516,9 @@ fun RichCard(
                             .clip(CircleShape)
                             .background(extra.coralGradient)
                             .clickable {
-                                val prompt = card.actionPrompt
-                                    ?: card.confirmLabel
-                                    ?: "确认"
+                                val prompt = card.actionPrompt?.takeIf { it.isNotBlank() }
+                                    ?: confirmText
+                                chosenLabel = confirmText
                                 onAction(prompt)
                             }
                     ) {
@@ -365,12 +527,22 @@ fun RichCard(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = card.confirmLabel ?: "确认",
+                                text = confirmText,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+                }
+                chosenLabel?.let { picked ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "已选择：$picked",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extra.thinkingAccent
+                    )
                 }
             }
 

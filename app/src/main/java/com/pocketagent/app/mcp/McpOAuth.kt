@@ -32,9 +32,11 @@ object McpOAuth {
     private const val KEY_VERIFIER = "pending_verifier"
     private const val KEY_SERVER_ID = "pending_server_id"
 
-    private val http = OkHttpClient.Builder()
+    private val http = com.pocketagent.app.data.remote.HttpClients.base.newBuilder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -82,9 +84,15 @@ object McpOAuth {
         return AuthRequest(url = uri.toString(), state = state, verifier = verifier)
     }
 
+    fun pendingServerId(context: Context): Long =
+        context.getSharedPreferences(prefs, Context.MODE_PRIVATE).getLong(KEY_SERVER_ID, 0L)
+
     fun launchAuth(context: Context, url: String): Boolean = runCatching {
+        val uri = Uri.parse(url)
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "https" && scheme != "http") return@runCatching false
         context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
         true
     }.getOrDefault(false)
@@ -95,62 +103,69 @@ object McpOAuth {
         callbackUri: Uri,
         server: McpServerEntity
     ): Result<TokenSet> = withContext(Dispatchers.IO) {
-        runCatching {
-            val prefsStore = context.getSharedPreferences(prefs, Context.MODE_PRIVATE)
-            val expectedState = prefsStore.getString(KEY_STATE, null)
-            val verifier = prefsStore.getString(KEY_VERIFIER, null)
+        val prefsStore = context.getSharedPreferences(prefs, Context.MODE_PRIVATE)
+        try {
+            runCatching {
+                val expectedState = prefsStore.getString(KEY_STATE, null)
+                val verifier = prefsStore.getString(KEY_VERIFIER, null)
+                val expectedServerId = prefsStore.getLong(KEY_SERVER_ID, -1L)
 
-            val error = callbackUri.getQueryParameter("error")
-            if (!error.isNullOrBlank()) {
-                val desc = callbackUri.getQueryParameter("error_description").orEmpty()
-                throw IllegalStateException("授权被拒绝: $error $desc")
-            }
+                val error = callbackUri.getQueryParameter("error")
+                if (!error.isNullOrBlank()) {
+                    val desc = callbackUri.getQueryParameter("error_description").orEmpty()
+                    throw IllegalStateException("授权被拒绝: $error $desc")
+                }
 
-            val code = callbackUri.getQueryParameter("code")
-                ?: throw IllegalStateException("回调中缺少 code 参数")
-            val state = callbackUri.getQueryParameter("state")
-            if (expectedState != null && state != expectedState) {
-                throw IllegalStateException("state 校验失败，可能存在 CSRF 风险")
-            }
-            if (verifier.isNullOrBlank()) {
-                throw IllegalStateException("本地缺少 code_verifier，请重新发起授权")
-            }
-            if (server.oauthTokenUrl.isBlank()) {
-                throw IllegalStateException("该服务器未配置 token 端点")
-            }
+                val code = callbackUri.getQueryParameter("code")
+                    ?: throw IllegalStateException("回调中缺少 code 参数")
+                val state = callbackUri.getQueryParameter("state")
+                // Fail-closed：expectedState 缺失或与回调不一致、或服务器 ID 不匹配，一律拒绝
+                if (expectedState.isNullOrBlank() || state != expectedState) {
+                    throw IllegalStateException("state 校验失败，可能存在 CSRF 风险或授权会话已过期")
+                }
+                if (expectedServerId > 0L && expectedServerId != server.id) {
+                    throw IllegalStateException("回调对应的服务器与当前授权目标不一致")
+                }
+                if (verifier.isNullOrBlank()) {
+                    throw IllegalStateException("本地缺少 code_verifier，请重新发起授权")
+                }
+                if (server.oauthTokenUrl.isBlank()) {
+                    throw IllegalStateException("该服务器未配置 token 端点")
+                }
 
-            val form = FormBody.Builder()
-                .add("grant_type", "authorization_code")
-                .add("code", code)
-                .add("redirect_uri", REDIRECT_URI)
-                .add("client_id", server.oauthClientId)
-                .add("code_verifier", verifier)
-                .apply {
-                    if (server.oauthClientSecret.isNotBlank()) {
-                        add("client_secret", server.oauthClientSecret)
+                val form = FormBody.Builder()
+                    .add("grant_type", "authorization_code")
+                    .add("code", code)
+                    .add("redirect_uri", REDIRECT_URI)
+                    .add("client_id", server.oauthClientId)
+                    .add("code_verifier", verifier)
+                    .apply {
+                        if (server.oauthClientSecret.isNotBlank()) {
+                            add("client_secret", server.oauthClientSecret)
+                        }
                     }
-                }
-                .build()
+                    .build()
 
-            val request = Request.Builder()
-                .url(server.oauthTokenUrl)
-                .post(form)
-                .header("Accept", "application/json")
-                .build()
+                val request = Request.Builder()
+                    .url(server.oauthTokenUrl)
+                    .post(form)
+                    .header("Accept", "application/json")
+                    .build()
 
-            http.newCall(request).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    throw IllegalStateException("换取令牌失败 HTTP ${response.code}: ${raw.take(240)}")
+                http.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("换取令牌失败 HTTP ${response.code}: ${raw.take(240)}")
+                    }
+                    parseTokenResponse(raw)
                 }
-                parseTokenResponse(raw)
-            }.also {
-                prefsStore.edit()
-                    .remove(KEY_STATE)
-                    .remove(KEY_VERIFIER)
-                    .remove(KEY_SERVER_ID)
-                    .apply()
             }
+        } finally {
+            prefsStore.edit()
+                .remove(KEY_STATE)
+                .remove(KEY_VERIFIER)
+                .remove(KEY_SERVER_ID)
+                .apply()
         }
     }
 
@@ -200,6 +215,10 @@ object McpOAuth {
         val obj = json.parseToJsonElement(raw) as? JsonObject
             ?: throw IllegalStateException("令牌响应不是 JSON 对象")
         fun str(key: String): String? = (obj[key] as? JsonPrimitive)?.content
+        str("error")?.takeIf { it.isNotBlank() }?.let { err ->
+            val desc = str("error_description").orEmpty()
+            throw IllegalStateException("OAuth 返回错误: $err $desc".trim())
+        }
         val access = str("access_token") ?: throw IllegalStateException("响应缺少 access_token")
         val expiresIn = str("expires_in")?.toLongOrNull() ?: 0L
         return TokenSet(

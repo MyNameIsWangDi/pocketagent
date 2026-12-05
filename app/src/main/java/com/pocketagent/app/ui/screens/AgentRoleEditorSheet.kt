@@ -95,6 +95,30 @@ fun AgentRoleEditorSheet(
     }
     var newPrompt by remember { mutableStateOf("") }
 
+    // ---------------- 高度自定义
+    var extraPrompt by remember { mutableStateOf(initial?.extraPrompt ?: "") }
+    var allowedToolsText by remember {
+        mutableStateOf(
+            runCatching {
+                json.decodeFromString<List<String>>(initial?.allowedToolsJson ?: "[]")
+            }.getOrDefault(emptyList()).joinToString(", ")
+        )
+    }
+    var deniedToolsText by remember {
+        mutableStateOf(
+            runCatching {
+                json.decodeFromString<List<String>>(initial?.deniedToolsJson ?: "[]")
+            }.getOrDefault(emptyList()).joinToString(", ")
+        )
+    }
+    var modelOverride by remember { mutableStateOf(initial?.modelOverride ?: "") }
+    var maxStepsText by remember {
+        mutableStateOf((initial?.maxStepsOverride ?: 0).toString())
+    }
+    var preferExpert by remember { mutableStateOf(initial?.preferExpertMode ?: false) }
+    var miniAppMode by remember { mutableStateOf(initial?.miniAppModePreference ?: "") }
+    var tagsText by remember { mutableStateOf(initial?.tags ?: "") }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -325,6 +349,109 @@ fun AgentRoleEditorSheet(
             ToggleRow("自定义工具（HTTP）", enableCustom) { enableCustom = it }
             ToggleRow("MCP 远端工具", enableMcp) { enableMcp = it }
 
+            HorizontalDivider(color = extra.borderSoft)
+            Text("高级自定义", style = MaterialTheme.typography.labelMedium)
+
+            // 工具白名单 / 黑名单
+            OutlinedTextField(
+                value = allowedToolsText,
+                onValueChange = { allowedToolsText = it },
+                label = { Text("只允许这些工具（留空 = 全部允许）") },
+                placeholder = { Text("web_search, calculate, mini_app") },
+                supportingText = {
+                    Text(
+                        "工具名逗号分隔。留空时受上面四个开关控制。",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = deniedToolsText,
+                onValueChange = { deniedToolsText = it },
+                label = { Text("禁止这些工具（优先级最高）") },
+                placeholder = { Text("device_tap, device_swipe") },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // 模型 / 步数
+            OutlinedTextField(
+                value = modelOverride,
+                onValueChange = { modelOverride = it },
+                label = { Text("专属模型（留空 = 用 API 配置里的）") },
+                placeholder = { Text("gpt-4o / deepseek-chat") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = maxStepsText,
+                onValueChange = { maxStepsText = it.filter { c -> c.isDigit() } },
+                label = { Text("单轮最大步数（0 = 用全局）") },
+                placeholder = { Text("24") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            ToggleRow("默认开启专家模式（多步推理）", preferExpert) { preferExpert = it }
+
+            // 小程序模式偏好
+            Text(
+                "小程序默认模式",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    "" to "每次问",
+                    "native" to "原生",
+                    "web" to "网页",
+                    "wechat" to "微信风"
+                ).forEach { (key, label) ->
+                    val on = miniAppMode == key
+                    Surface(
+                        shape = CircleShape,
+                        color = if (on) extra.thinkingBg else extra.surfaceSoft,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { miniAppMode = key }
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (on) extra.thinkingAccent
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            // 角色专属补充指令
+            OutlinedTextField(
+                value = extraPrompt,
+                onValueChange = { extraPrompt = it },
+                label = { Text("角色专属补充指令（追加在系统提示后）") },
+                placeholder = { Text("例如：回答一律用简体中文，涉及金额时保留两位小数。") },
+                minLines = 3,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // 标签
+            OutlinedTextField(
+                value = tagsText,
+                onValueChange = { tagsText = it },
+                label = { Text("标签（逗号分隔，用于筛选）") },
+                placeholder = { Text("工作, 写作, 学习") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -353,7 +480,23 @@ fun AgentRoleEditorSheet(
                                     quickPrompts.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
                                 }.toString(),
                                 replyStyle = replyStyle,
-                                allowClarify = allowClarify
+                                allowClarify = allowClarify,
+                                extraPrompt = extraPrompt.trim(),
+                                allowedToolsJson = kotlinx.serialization.json.buildJsonArray {
+                                    allowedToolsText.split(",", "，", " ")
+                                        .map { it.trim() }.filter { it.isNotBlank() }
+                                        .forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                                }.toString(),
+                                deniedToolsJson = kotlinx.serialization.json.buildJsonArray {
+                                    deniedToolsText.split(",", "，", " ")
+                                        .map { it.trim() }.filter { it.isNotBlank() }
+                                        .forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                                }.toString(),
+                                modelOverride = modelOverride.trim(),
+                                maxStepsOverride = maxStepsText.toIntOrNull() ?: 0,
+                                preferExpertMode = preferExpert,
+                                miniAppModePreference = miniAppMode,
+                                tags = tagsText.trim()
                             )
                         )
                     },

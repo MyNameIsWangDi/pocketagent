@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Hub
@@ -67,6 +68,9 @@ import com.pocketagent.app.data.local.McpServerEntity
 import com.pocketagent.app.mcp.McpCatalog
 import com.pocketagent.app.mcp.McpCatalogEntry
 import com.pocketagent.app.ui.MainViewModel
+import com.pocketagent.app.ui.components.EmbeddedWebView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.pocketagent.app.ui.components.frostBackground
 import com.pocketagent.app.ui.theme.LocalPocketColors
 
@@ -88,6 +92,71 @@ fun McpScreen(
     // 浏览目录与 AI 模型配置完全解耦，进入页面即拉取
     LaunchedEffect(Unit) {
         if (catalog.fetchedAt == 0L) viewModel.refreshMcpCatalog()
+    }
+
+    val inAppUrl = auth.inAppAuthUrl
+    if (!inAppUrl.isNullOrBlank()) {
+        Dialog(
+            onDismissRequest = { viewModel.resetMcpAuth() },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(extra.cardElevated)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "应用内授权连接 ${auth.serverName.ifBlank { "MCP" }}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = auth.status ?: "登录后同意授权即可自动完成连接",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(onClick = { viewModel.openExternalMcpOAuth(inAppUrl) }) {
+                            Text("外部浏览器", style = MaterialTheme.typography.labelMedium)
+                        }
+                        IconButton(onClick = { viewModel.resetMcpAuth() }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "关闭")
+                        }
+                    }
+                    HorizontalDivider(color = extra.borderSoft)
+                    Box(modifier = Modifier.weight(1f)) {
+                        EmbeddedWebView(
+                            url = inAppUrl,
+                            html = null,
+                            reloadToken = auth.serverId.toInt(),
+                            onInterceptUri = { uri ->
+                                val isMcpCallback = uri.scheme.equals("pocketagent", ignoreCase = true) &&
+                                    uri.host.equals("mcp", ignoreCase = true) &&
+                                    uri.path?.startsWith("/oauth") == true
+                                if (isMcpCallback) {
+                                    viewModel.handleMcpOAuthCallback(uri, auth.serverId)
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
 
     if (installingEntry != null) {

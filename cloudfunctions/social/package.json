@@ -1,0 +1,9 @@
+{
+  "name": "social",
+  "version": "1.0.0",
+  "description": "PocketAgent 社交后端：好友、单聊、群聊、广场动态，token 身份，HTTP 网关可调",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

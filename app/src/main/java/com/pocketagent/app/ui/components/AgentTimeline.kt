@@ -10,15 +10,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -140,7 +144,7 @@ private fun ActionRow(
 }
 
 /** 时间线节点类型 */
-enum class StepKind { THINKING, TOOL, DONE, PLAN, REFLECT, REMEMBER }
+enum class StepKind { THINKING, TEXT, TOOL, DONE, PLAN, REFLECT, REMEMBER }
 
 data class AgentStep(
     val kind: StepKind,
@@ -165,12 +169,14 @@ fun AgentTimeline(
             val isLast = index == steps.lastIndex
             val accent = when (step.kind) {
                 StepKind.THINKING -> extra.thinkingAccent
+                StepKind.TEXT -> MaterialTheme.colorScheme.onSurface
                 StepKind.TOOL, StepKind.PLAN -> extra.toolAccent
                 StepKind.DONE, StepKind.REMEMBER -> MaterialTheme.colorScheme.primary
                 StepKind.REFLECT -> extra.coral
             }
             val icon = when (step.kind) {
                 StepKind.THINKING -> Icons.Outlined.Psychology
+                StepKind.TEXT -> Icons.Outlined.ChatBubbleOutline
                 StepKind.TOOL -> Icons.Outlined.Build
                 StepKind.PLAN -> Icons.Outlined.AccountTree
                 StepKind.REFLECT -> Icons.Outlined.VerifiedUser
@@ -234,12 +240,20 @@ fun AgentTimeline(
                                 .fillMaxWidth()
                                 .padding(top = 6.dp)
                         ) {
-                            Text(
-                                text = step.detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(10.dp)
-                            )
+                            // 最大高度 220dp，超出在框内滚动
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = step.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     } else if (step.detail != null) {
                         Text(

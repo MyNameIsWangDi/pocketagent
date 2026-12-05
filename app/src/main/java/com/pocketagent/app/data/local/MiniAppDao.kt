@@ -25,6 +25,9 @@ interface MiniAppDao {
     @Query("SELECT * FROM mini_apps WHERE name = :name LIMIT 1")
     suspend fun findByName(name: String): MiniAppEntity?
 
+    @Query("SELECT * FROM mini_apps WHERE builtInKey = :key LIMIT 1")
+    suspend fun findByBuiltInKey(key: String): MiniAppEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(app: MiniAppEntity): Long
 

@@ -46,6 +46,14 @@ data class UiNode(
     val hint: String? = null,
     val placeholder: String? = null,
     val action: String? = null,
+    /** 原生能力直调（如 clipboard_write / open_url / open_app / share_text / notify / vibrate / toast） */
+    val nativeAction: String? = null,
+    /** 原生能力参数 JSON（可配合 {{key}} 占位符） */
+    val nativeArgs: String? = null,
+    /** 内嵌网页 HTML（web/webview/html 节点用） */
+    val html: String? = null,
+    /** 视觉级别：button 用 primary/secondary/ghost/danger；text 用 h1/h2/caption */
+    val variant: String? = null,
 
     // ---------------- 布局
     val align: String? = null,        // start / center / end / stretch
@@ -94,6 +102,40 @@ data class UiNode(
     val key: String? = null,
     val inputType: String? = null,
 
+    // ---------------- 媒体（图片 / 视频 / 音频 / 图集）
+    /** 媒体源地址（图片/视频/音频通用） */
+    val src: String? = null,
+    /** 视频封面 / 音频封面 */
+    val poster: String? = null,
+    /** 多图：图集、轮播、贴图组 */
+    val images: List<String> = emptyList(),
+    /** 宽高比（宽/高），如 16:9 写 1.777；图片/视频自适应用 */
+    val aspect: Float? = null,
+    /** 圆角（媒体专用，和通用 radius 一致时优先 radius） */
+    val rounded: Float? = null,
+    /** 是否自动播放（视频/轮播） */
+    val autoplay: Boolean? = null,
+    /** 是否循环 */
+    val loop: Boolean? = null,
+    /** 是否静音 */
+    val muted: Boolean? = null,
+    /** 视频时长文案，如 "03:41" */
+    val duration: String? = null,
+
+    // ---------------- 代码 / 富文本
+    /** code 节点语言，如 kotlin / js / json */
+    val language: String? = null,
+    /** 是否可复制（代码块、文本块） */
+    val copyable: Boolean? = null,
+
+    // ---------------- 评分 / 日期
+    /** rating 节点：当前分值 */
+    val rating: Float? = null,
+    /** rating 节点：满分，默认 5 */
+    val maxRating: Float? = null,
+    /** 日期/时间展示用 */
+    val date: String? = null,
+
     // ---------------- 复合
     val items: List<UiListItem> = emptyList(),
     val children: List<UiNode> = emptyList()
@@ -109,24 +151,29 @@ data class UiListItem(
     val percent: Float? = null,
     val checked: Boolean? = null,
     val url: String? = null,
-    val action: String? = null
+    val action: String? = null,
+    /** 列表项左侧图片地址（http）或 emoji，实现左图 + 右两行文字 */
+    val image: String? = null
 )
 
 /** 解析 AI 返回的视图 JSON（容错：字段缺失按默认值处理）。 */
 object UiNodeParser {
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
     fun parse(raw: String): UiNode? = runCatching {
-        val element = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-            .parseToJsonElement(raw)
+        val element = json.parseToJsonElement(raw)
         parseNode(element as? JsonObject ?: return null)
     }.getOrNull()
+
+    fun parseObject(obj: JsonObject): UiNode = parseNode(obj)
 
     private fun parseNode(obj: JsonObject): UiNode {
         fun str(key: String): String? = (obj[key] as? JsonPrimitive)?.content
         fun num(key: String): Float? = (obj[key] as? JsonPrimitive)?.content?.toFloatOrNull()
         fun int(key: String): Int? = (obj[key] as? JsonPrimitive)?.content?.toFloatOrNull()?.toInt()
-        fun bool(key: String): Boolean? = when ((obj[key] as? JsonPrimitive)?.content) {
-            "true" -> true
-            "false" -> false
+        fun bool(key: String): Boolean? = when ((obj[key] as? JsonPrimitive)?.content?.lowercase()) {
+            "true", "1" -> true
+            "false", "0" -> false
             else -> null
         }
         fun strList(key: String): List<String> =
@@ -141,19 +188,33 @@ object UiNodeParser {
                 emoji = (o["emoji"] as? JsonPrimitive)?.content,
                 color = (o["color"] as? JsonPrimitive)?.content,
                 percent = (o["percent"] as? JsonPrimitive)?.content?.toFloatOrNull(),
-                checked = when ((o["checked"] as? JsonPrimitive)?.content) {
-                    "true" -> true
-                    "false" -> false
+                checked = when ((o["checked"] as? JsonPrimitive)?.content?.lowercase()) {
+                    "true", "1" -> true
+                    "false", "0" -> false
                     else -> null
                 },
                 url = (o["url"] as? JsonPrimitive)?.content,
-                action = (o["action"] as? JsonPrimitive)?.content
+                action = (o["action"] as? JsonPrimitive)?.content,
+                image = (o["image"] as? JsonPrimitive)?.content
+                    ?: (o["imageUrl"] as? JsonPrimitive)?.content
+                    ?: (o["src"] as? JsonPrimitive)?.content
             )
         }.orEmpty()
 
-        val children = (obj["children"] as? JsonArray)?.mapNotNull { el ->
-            (el as? JsonObject)?.let { parseNode(it) }
-        }.orEmpty()
+        val children = buildList {
+            (obj["children"] as? JsonArray)?.forEach { el ->
+                (el as? JsonObject)?.let { add(parseNode(it)) }
+            }
+            if (isEmpty()) {
+                (obj["child"] as? JsonObject)?.let { add(parseNode(it)) }
+            }
+        }
+
+        val nativeArgsRaw = when (val na = obj["nativeArgs"] ?: obj["native_args"]) {
+            is JsonObject -> na.toString()
+            is JsonPrimitive -> na.content
+            else -> null
+        }
 
         return UiNode(
             type = str("type") ?: "text",
@@ -167,6 +228,10 @@ object UiNodeParser {
             hint = str("hint"),
             placeholder = str("placeholder"),
             action = str("action"),
+            nativeAction = str("nativeAction") ?: str("native_action"),
+            nativeArgs = nativeArgsRaw,
+            html = str("html"),
+            variant = str("variant"),
 
             align = str("align"),
             justify = str("justify"),
@@ -210,6 +275,23 @@ object UiNodeParser {
             url = str("url"),
             key = str("key"),
             inputType = str("inputType"),
+
+            src = str("src"),
+            poster = str("poster"),
+            images = strList("images"),
+            aspect = num("aspect"),
+            rounded = num("rounded"),
+            autoplay = bool("autoplay"),
+            loop = bool("loop"),
+            muted = bool("muted"),
+            duration = str("duration"),
+
+            language = str("language"),
+            copyable = bool("copyable"),
+
+            rating = num("rating"),
+            maxRating = num("maxRating"),
+            date = str("date"),
 
             items = items,
             children = children

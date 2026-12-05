@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,12 +21,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Check
@@ -51,6 +57,7 @@ import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -98,6 +105,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -107,7 +115,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -121,7 +128,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -342,10 +353,13 @@ fun ChatScreen(
     onOpenMcp: () -> Unit,
     onOpenUsage: () -> Unit,
     onOpenMiniApps: () -> Unit,
+    onOpenMiniAppTools: () -> Unit = {},
+    onOpenSkills: () -> Unit = {},
+    onOpenConnectors: () -> Unit = {},
     onOpenAgentHooks: () -> Unit = {},
     onOpenToolsOverview: () -> Unit = {},
-    onOpenMiniApp: (Long) -> Unit = { onOpenMiniApps() },
-    onOpenReminders: () -> Unit
+    onOpenMessages: () -> Unit = {},
+    onOpenMiniApp: (Long) -> Unit = { onOpenMiniApps() }
 ) {
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val roles by viewModel.roles.collectAsStateWithLifecycle()
@@ -388,8 +402,31 @@ fun ChatScreen(
     val mcpServerCount = remember(mcpServers) { mcpServers.count { it.enabled } }
 
     val extra = LocalPocketColors.current
+    // 左：聊天/角色侧栏；右：小程序网格侧栏（两者互斥）
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    // 右侧栏：和左侧抽屉同一套手感（贴边直角、边缘拖拽唤出、跟手）。
+    // progress = 已露出比例 0..1；拖拽时直接改它（即时跟手），松手或点按钮才走动画。
+    // 注意：不能用 Animatable + 条件挂载手势 —— 节点在拖拽中途被移除会丢掉整段手势。
+    var rightPanelOpen by remember { mutableStateOf(false) }
+    var rightPanelProgress by remember { mutableFloatStateOf(0f) }
+    var rightPanelDragging by remember { mutableStateOf(false) }
+    val rightPanelWidth = 300.dp
+    val rightPanelWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        rightPanelWidth.toPx()
+    }
+    // 非拖拽时，progress 平滑跟随开合状态（等价于抽屉的吸附动画）
+    LaunchedEffect(rightPanelOpen, rightPanelDragging) {
+        if (!rightPanelDragging) {
+            androidx.compose.animation.core.animate(
+                initialValue = rightPanelProgress,
+                targetValue = if (rightPanelOpen) 1f else 0f,
+                animationSpec = androidx.compose.animation.core.tween(260)
+            ) { value, _ -> rightPanelProgress = value }
+        }
+    }
+    val openRightPanel: () -> Unit = { rightPanelOpen = true }
+    val closeRightPanel: () -> Unit = { rightPanelOpen = false }
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     val context = LocalContext.current
@@ -406,6 +443,7 @@ fun ChatScreen(
     var showPlanMenu by remember { mutableStateOf(false) }
     var showUsageCard by remember { mutableStateOf(false) }
     var showToolPanel by remember { mutableStateOf(false) }
+    var showSkillPanel by remember { mutableStateOf(false) }
     val planMode by viewModel.planMode.collectAsStateWithLifecycle()
     // AI 创作入口（造小程序 / 造模块 / 旅行 / 工具…）
     var showCreatorSheet by remember { mutableStateOf(false) }
@@ -439,12 +477,16 @@ fun ChatScreen(
             entries = listOf(
                 GridEntry("✨", "AI 创作") { showCreatorSheet = true },
                 GridEntry("🧩", "我的小程序") { showMiniAppSheet = true },
+                GridEntry("🛠️", "小程序工具", onOpenMiniAppTools),
+                GridEntry("🧠", "技能", onOpenSkills),
+                GridEntry("🔗", "连接应用", onOpenConnectors),
                 GridEntry("📈", "用量统计", onOpenUsage),
                 GridEntry("🔌", "MCP 工具", onOpenMcp),
                 GridEntry("📝", "角色备忘", onOpenRolesAndNotes),
                 GridEntry("🔑", "API 配置", onOpenApiSettings),
                 GridEntry("⚙️", "流程钩子", onOpenAgentHooks),
                 GridEntry("🧠", "可用工具", onOpenToolsOverview),
+                GridEntry("📨", "消息聊天", onOpenMessages),
                 GridEntry("💬", "新对话") { viewModel.createNewConversation() }
             )
         )
@@ -709,26 +751,29 @@ fun ChatScreen(
         )
     }
 
+    // 外层底色：右侧栏推开主界面后，露出来的地方是页面底色而不是黑屏
+    Box(modifier = Modifier.fillMaxSize().background(extra.pageBackground)) {
+    // 右侧栏打开时把整个主界面（含左侧抽屉）向左推，做出「主页被推到一边」的效果，
+    // 与左侧 DismissibleNavigationDrawer 的表现一致：内容整体跟着位移，不是盖一层遮罩。
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .offset {
+                androidx.compose.ui.unit.IntOffset(
+                    -(rightPanelProgress * rightPanelWidthPx).toInt(), 0
+                )
+            }
+    ) {
+    // 左侧栏：直角贴边，不再用圆角与投影，避免和屏幕边缘之间出现缝隙
     DismissibleNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = true,
         drawerContent = {
-            // 霜蓝侧栏：冷调玻璃渐变（深色下不再是整块脏灰）+ 右侧大圆角 + 柔和冷蓝投影
-            val drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(304.dp)
-                    .shadow(
-                        elevation = 18.dp,
-                        shape = drawerShape,
-                        clip = false,
-                        ambientColor = extra.navBarShadow,
-                        spotColor = extra.navBarShadow
-                    )
-                    .clip(drawerShape)
                     .background(extra.drawerFill)
-                    .border(1.dp, extra.navBarBorder, drawerShape)
             ) {
                 Column(modifier = Modifier.fillMaxHeight()) {
 
@@ -818,10 +863,19 @@ fun ChatScreen(
                         )
                         DrawerEntry(
                             icon = Icons.Outlined.Timer,
-                            title = "Agent 角色与备忘录",
+                            title = "Agent 角色",
                             onClick = {
                                 scope.launch { drawerState.close() }
                                 onOpenRolesAndNotes()
+                            }
+                        )
+                        DrawerEntry(
+                            icon = Icons.Outlined.Forum,
+                            title = "消息 · 聊天",
+                            subtitle = "会话列表 / 通讯录",
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                onOpenMessages()
                             }
                         )
                         DrawerEntry(
@@ -1032,13 +1086,18 @@ fun ChatScreen(
                         }
                     }
 
-                    // 右：无障碍状态 + 清空/设置（都在同一胶囊内，不再叠灰色底块）
+                    // 右：无障碍状态 + 小程序侧栏 + 清空/设置（都在同一胶囊内）
                     FrostBarIconButton(
                         icon = Icons.Outlined.AccessibilityNew,
                         contentDescription = "无障碍状态",
                         onClick = { showAccessibilityDialog = true },
                         tint = if (accessibilityConnected) extra.toolAccent
                         else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FrostBarIconButton(
+                        icon = Icons.Outlined.Widgets,
+                        contentDescription = "小程序",
+                        onClick = { openRightPanel() }
                     )
                     FrostBarIconButton(
                         icon = if (messages.isNotEmpty()) Icons.Outlined.DeleteOutline
@@ -1052,6 +1111,7 @@ fun ChatScreen(
                 }
             }
         ) { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1268,8 +1328,6 @@ fun ChatScreen(
                                     label = "对话",
                                     selected = false,
                                     icon = Icons.Outlined.ChatBubbleOutline,
-                                    trailing = activeRole?.name,
-                                    chevron = true,
                                     onClick = { showRoleMenu = true }
                                 )
                                 DropdownMenu(
@@ -1623,7 +1681,7 @@ fun ChatScreen(
                                             )
                                             Spacer(Modifier.width(10.dp))
                                             Text(
-                                                "管理角色与备忘录",
+                                                "管理角色",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -1695,6 +1753,108 @@ fun ChatScreen(
                                                 viewModel.setPlanMode(MainViewModel.PlanMode.OFF)
                                                 showPlanMenu = false
                                             }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 技能胶囊：选择本轮挂载的 skill
+                            Box {
+                                val skillList by viewModel.skills.collectAsStateWithLifecycle()
+                                val pickedSkillIds by viewModel.selectedSkillIds.collectAsStateWithLifecycle()
+                                val activeSkills = remember(skillList, pickedSkillIds) {
+                                    skillList.filter { it.id in pickedSkillIds && it.enabled }
+                                }
+                                CapabilityPill(
+                                    label = if (activeSkills.isEmpty()) "技能" else activeSkills.first().name,
+                                    selected = activeSkills.isNotEmpty(),
+                                    icon = Icons.Outlined.AutoAwesome,
+                                    trailing = if (activeSkills.size > 1) "+${activeSkills.size - 1}" else null,
+                                    chevron = true,
+                                    onClick = { showSkillPanel = true }
+                                )
+                                DropdownMenu(
+                                    expanded = showSkillPanel,
+                                    onDismissRequest = { showSkillPanel = false },
+                                    offset = androidx.compose.ui.unit.DpOffset(0.dp, (-6).dp),
+                                    shape = RoundedCornerShape(18.dp),
+                                    containerColor = extra.cardElevated,
+                                    border = BorderStroke(1.dp, extra.borderSubtle),
+                                    shadowElevation = 0.dp
+                                ) {
+                                    Text(
+                                        text = "选择本轮要用的技能",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                    val enabledSkills = skillList.filter { it.enabled }
+                                    if (enabledSkills.isEmpty()) {
+                                        Text(
+                                            text = "还没有启用的技能，去「技能」页新建或开启",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                    enabledSkills.forEach { skill ->
+                                        val picked = skill.id in pickedSkillIds
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(
+                                                        text = "${skill.emoji} ${skill.name}",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (skill.description.isNotBlank()) {
+                                                        Text(
+                                                            text = skill.description,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            trailingIcon = {
+                                                if (picked) {
+                                                    Icon(
+                                                        Icons.Outlined.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(17.dp)
+                                                    )
+                                                }
+                                            },
+                                            onClick = { viewModel.toggleSkill(skill.id) }
+                                        )
+                                    }
+                                    HorizontalDivider(color = extra.borderSoft)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "管理技能…",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        },
+                                        onClick = {
+                                            showSkillPanel = false
+                                            onOpenSkills()
+                                        }
+                                    )
+                                    if (pickedSkillIds.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    "清空本轮技能",
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                            },
+                                            onClick = { viewModel.clearSkills() }
                                         )
                                     }
                                 }
@@ -1974,6 +2134,238 @@ fun ChatScreen(
                         }
                     }
                 }
+            }
+
+            }
+            }
+    }
+    }  // 主内容 Box 收尾（右侧栏打开时它整体左移）
+
+        // 打开后，点一下被推开的主界面即可收起（和左侧抽屉点内容区关闭一致）。
+        // 注意必须画在面板“之前”，否则这层全屏点击区会盖住面板，里面的按钮就点不动了。
+        if (rightPanelOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() }
+                    ) { rightPanelOpen = false }
+            )
+        }
+        // 右侧栏：小程序网格（贴右边缘；打开时主界面整体左移，露出面板）
+        // 不再铺全屏黑色遮罩 —— 左侧抽屉也没有遮罩，一致性更好。
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(rightPanelWidth)
+                .offset {
+                    androidx.compose.ui.unit.IntOffset(
+                        ((1f - rightPanelProgress) * rightPanelWidthPx).toInt(), 0
+                    )
+                }
+                .background(extra.drawerFill)
+                .pointerInput(Unit) {
+                    // 打开后直接在面板上右滑即可收起，与左侧抽屉拖动面板一致。
+                    // 统一公式：progress -= dragAmount / width
+                    //   关闭时向左拖（负值）→ progress 增大 → 展开
+                    //   打开时向右拖（正值）→ progress 减小 → 收起
+                    detectHorizontalDragGestures(
+                        onDragStart = { rightPanelDragging = true },
+                        onDragEnd = {
+                            rightPanelDragging = false
+                            rightPanelOpen = rightPanelProgress > 0.4f
+                        },
+                        onDragCancel = {
+                            rightPanelDragging = false
+                            rightPanelOpen = rightPanelProgress > 0.4f
+                        }
+                    ) { change, dragAmount ->
+                        change.consume()
+                        rightPanelProgress =
+                            (rightPanelProgress - dragAmount / rightPanelWidthPx)
+                                .coerceIn(0f, 1f)
+                    }
+                }
+        ) {
+            MiniAppsSideSheet(
+                apps = miniAppList,
+                onOpenApp = { app ->
+                    rightPanelOpen = false
+                    onOpenMiniApp(app.id)
+                },
+                onOpenAll = {
+                    rightPanelOpen = false
+                    onOpenMiniApps()
+                },
+                onOpenTools = {
+                    rightPanelOpen = false
+                    onOpenMiniAppTools()
+                },
+                onClose = { rightPanelOpen = false }
+            )
+        }
+        // 收起时的右边缘热区：从这里左滑即可唤出。
+        // 宽度必须 > 系统返回手势的 inset（通常 20~24dp）：如果热区正好压在那条 24dp 上，
+        // 手指一滑就被系统当成「返回」，我们根本收不到事件 —— 之前「左滑没用」就是这个原因。
+        // systemGestureExclusion 在 Android 上每种边缘最多只让排除 200dp 高度，
+        // 所以不能只靠它，得把热区放到手势区之外。
+        if (!rightPanelOpen) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(56.dp)
+                .systemGestureExclusion()
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { rightPanelDragging = true },
+                        onDragEnd = {
+                            rightPanelDragging = false
+                            rightPanelOpen = rightPanelProgress > 0.4f
+                        },
+                        onDragCancel = {
+                            rightPanelDragging = false
+                            rightPanelOpen = rightPanelProgress > 0.4f
+                        }
+                    ) { change, dragAmount ->
+                        change.consume()
+                        rightPanelProgress =
+                            (rightPanelProgress - dragAmount / rightPanelWidthPx)
+                                .coerceIn(0f, 1f)
+                    }
+                }
+        )
+        }
+    }
+}
+
+/** 右侧栏：小程序网格（直角贴右边缘，无圆角）。 */
+@Composable
+private fun MiniAppsSideSheet(
+    apps: List<MiniAppEntity>,
+    onOpenApp: (MiniAppEntity) -> Unit,
+    onOpenAll: () -> Unit,
+    onOpenTools: () -> Unit,
+    onClose: () -> Unit
+) {
+    val extra = LocalPocketColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxHeight()
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "我的小程序",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = "关闭",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        HorizontalDivider(color = extra.borderSoft)
+        if (apps.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "还没有小程序\n在对话里说「给我做一个小程序」",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+            ) {
+                gridItems(apps, key = { it.id }) { app ->
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onOpenApp(app) }
+                            .padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(extra.accentGradient),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(app.emoji.ifBlank { "🧩" }, fontSize = 22.sp)
+                        }
+                        Spacer(Modifier.height(7.dp))
+                        Text(
+                            text = app.name,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = extra.borderSoft)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = extra.surfaceSoft,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onOpenAll() }
+            ) {
+                Text(
+                    text = "全部小程序",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = extra.surfaceSoft,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onOpenTools() }
+            ) {
+                Text(
+                    text = "小程序工具",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
             }
         }
     }
@@ -3266,6 +3658,7 @@ private fun EmptyChatWelcome(
                 }
             }
         }
+
     }
 }
 
@@ -3553,6 +3946,7 @@ private fun AssistantBlock(
                 }
             }
         }
+
     }
 }
 
@@ -3669,6 +4063,7 @@ private fun QueuedMessagesBlock(
                 }
             }
         }
+
     }
 }
 

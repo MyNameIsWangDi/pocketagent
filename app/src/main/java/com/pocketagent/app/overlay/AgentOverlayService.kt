@@ -51,6 +51,8 @@ class AgentOverlayService : Service() {
     private var statusDot: View? = null
     private var expanded = false
     private var lastState: AgentActionState = AgentActionState()
+    /** 当前展示的对话 id，供「中断」按钮定位要停的任务。 */
+    private var lastConversationId: Long = 0L
 
     private var layoutParams: WindowManager.LayoutParams? = null
 
@@ -62,14 +64,20 @@ class AgentOverlayService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification())
         createOverlay()
         collectJob = scope.launch {
-            AgentActionBus.state.collectLatest { state ->
+            AgentActionBus.states.collectLatest { states ->
+                // 悬浮窗只展示「最近在跑或最近完成」的那个对话
+                val entry = states.entries
+                    .filter { it.value.steps.isNotEmpty() }
+                    .maxByOrNull { it.value.steps.lastOrNull()?.timestamp ?: 0L }
+                val state = entry?.value ?: AgentActionState()
+                lastConversationId = entry?.key ?: 0L
                 lastState = state
                 render(state)
             }
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
 
     override fun onDestroy() {
         collectJob?.cancel()
@@ -123,7 +131,11 @@ class AgentOverlayService : Service() {
         attachDragHandler(root)
 
         rootView = root
-        runCatching { windowManager.addView(root, params) }
+        val added = runCatching { windowManager.addView(root, params) }.isSuccess
+        if (!added) {
+            stopSelf()
+            return
+        }
         render(lastState)
     }
 
@@ -155,7 +167,7 @@ class AgentOverlayService : Service() {
         titleView = label
         ball.addView(label)
 
-        ball.setOnClickListener {
+        attachDragHandler(ball) {
             expanded = !expanded
             panelView?.visibility = if (expanded) View.VISIBLE else View.GONE
         }
@@ -190,7 +202,7 @@ class AgentOverlayService : Service() {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             setPadding(dp(10), dp(4), dp(10), dp(4))
             background = roundedBackground(0xFFFF6A4C.toInt(), radiusDp = 10)
-            setOnClickListener { AgentActionBus.requestStop() }
+            setOnClickListener { AgentActionBus.requestStop(lastConversationId) }
         }
         header.addView(stop)
         panel.addView(header)
@@ -217,7 +229,7 @@ class AgentOverlayService : Service() {
             if (strokeColor != 0) setStroke(dp(1), strokeColor)
         }
 
-    private fun attachDragHandler(view: View) {
+    private fun attachDragHandler(view: View, onClick: (() -> Unit)? = null) {
         var startX = 0
         var startY = 0
         var touchX = 0f
@@ -226,6 +238,7 @@ class AgentOverlayService : Service() {
 
         view.setOnTouchListener { _, event ->
             val params = layoutParams ?: return@setOnTouchListener false
+            val targetRoot = rootView ?: view
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = params.x
@@ -233,7 +246,7 @@ class AgentOverlayService : Service() {
                     touchX = event.rawX
                     touchY = event.rawY
                     moved = false
-                    false
+                    onClick != null
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - touchX).toInt()
@@ -242,9 +255,16 @@ class AgentOverlayService : Service() {
                     if (moved) {
                         params.x = startX + dx
                         params.y = startY + dy
-                        runCatching { windowManager.updateViewLayout(view, params) }
+                        runCatching { windowManager.updateViewLayout(targetRoot, params) }
                     }
                     moved
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        onClick?.invoke()
+                        return@setOnTouchListener onClick != null
+                    }
+                    true
                 }
                 else -> false
             }

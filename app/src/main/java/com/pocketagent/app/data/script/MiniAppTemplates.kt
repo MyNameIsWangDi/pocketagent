@@ -109,7 +109,7 @@ object MiniAppTemplates {
             """.trimIndent()
 
             Kind.LEDGER -> """
-                const FIELDS = ${fields.joinToString(",", "[", "]") { "\"${it.replace("\"", "\\\"")}\"" }};
+                const FIELDS = ${fields.joinToString(",", "[", "]") { safeJsString(it) }};
                 let entries = JSON.parse(localStorage.getItem('entries') || '[]');
                 function money(v){ return (v>=0?'+':'') + v; }
                 function render(){
@@ -118,7 +118,9 @@ object MiniAppTemplates {
                   entries.slice().reverse().forEach(function(e,i){
                     if(e.amount>=0) inc+=e.amount; else exp+=-e.amount;
                     const li=document.createElement('li');
-                    li.innerHTML='<span>'+e.name+'</span><b class="'+(e.amount>=0?'up':'down')+'">'+money(e.amount)+'</b>';
+                    const span=document.createElement('span'); span.textContent=e.name;
+                    const bold=document.createElement('b'); bold.className=e.amount>=0?'up':'down'; bold.textContent=money(e.amount);
+                    li.appendChild(span); li.appendChild(bold);
                     const del=document.createElement('button'); del.textContent='删'; del.className='mini';
                     del.onclick=function(){ entries.splice(entries.length-1-i,1); save(); };
                     li.appendChild(del); ul.appendChild(li);
@@ -142,7 +144,7 @@ object MiniAppTemplates {
             """.trimIndent()
 
             else -> """
-                const FIELDS = ${fields.joinToString(",", "[", "]") { "\"${it.replace("\"", "\\\"")}\"" }};
+                const FIELDS = ${fields.joinToString(",", "[", "]") { safeJsString(it) }};
                 let items = JSON.parse(localStorage.getItem('items') || '[]');
                 function render(){
                   const ul=document.getElementById('list'); ul.innerHTML='';
@@ -151,7 +153,10 @@ object MiniAppTemplates {
                     const li=document.createElement('li');
                     const head = it[FIELDS[0]] || '(空)';
                     const rest = FIELDS.slice(1).map(function(f){return it[f];}).filter(Boolean).join(' · ');
-                    li.innerHTML='<div><b>'+head+'</b>'+(rest?'<small>'+rest+'</small>':'')+'</div>';
+                    const box=document.createElement('div');
+                    const b=document.createElement('b'); b.textContent=head; box.appendChild(b);
+                    if(rest){ const sm=document.createElement('small'); sm.textContent=rest; box.appendChild(sm); }
+                    li.appendChild(box);
                     const del=document.createElement('button'); del.textContent='删'; del.className='mini';
                     del.onclick=function(){ items.splice(items.length-1-i,1); save(); };
                     li.appendChild(del); ul.appendChild(li);
@@ -253,18 +258,15 @@ object MiniAppTemplates {
             }
             if (act === 'clear') items = [];
 
-            // 每条记录渲染成「主字段 + 其余字段 + 删除按钮」
+            // 每条记录渲染成列表项：主字段 + 其余字段 + 删除按钮
             const rows = items.map(function (it, i) {
               const head = it[$firstField] || '(空)';
               const rest = FIELDS.slice(1).map(function (f) { return it[f]; })
                 .filter(function (v) { return v; }).join(' · ');
               return {
-                type: 'row',
-                children: [
-                  { type: 'text', text: head, weight: 'bold' },
-                  { type: 'text', text: rest, size: 12, color: '#7C8199' },
-                  { type: 'button', text: '删除', action: 'del:' + i, accent: '#FF7A5C' }
-                ]
+                label: head,
+                hint: rest || undefined,
+                action: 'del:' + i
               };
             });
 
@@ -273,23 +275,26 @@ object MiniAppTemplates {
             });
             const addAction = 'add ' + FIELDS.map(function (_, i) { return '{{f' + i + '}}'; }).join('|');
 
-            const head = [
-              { type: 'stat', label: '条目数', value: String(items.length) },
-              { type: 'divider' }
-            ];
-            const empty = items.length ? [] : [{ type: 'text', text: '还没有记录', size: 12, color: '#7C8199' }];
-            const tail = items.length
-              ? [{ type: 'button', text: '清空全部', action: 'clear', accent: '#FF7A5C' }]
-              : [];
+            const body = items.length
+              ? [{ type: 'list', title: '记录', items: rows }]
+              : [{ type: 'empty', emoji: '📭', title: '还没有记录', label: '填写上方内容后点「添加」' }];
 
             return JSON.stringify({
               state: { items: items },
               view: {
                 type: 'column',
-                children: head.concat(inputs).concat([
-                  { type: 'button', text: '添加', action: addAction },
-                  { type: 'divider' }
-                ]).concat(empty).concat(rows).concat(tail)
+                gap: 16,
+                children: [
+                  { type: 'title', variant: 'h1', text: $nameLit },
+                  { type: 'stats', items: [
+                    { label: '条目数', value: String(items.length) }
+                  ] },
+                  { type: 'card', children: inputs.concat([
+                    { type: 'button', variant: 'primary', text: '添加', action: addAction }
+                  ]) }
+                ].concat(body).concat(items.length ? [
+                  { type: 'button', variant: 'ghost', text: '清空全部', action: 'clear' }
+                ] : [])
               }
             });
         """.trimIndent()
@@ -317,20 +322,22 @@ object MiniAppTemplates {
               state: { n: n, step: step },
               view: {
                 type: 'column',
+                gap: 16,
                 children: [
-                  { type: 'text', text: $nameLit, size: 15, color: '#7C8199' },
-                  { type: 'text', text: String(n), size: 56, weight: 'bold' },
-                  { type: 'text', text: '步长 ' + step, size: 12, color: '#7C8199' },
-                  { type: 'divider' },
-                  { type: 'row', children: [
-                    { type: 'button', text: '－', action: 'dec', accent: '#7C8199' },
-                    { type: 'button', text: '＋', action: 'inc' }
+                  { type: 'title', variant: 'h2', text: $nameLit },
+                  { type: 'card', gap: 12, children: [
+                    { type: 'text', variant: 'h1', text: String(n), textAlign: 'center' },
+                    { type: 'label', variant: 'caption', text: '步长 ' + step, textAlign: 'center' },
+                    { type: 'row', gap: 8, children: [
+                      { type: 'button', flex: 1, variant: 'ghost', text: '－', action: 'dec' },
+                      { type: 'button', flex: 1, variant: 'primary', text: '＋', action: 'inc' }
+                    ] },
+                    { type: 'row', gap: 8, children: [
+                      { type: 'button', flex: 1, variant: 'secondary', text: '步长 1', action: 'step:1' },
+                      { type: 'button', flex: 1, variant: 'secondary', text: '步长 5', action: 'step:5' }
+                    ] }
                   ] },
-                  { type: 'row', children: [
-                    { type: 'button', text: '步长 1', action: 'step:1', accent: '#7C8199' },
-                    { type: 'button', text: '步长 5', action: 'step:5', accent: '#7C8199' }
-                  ] },
-                  { type: 'button', text: '归零', action: 'reset', accent: '#FF7A5C' }
+                  { type: 'button', variant: 'ghost', text: '归零', action: 'reset' }
                 ]
               }
             });
@@ -373,14 +380,10 @@ object MiniAppTemplates {
             const rows = entries.slice().reverse().map(function (e, i) {
               const realIdx = entries.length - 1 - i;
               return {
-                type: 'row',
-                children: [
-                  { type: 'text', text: e.name, weight: 'bold' },
-                  { type: 'text',
-                    text: (e.amount >= 0 ? '+' : '') + e.amount,
-                    color: e.amount >= 0 ? '#2E9E6B' : '#FF7A5C' },
-                  { type: 'button', text: '删', action: 'del:' + realIdx, accent: '#FF7A5C' }
-                ]
+                label: e.name,
+                value: (e.amount >= 0 ? '+' : '') + e.amount,
+                color: e.amount >= 0 ? '#2E9C7E' : '#E0533F',
+                action: 'del:' + realIdx
               };
             });
 
@@ -388,20 +391,25 @@ object MiniAppTemplates {
               state: { entries: entries },
               view: {
                 type: 'column',
+                gap: 16,
                 children: [
-                  { type: 'row', children: [
-                    { type: 'stat', label: '收入', value: String(income) },
-                    { type: 'stat', label: '支出', value: String(expense) }
+                  { type: 'title', variant: 'h1', text: $nameLit },
+                  { type: 'stats', items: [
+                    { label: '收入', value: String(income) },
+                    { label: '支出', value: String(expense) },
+                    { label: '结余', value: String(income - expense) }
                   ] },
-                  { type: 'stat', label: '结余', value: String(income - expense) },
-                  { type: 'divider' },
-                  { type: 'input', key: 'nm', label: $nameKey, placeholder: '例如：午饭' },
-                  { type: 'input', key: 'amt', label: $amountKey, placeholder: '正数收入，负数支出' },
-                  { type: 'button', text: '记一笔', action: 'add {{nm}}|{{amt}}' },
-                  { type: 'divider' },
-                  { type: 'list', title: $nameLit, items: rows.length ? rows.map(function (r) { return { label: r.children[0].text, value: r.children[1].text }; }) : [{ label: '还没有账目' }] },
-                  { type: 'button', text: '清空', action: 'clear', accent: '#FF7A5C' }
-                ]
+                  { type: 'card', gap: 10, children: [
+                    { type: 'input', key: 'nm', label: $nameKey, placeholder: '例如：午饭' },
+                    { type: 'input', key: 'amt', label: $amountKey, placeholder: '正数收入，负数支出' },
+                    { type: 'button', variant: 'primary', text: '记一笔', action: 'add {{nm}}|{{amt}}' }
+                  ] },
+                  { type: 'list', title: '明细', items: rows.length
+                    ? rows
+                    : [{ label: '还没有账目', hint: '在上方填一笔试试' }] }
+                ].concat(entries.length ? [
+                  { type: 'button', variant: 'danger', text: '清空全部', action: 'clear' }
+                ] : [])
               }
             });
         """.trimIndent()
@@ -413,8 +421,19 @@ object MiniAppTemplates {
     private fun jsString(raw: String): String =
         JsonPrimitive(raw).toString() // 已包含双引号与转义
 
+    /** 写入内联 `<script>` 时的安全 JS 字符串（额外防 `</script>` 闭合注入）。 */
+    private fun safeJsString(raw: String): String =
+        jsString(raw).replace("</", "<\\/")
+
     /** 供测试：确认模板能被运行时正常执行。 */
     fun sampleCode(): String = build("示例清单", "📋", listOf("事项", "备注"), Kind.LIST)
+
+    /** 供测试：三种形态都取一份原生代码。 */
+    fun samplesForTest(): List<String> = listOf(
+        build("示例清单", "📋", listOf("事项", "备注"), Kind.LIST),
+        build("示例计数", "🔢", emptyList(), Kind.COUNTER),
+        build("示例记账", "💰", listOf("项目", "金额"), Kind.LEDGER)
+    )
 
     @Suppress("unused")
     private fun emptyView(): JsonObject = buildJsonObject {

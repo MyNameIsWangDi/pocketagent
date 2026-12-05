@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -26,6 +27,18 @@ interface GoalDao {
 
     @Query("DELETE FROM goals WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM goal_tasks WHERE goalId = :goalId")
+    suspend fun deleteTasksByGoal(goalId: Long)
+
+    @Transaction
+    suspend fun deleteGoalAndTasks(goalId: Long) {
+        deleteTasksByGoal(goalId)
+        deleteById(goalId)
+    }
+
+    @Query("UPDATE goal_tasks SET done = 1, updatedAt = :at, completedAt = :at WHERE goalId = :goalId AND done = 0")
+    suspend fun markAllTasksDone(goalId: Long, at: Long)
 
     @Query("UPDATE goals SET progress = :progress, updatedAt = :at WHERE id = :id")
     suspend fun setProgress(id: Long, progress: Int, at: Long)

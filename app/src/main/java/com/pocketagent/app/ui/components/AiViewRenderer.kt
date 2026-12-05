@@ -9,13 +9,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,23 +34,36 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pocketagent.app.agent.tools.NativeCapabilities
 import com.pocketagent.app.data.model.UiNode
 import com.pocketagent.app.ui.theme.LocalPocketColors
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 
 /**
  * 小程序 UI 渲染器 v2。
@@ -65,7 +83,6 @@ fun AiViewRenderer(
     onAction: (String) -> Unit = {}
 ) {
     // 页面级主题覆盖：root 上的 bg / color / radius / size 会作为整页基调
-    val extra = LocalPocketColors.current
     val pageBg = parseColor(root.bg)
     val pageGrad = parseGradient(root.gradient)
     val pageRadius = (root.radius ?: 0f).dp
@@ -157,15 +174,26 @@ private fun justifyOf(s: String?): Arrangement.Horizontal = when (s?.lowercase()
     else -> Arrangement.Start
 }
 
+private val LocalInRow = staticCompositionLocalOf { false }
+
+private fun Modifier.nodeFill(node: UiNode, inRow: Boolean): Modifier =
+    if (node.width != null || (inRow && (node.flex == null || node.flex <= 0f))) this
+    else this.fillMaxWidth()
+
+private fun nodeBoundsModifier(node: UiNode): Modifier {
+    var m: Modifier = Modifier
+    if (node.width != null) m = m.width(node.width.dp)
+    if (node.height != null) m = m.height(node.height.dp)
+    if (node.opacity != null) m = m.alpha(node.opacity.coerceIn(0f, 1f))
+    return m
+}
+
 /** 把通用样式属性套到 Modifier 上。 */
 @Composable
 private fun styledModifier(node: UiNode, extra: com.pocketagent.app.ui.theme.PocketExtraColors): Modifier {
     val radius = (node.radius ?: 0f).dp
     val shape = RoundedCornerShape(radius)
-    var m: Modifier = Modifier
-    if (node.width != null) m = m.width(node.width.dp)
-    if (node.height != null) m = m.height(node.height.dp)
-    if (node.opacity != null) m = m.alpha(node.opacity.coerceIn(0f, 1f))
+    var m: Modifier = nodeBoundsModifier(node)
     val bgColor = parseColor(node.bg)
     val grad = parseGradient(node.gradient)
     if (grad != null) m = m.clip(shape).background(grad)
@@ -184,9 +212,6 @@ private fun styledModifier(node: UiNode, extra: com.pocketagent.app.ui.theme.Poc
     return m
 }
 
-private fun Modifier.weightIf(flex: Float?): Modifier =
-    if (flex != null && flex > 0f) this.then(Modifier.fillMaxWidth()) else this
-
 // ---------------------------------------------------------------- 渲染
 
 @Composable
@@ -196,29 +221,43 @@ private fun RenderNode(
     onAction: (String) -> Unit
 ) {
     val extra = LocalPocketColors.current
+    val inRow = LocalInRow.current
     val base = styledModifier(node, extra)
 
     when (node.type.lowercase()) {
         // ============================================ 布局
         "column" -> Column(
-            modifier = base.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp),
+            modifier = base.nodeFill(node, inRow),
+            verticalArrangement = Arrangement.spacedBy((node.gap ?: MiniDesign.GAP).dp),
             horizontalAlignment = alignOf(node.align)
         ) {
-            node.children.forEach { RenderNode(it, inputs, onAction) }
+            CompositionLocalProvider(LocalInRow provides false) {
+                node.children.forEach { RenderNode(it, inputs, onAction) }
+            }
         }
 
         "row" -> {
             Row(
-                modifier = base.fillMaxWidth(),
+                modifier = base.nodeFill(node, inRow),
                 horizontalArrangement = if (node.justify != null) justifyOf(node.justify)
                 else Arrangement.spacedBy((node.gap ?: 8f).dp),
                 verticalAlignment = crossOf(node.align)
             ) {
                 node.children.forEach { child ->
-                    val m = if (child.flex != null && child.flex > 0f) Modifier.weight(child.flex)
-                    else Modifier
-                    Box(modifier = m) { RenderNode(child, inputs, onAction) }
+                    val ct = child.type.lowercase()
+                    val autoWeight = child.flex == null && child.width == null &&
+                        (ct == "stat" || ct == "card" || ct == "surface")
+                    val hasWeight = (child.flex != null && child.flex > 0f) || autoWeight
+                    val m = when {
+                        child.flex != null && child.flex > 0f -> Modifier.weight(child.flex)
+                        autoWeight -> Modifier.weight(1f)
+                        else -> Modifier
+                    }
+                    Box(modifier = m) {
+                        CompositionLocalProvider(LocalInRow provides !hasWeight) {
+                            RenderNode(child, inputs, onAction)
+                        }
+                    }
                 }
             }
         }
@@ -226,35 +265,52 @@ private fun RenderNode(
         "grid" -> {
             val cols = (node.columns ?: 2).coerceIn(1, 6)
             Column(
-                modifier = base.fillMaxWidth(),
+                modifier = base.nodeFill(node, inRow),
                 verticalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp)
             ) {
-                node.children.chunked(cols).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp)
-                    ) {
-                        rowItems.forEach { child ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                RenderNode(child, inputs, onAction)
+                CompositionLocalProvider(LocalInRow provides false) {
+                    node.children.chunked(cols).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp)
+                        ) {
+                            rowItems.forEach { child ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    RenderNode(child, inputs, onAction)
+                                }
                             }
+                            repeat(cols - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        repeat(cols - rowItems.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
         }
 
-        "stack" -> Box(modifier = base.fillMaxWidth()) {
-            node.children.forEach { RenderNode(it, inputs, onAction) }
+        "stack" -> Box(modifier = base.nodeFill(node, inRow)) {
+            CompositionLocalProvider(LocalInRow provides false) {
+                node.children.forEach { RenderNode(it, inputs, onAction) }
+            }
+        }
+
+        "wrap", "flow", "group", "container" -> {
+            @OptIn(ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = base.nodeFill(node, inRow),
+                horizontalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp),
+                verticalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp)
+            ) {
+                node.children.forEach { RenderNode(it, inputs, onAction) }
+            }
         }
 
         "center" -> Box(
-            modifier = base.fillMaxWidth(),
+            modifier = base.nodeFill(node, inRow),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                node.children.forEach { RenderNode(it, inputs, onAction) }
+                CompositionLocalProvider(LocalInRow provides false) {
+                    node.children.forEach { RenderNode(it, inputs, onAction) }
+                }
             }
         }
 
@@ -263,49 +319,69 @@ private fun RenderNode(
             if (node.horizontal == true) {
                 Row(
                     modifier = base
-                        .fillMaxWidth()
+                        .nodeFill(node, inRow)
                         .horizontalScroll(state),
                     horizontalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp)
-                ) { node.children.forEach { RenderNode(it, inputs, onAction) } }
+                ) {
+                    CompositionLocalProvider(LocalInRow provides true) {
+                        node.children.forEach { RenderNode(it, inputs, onAction) }
+                    }
+                }
             } else {
+                // LazyColumn 内嵌套垂直滚动必须有明确高度上限，避免无穷约束崩溃
+                val bounded = if (node.height != null) base else base.heightIn(max = 320.dp)
                 Column(
-                    modifier = base
-                        .fillMaxWidth()
+                    modifier = bounded
+                        .nodeFill(node, inRow)
                         .verticalScrollCompat(state),
                     verticalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp)
-                ) { node.children.forEach { RenderNode(it, inputs, onAction) } }
+                ) {
+                    CompositionLocalProvider(LocalInRow provides false) {
+                        node.children.forEach { RenderNode(it, inputs, onAction) }
+                    }
+                }
             }
         }
 
         "card", "surface" -> {
-            val r = (node.radius ?: 16f).dp
+            val r = (node.radius ?: MiniDesign.RADIUS_CARD).dp
+            val cardGrad = parseGradient(node.gradient)
             Surface(
                 shape = RoundedCornerShape(r),
-                color = parseColor(node.bg) ?: extra.cardElevated,
+                color = if (cardGrad != null) Color.Transparent else (parseColor(node.bg) ?: extra.cardElevated),
                 border = BorderStroke(
                     (node.borderWidth ?: 1f).dp,
                     parseColor(node.border) ?: extra.borderSubtle
                 ),
                 shadowElevation = (node.shadow ?: 0f).dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = nodeBoundsModifier(node)
+                    .nodeFill(node, inRow)
+                    .then(if (cardGrad != null) Modifier.clip(RoundedCornerShape(r)).background(cardGrad) else Modifier)
             ) {
                 Column(
-                    modifier = Modifier.padding((node.padding ?: 14f).dp),
-                    verticalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp)
+                    modifier = Modifier.padding(
+                        horizontal = (node.paddingX ?: node.padding ?: MiniDesign.PAD_CARD).dp,
+                        vertical = (node.paddingY ?: node.padding ?: MiniDesign.PAD_CARD).dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy((node.gap ?: MiniDesign.GAP).dp)
                 ) {
-                    if (!node.title.isNullOrBlank() || !node.emoji.isNullOrBlank()) {
+                    if (!node.title.isNullOrBlank() || !node.subtitle.isNullOrBlank() || !node.emoji.isNullOrBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             node.emoji?.takeIf { it.isNotBlank() }?.let {
                                 Text(it, fontSize = 16.sp)
                                 Spacer(Modifier.width(6.dp))
                             }
                             Column {
-                                Text(
-                                    text = node.title.orEmpty(),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = parseColor(node.color) ?: Color.Unspecified
-                                )
+                                node.title?.takeIf { it.isNotBlank() }?.let {
+                                    Text(
+                                        text = it,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = parseColor(node.color)
+                                            ?: LocalMiniAppTextColor.current
+                                            ?: MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                                 node.subtitle?.takeIf { it.isNotBlank() }?.let {
                                     Text(
                                         text = it,
@@ -316,34 +392,120 @@ private fun RenderNode(
                             }
                         }
                     }
-                    node.children.forEach { RenderNode(it, inputs, onAction) }
+                    CompositionLocalProvider(LocalInRow provides false) {
+                        node.children.forEach { RenderNode(it, inputs, onAction) }
+                    }
                 }
+            }
+        }
+
+        "collapsible", "accordion", "section" -> {
+            var expanded by remember(node) { mutableStateOf(node.checked ?: true) }
+            Surface(
+                shape = RoundedCornerShape((node.radius ?: 14f).dp),
+                color = parseColor(node.bg) ?: extra.surfaceSoft,
+                border = BorderStroke(1.dp, parseColor(node.border) ?: extra.borderSubtle),
+                modifier = nodeBoundsModifier(node).nodeFill(node, inRow)
+            ) {
+                Column(modifier = Modifier.padding((node.padding ?: 12f).dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { expanded = !expanded }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        node.emoji?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, fontSize = 15.sp)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = node.title ?: node.label ?: "详情",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = if (expanded) "收起 ▲" else "展开 ▼",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (expanded && node.children.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp)) {
+                            CompositionLocalProvider(LocalInRow provides false) {
+                                node.children.forEach { RenderNode(it, inputs, onAction) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        "web", "webview", "html" -> {
+            val webUrl = (node.url ?: node.src)?.takeIf { it.startsWith("http", ignoreCase = true) }
+            val webHtml = node.html ?: node.text?.takeIf { it.contains("<") }
+            if (webUrl.isNullOrBlank() && webHtml.isNullOrBlank()) {
+                NotImplementedNode(node, "网页节点缺少 url 或 html")
+            } else {
+                InlineWebCard(
+                    title = node.title ?: node.label ?: "内嵌网页",
+                    subtitle = node.subtitle,
+                    url = webUrl,
+                    html = webHtml,
+                    embedHeightDp = (node.height ?: 280f).toInt().coerceIn(160, 640),
+                    modifier = nodeBoundsModifier(node).nodeFill(node, inRow)
+                )
             }
         }
 
         // ============================================ 文本
         "text", "title", "label" -> {
+            // variant 优先：h1/h2/h3/caption 让 AI 不必逐处写 size+fontWeight
+            val byVariant: Pair<Float, FontWeight>? = when (node.variant?.lowercase()) {
+                "h1", "hero", "display" -> MiniDesign.FS_HERO to FontWeight.Bold
+                "h2", "heading" -> 20f to FontWeight.Bold
+                "h3", "subheading" -> MiniDesign.FS_TITLE to FontWeight.SemiBold
+                "body" -> MiniDesign.FS_BODY to FontWeight.Normal
+                "caption", "hint", "note" -> MiniDesign.FS_CAPTION to FontWeight.Normal
+                else -> null
+            }
             val defaultSize = when (node.type.lowercase()) {
                 "title" -> 20f
-                "label" -> 12f
-                else -> 14f
+                "label" -> MiniDesign.FS_CAPTION
+                else -> MiniDesign.FS_BODY
             }
+            val size = node.size ?: byVariant?.first ?: defaultSize
+            val weight = fontWeightOf(node.fontWeight ?: node.weight)
+                .let { explicit ->
+                    when {
+                        explicit != FontWeight.Normal -> explicit
+                        byVariant != null -> byVariant.second
+                        node.type == "title" -> FontWeight.Bold
+                        node.type == "label" -> FontWeight.Medium
+                        else -> FontWeight.Normal
+                    }
+                }
+            val captionLike = node.variant?.lowercase() in setOf("caption", "hint", "note") ||
+                node.type.lowercase() == "label"
             Text(
                 text = node.text ?: node.label ?: node.value.orEmpty(),
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = (node.size ?: defaultSize).sp,
-                    lineHeight = (node.lineHeight ?: ((node.size ?: defaultSize) * 1.45f)).sp
+                    fontSize = size.sp,
+                    lineHeight = (node.lineHeight ?: (size * MiniDesign.LINE)).sp
                 ),
-                fontWeight = fontWeightOf(node.fontWeight ?: node.weight)
-                    .let { if (node.type == "title" && it == FontWeight.Normal) FontWeight.Bold else it },
+                fontWeight = weight,
                 fontStyle = if (node.italic == true) FontStyle.Italic else FontStyle.Normal,
                 textAlign = textAlignOf(node.textAlign),
                 maxLines = node.maxLines ?: Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis,
                 color = parseColor(node.color)
                     ?: LocalMiniAppTextColor.current
-                    ?: MaterialTheme.colorScheme.onSurface,
-                modifier = base.fillMaxWidth()
+                    ?: if (captionLike) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface,
+                modifier = base.nodeFill(node, inRow)
             )
         }
 
@@ -376,17 +538,209 @@ private fun RenderNode(
 
         "image", "avatar" -> {
             val r = (node.radius ?: if (node.type == "avatar") 999f else 12f).dp
-            Box(
-                modifier = base
-                    .size((node.width ?: 56f).dp)
-                    .clip(RoundedCornerShape(r))
-                    .background(parseColor(node.bg) ?: extra.surfaceSoft),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = node.emoji ?: node.text ?: "🖼",
-                    fontSize = (node.size ?: 22f).sp
+            val src = node.src ?: node.imageUrl ?: node.url
+            if (!src.isNullOrBlank() && src.startsWith("http")) {
+                // 有真实地址：加载网络图片；avatar 用固定小尺寸 + 圆形裁剪
+                if (node.type == "avatar") {
+                    Box(
+                        modifier = base
+                            .size((node.width ?: 40f).dp)
+                            .clip(RoundedCornerShape(r)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        RemoteImage(
+                            url = src,
+                            height = (node.width ?: 40f).dp,
+                            contentDescription = node.text ?: node.hint,
+                            modifier = Modifier.fillMaxWidth(),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                        )
+                    }
+                } else {
+                    RemoteImage(
+                        url = src,
+                        height = ((node.height ?: 0f).takeIf { it > 0f }
+                            ?: ((node.width ?: 0f).takeIf { it > 0f } ?: 180f)).dp,
+                        contentDescription = node.text ?: node.hint,
+                        modifier = base,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    )
+                }
+            } else {
+                // 没有地址：退化成 emoji / 文字占位
+                Box(
+                    modifier = base
+                        .size((node.width ?: 56f).dp)
+                        .clip(RoundedCornerShape(r))
+                        .background(parseColor(node.bg) ?: extra.surfaceSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = node.emoji ?: node.text ?: "🖼",
+                        fontSize = (node.size ?: 22f).sp
+                    )
+                }
+            }
+        }
+
+        // ============================================ 媒体
+        "video" -> {
+            val src = node.src ?: node.url ?: node.imageUrl
+            if (src.isNullOrBlank()) {
+                NotImplementedNode(node, "视频缺少 src")
+            } else {
+                InlineVideoCard(
+                    url = src,
+                    poster = node.poster,
+                    title = node.title ?: node.text,
+                    muted = node.muted == true,
+                    loop = node.loop == true,
+                    autoplay = node.autoplay == true,
+                    modifier = base
                 )
+            }
+        }
+
+        "audio" -> {
+            val src = node.src ?: node.url
+            if (src.isNullOrBlank()) {
+                NotImplementedNode(node, "音频缺少 src")
+            } else {
+                InlineAudioRow(
+                    url = src,
+                    title = node.title ?: node.text ?: "音频",
+                    subtitle = node.hint ?: node.duration,
+                    modifier = base
+                )
+            }
+        }
+
+        "gallery", "carousel" -> {
+            val list = node.images.ifEmpty {
+                node.children.mapNotNull { it.src ?: it.imageUrl ?: it.url }
+            }
+            if (list.isEmpty()) {
+                NotImplementedNode(node, "图集缺少 images")
+            } else {
+                androidx.compose.foundation.lazy.LazyRow(
+                    modifier = base.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp)
+                ) {
+                    items(list.size) { i ->
+                        RemoteImage(
+                            url = list[i],
+                            height = (node.height ?: 150f).dp,
+                            modifier = Modifier.width((node.width ?: 220f).dp),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                        )
+                    }
+                }
+            }
+        }
+
+        "code" -> {
+            Surface(
+                shape = RoundedCornerShape((node.radius ?: 12f).dp),
+                color = parseColor(node.bg) ?: extra.surfaceSoft,
+                border = BorderStroke(1.dp, extra.borderSubtle),
+                modifier = base.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = node.language ?: "code",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (node.copyable != false) {
+                            Text(
+                                text = "复制",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable {
+                                    copyToClipboard(node.text.orEmpty())
+                                }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = node.text ?: node.value.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = (node.size ?: 12f).sp
+                        ),
+                        color = parseColor(node.color) ?: MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        "rating" -> {
+            val max = (node.maxRating ?: 5f).toInt().coerceIn(1, 10)
+            val cur = (node.rating ?: 0f).coerceIn(0f, max.toFloat())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "★".repeat(cur.toInt()) + "☆".repeat(max - cur.toInt()),
+                    fontSize = (node.size ?: 16f).sp,
+                    color = parseColor(node.accent) ?: extra.warning
+                )
+                Text(
+                    text = " ${"%.1f".format(cur)}/${max}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        "qr", "qrcode" -> {
+            val content = node.value ?: node.text ?: node.url
+            if (content.isNullOrBlank()) {
+                NotImplementedNode(node, "二维码缺少内容")
+            } else {
+                QrCodeView(
+                    content = content,
+                    size = (node.width ?: 140f).dp,
+                    modifier = base
+                )
+            }
+        }
+
+        "badge_row", "chips" -> {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                modifier = base.nodeFill(node, inRow),
+                horizontalArrangement = Arrangement.spacedBy((node.gap ?: 6f).dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                node.items.forEach { item ->
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = parseColor(item.color)?.copy(alpha = 0.14f)
+                            ?: extra.thinkingBg,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(enabled = item.action != null || item.url != null) {
+                                val act = item.action?.takeIf { it.isNotBlank() }
+                                when {
+                                    act != null -> onAction(fillPlaceholders(act, inputs))
+                                    !item.url.isNullOrBlank() -> dispatchNativeCapability(
+                                        AppContextHolder.context, "open_url",
+                                        buildJsonObject { put("url", item.url) }.toString()
+                                    )
+                                }
+                            }
+                    ) {
+                        Text(
+                            text = item.emoji?.let { "$it ${item.label}" } ?: item.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = parseColor(item.color)
+                                ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -395,7 +749,10 @@ private fun RenderNode(
             Surface(
                 shape = RoundedCornerShape((node.radius ?: 14f).dp),
                 color = parseColor(node.bg) ?: extra.surfaceSoft,
-                modifier = Modifier.fillMaxWidth()
+                border = node.border?.let {
+                    BorderStroke((node.borderWidth ?: 1f).dp, parseColor(it) ?: extra.borderSubtle)
+                },
+                modifier = nodeBoundsModifier(node).nodeFill(node, inRow)
             ) {
                 Column(modifier = Modifier.padding((node.padding ?: 12f).dp)) {
                     Text(
@@ -424,7 +781,7 @@ private fun RenderNode(
         }
 
         "stats" -> Row(
-            modifier = base.fillMaxWidth(),
+            modifier = base.nodeFill(node, inRow),
             horizontalArrangement = Arrangement.spacedBy((node.gap ?: 8f).dp)
         ) {
             node.items.forEach { item ->
@@ -458,7 +815,7 @@ private fun RenderNode(
                 shape = RoundedCornerShape((node.radius ?: 14f).dp),
                 color = parseColor(node.bg) ?: extra.cardElevated,
                 border = BorderStroke(1.dp, parseColor(node.border) ?: extra.borderSubtle),
-                modifier = Modifier.fillMaxWidth()
+                modifier = nodeBoundsModifier(node).nodeFill(node, inRow)
             ) {
                 Column(modifier = Modifier.padding((node.padding ?: 12f).dp)) {
                     node.title?.takeIf { it.isNotBlank() }?.let {
@@ -470,27 +827,69 @@ private fun RenderNode(
                         Spacer(Modifier.height(6.dp))
                     }
                     node.items.take(30).forEach { item ->
-                        val clickable = item.action != null
+                        val clickable = !item.action.isNullOrBlank() || !item.url.isNullOrBlank()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(enabled = clickable) {
-                                    item.action?.let { onAction(fillPlaceholders(it, inputs)) }
+                                    val act = item.action?.takeIf { it.isNotBlank() }
+                                    if (act != null) {
+                                        onAction(fillPlaceholders(act, inputs))
+                                    } else if (!item.url.isNullOrBlank()) {
+                                        dispatchNativeCapability(
+                                            AppContextHolder.context,
+                                            "open_url",
+                                            buildJsonObject { put("url", item.url) }.toString()
+                                        )
+                                    }
                                 }
                                 .padding(vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            item.emoji?.let {
-                                Text(it, fontSize = 15.sp)
-                                Spacer(Modifier.width(7.dp))
-                            } ?: Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(parseColor(item.color) ?: extra.coral)
-                            )
-                            if (item.emoji == null) Spacer(Modifier.width(8.dp))
+                            val img = item.image?.takeIf { it.isNotBlank() }
+                            when {
+                                img != null && img.startsWith("http", true) -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    ) {
+                                        RemoteImage(
+                                            url = img,
+                                            height = 44.dp,
+                                            contentDescription = item.label,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                                img != null || !item.emoji.isNullOrBlank() -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(extra.surfaceSoft),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = img ?: item.emoji.orEmpty(),
+                                            fontSize = 18.sp
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                                else -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(parseColor(item.color) ?: extra.coral)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = item.label,
@@ -527,7 +926,7 @@ private fun RenderNode(
                 shape = RoundedCornerShape((node.radius ?: 14f).dp),
                 color = parseColor(node.bg) ?: extra.cardElevated,
                 border = BorderStroke(1.dp, parseColor(node.border) ?: extra.borderSubtle),
-                modifier = Modifier.fillMaxWidth()
+                modifier = nodeBoundsModifier(node).nodeFill(node, inRow)
             ) {
                 Column(modifier = Modifier.padding((node.padding ?: 10f).dp)) {
                     node.title?.takeIf { it.isNotBlank() }?.let {
@@ -580,7 +979,7 @@ private fun RenderNode(
                 shape = RoundedCornerShape((node.radius ?: 14f).dp),
                 color = parseColor(node.bg) ?: extra.cardElevated,
                 border = BorderStroke(1.dp, parseColor(node.border) ?: extra.borderSubtle),
-                modifier = Modifier.fillMaxWidth()
+                modifier = nodeBoundsModifier(node).nodeFill(node, inRow)
             ) {
                 Column(modifier = Modifier.padding((node.padding ?: 12f).dp)) {
                     node.title?.takeIf { it.isNotBlank() }?.let {
@@ -634,7 +1033,7 @@ private fun RenderNode(
             }
         }
 
-        "progress" -> Column(modifier = base.fillMaxWidth()) {
+        "progress" -> Column(modifier = base.nodeFill(node, inRow)) {
             node.label?.takeIf { it.isNotBlank() }?.let {
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Text(
@@ -669,14 +1068,14 @@ private fun RenderNode(
                 val stroke = 8.dp.toPx()
                 val pct = ((node.percent ?: 0f) / 100f).coerceIn(0f, 1f)
                 drawArc(
-                    color = Color(0xFFE9EBF7),
+                    color = extra.surfaceSoft,
                     startAngle = -90f,
                     sweepAngle = 360f,
                     useCenter = false,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                 )
                 drawArc(
-                    color = parseColor(node.color) ?: Color(0xFF4A5FE0),
+                    color = parseColor(node.color) ?: extra.thinkingAccent,
                     startAngle = -90f,
                     sweepAngle = 360f * pct,
                     useCenter = false,
@@ -699,7 +1098,7 @@ private fun RenderNode(
             }
         }
 
-        "timeline" -> Column(modifier = base.fillMaxWidth()) {
+        "timeline" -> Column(modifier = base.nodeFill(node, inRow)) {
             node.title?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
@@ -742,62 +1141,120 @@ private fun RenderNode(
 
         // ============================================ 交互
         "input", "textarea" -> {
-            val key = node.key.orEmpty()
+            val key = node.key.orEmpty().ifBlank { node.label.orEmpty().ifBlank { "input" } }
+            val initialVal = node.value
+            if (initialVal != null && !inputs.containsKey(key)) {
+                inputs[key] = initialVal
+            }
             OutlinedTextField(
                 value = inputs[key].orEmpty(),
                 onValueChange = { inputs[key] = it },
                 label = { node.label?.let { Text(it) } },
-                placeholder = node.placeholder?.let { { Text(it) } },
+                placeholder = (node.placeholder ?: node.hint)?.let { { Text(it) } },
                 singleLine = node.type.lowercase() == "input",
                 minLines = if (node.type.lowercase() == "textarea") 3 else 1,
                 shape = RoundedCornerShape((node.radius ?: 12f).dp),
                 enabled = node.disabled != true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = nodeBoundsModifier(node).nodeFill(node, inRow)
             )
         }
 
-        "switch" -> Row(
-            modifier = base.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(node.label ?: node.text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                node.hint?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        "switch" -> {
+            val context = LocalContext.current
+            var checkedState by remember(node) { mutableStateOf(node.checked == true) }
+            node.key?.takeIf { it.isNotBlank() }?.let { k ->
+                if (!inputs.containsKey(k)) inputs[k] = checkedState.toString()
             }
-            Switch(
-                checked = node.checked == true,
-                onCheckedChange = { node.action?.let { a -> onAction(a) } }
-            )
+            val onToggle = { next: Boolean ->
+                checkedState = next
+                node.key?.takeIf { it.isNotBlank() }?.let { inputs[it] = next.toString() }
+                triggerNodeAction(
+                    context = context,
+                    node = node,
+                    inputs = inputs + mapOf("checked" to next.toString(), "value" to next.toString()),
+                    onAction = onAction,
+                    fallbackToLabel = false
+                )
+            }
+            Row(
+                modifier = base
+                    .nodeFill(node, inRow)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = node.disabled != true) { onToggle(!checkedState) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(node.label ?: node.text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                    node.hint?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = checkedState,
+                    enabled = node.disabled != true,
+                    onCheckedChange = { onToggle(it) }
+                )
+            }
         }
 
-        "checkbox" -> Row(
-            modifier = base.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = node.checked == true,
-                onCheckedChange = { node.action?.let { a -> onAction(a) } }
-            )
-            Text(node.label ?: node.text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+        "checkbox" -> {
+            val context = LocalContext.current
+            var checkedState by remember(node) { mutableStateOf(node.checked == true) }
+            node.key?.takeIf { it.isNotBlank() }?.let { k ->
+                if (!inputs.containsKey(k)) inputs[k] = checkedState.toString()
+            }
+            val onToggle = { next: Boolean ->
+                checkedState = next
+                node.key?.takeIf { it.isNotBlank() }?.let { inputs[it] = next.toString() }
+                triggerNodeAction(
+                    context = context,
+                    node = node,
+                    inputs = inputs + mapOf("checked" to next.toString(), "value" to next.toString()),
+                    onAction = onAction,
+                    fallbackToLabel = false
+                )
+            }
+            Row(
+                modifier = base
+                    .nodeFill(node, inRow)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = node.disabled != true) { onToggle(!checkedState) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = checkedState,
+                    enabled = node.disabled != true,
+                    onCheckedChange = { onToggle(it) }
+                )
+                Text(node.label ?: node.text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+            }
         }
 
-        "radio" -> Column(modifier = base.fillMaxWidth()) {
+        "radio" -> Column(modifier = base.nodeFill(node, inRow)) {
+            var selectedIdx by remember(node) { mutableStateOf(node.selected ?: -1) }
             node.options.forEachIndexed { i, opt ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { node.action?.let { a -> onAction(fillPlaceholders(a, mapOf("value" to opt, "index" to "$i"))) } }
+                        .clickable(enabled = node.disabled != true) {
+                            selectedIdx = i
+                            node.key?.takeIf { it.isNotBlank() }?.let { inputs[it] = opt }
+                            val tmpl = node.action?.takeIf { it.isNotBlank() }
+                            val msg = if (tmpl != null) {
+                                fillPlaceholders(tmpl, inputs + mapOf("value" to opt, "index" to "$i"))
+                            } else opt
+                            onAction(msg)
+                        }
                         .padding(vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val on = node.selected == i
+                    val on = selectedIdx == i
                     Box(
                         modifier = Modifier
                             .size(17.dp)
@@ -822,49 +1279,93 @@ private fun RenderNode(
             }
         }
 
-        "slider" -> Column(modifier = base.fillMaxWidth()) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Text(node.label.orEmpty(), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                Text(
-                    "${(node.percent ?: node.value?.toFloatOrNull() ?: 0f).toInt()}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = extra.thinkingAccent
+        "slider" -> {
+            val minV = node.min ?: 0f
+            val maxV = (node.max ?: 100f).coerceAtLeast(minV + 1f)
+            var sliderVal by remember(node) {
+                mutableFloatStateOf((node.percent ?: node.value?.toFloatOrNull() ?: minV).coerceIn(minV, maxV))
+            }
+            node.key?.takeIf { it.isNotBlank() }?.let { k ->
+                if (!inputs.containsKey(k)) inputs[k] = sliderVal.toInt().toString()
+            }
+            Column(modifier = base.nodeFill(node, inRow)) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        node.label ?: node.text.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "${sliderVal.toInt()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extra.thinkingAccent
+                    )
+                }
+                Slider(
+                    value = sliderVal,
+                    enabled = node.disabled != true,
+                    onValueChange = { v ->
+                        sliderVal = v
+                        node.key?.takeIf { it.isNotBlank() }?.let { inputs[it] = v.toInt().toString() }
+                    },
+                    onValueChangeFinished = {
+                        node.action?.takeIf { it.isNotBlank() }?.let { a ->
+                            onAction(fillPlaceholders(a, inputs + mapOf("value" to sliderVal.toInt().toString())))
+                        }
+                    },
+                    valueRange = minV..maxV,
+                    steps = ((node.step ?: 1f).toInt() - 1).coerceAtLeast(0)
                 )
             }
-            Slider(
-                value = node.percent ?: 0f,
-                onValueChange = { v ->
-                    node.action?.let { a ->
-                        onAction(fillPlaceholders(a, mapOf("value" to v.toInt().toString())))
+        }
+
+        "stepper" -> {
+            val stepSize = (node.step ?: 1f).toInt().coerceAtLeast(1)
+            val minStep = node.min?.toInt() ?: Int.MIN_VALUE
+            val maxStep = node.max?.toInt() ?: Int.MAX_VALUE
+            var count by remember(node) {
+                mutableIntStateOf((node.value?.toIntOrNull() ?: 0).coerceIn(minStep, maxStep))
+            }
+            node.key?.takeIf { it.isNotBlank() }?.let { k ->
+                if (!inputs.containsKey(k)) inputs[k] = count.toString()
+            }
+            Row(
+                modifier = base.nodeFill(node, inRow),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    node.label ?: node.text.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StepButton("−") {
+                        val next = (count - stepSize).coerceIn(minStep, maxStep)
+                        count = next
+                        node.key?.takeIf { it.isNotBlank() }?.let { inputs[it] = next.toString() }
+                        node.action?.takeIf { it.isNotBlank() }?.let { a ->
+                            onAction(fillPlaceholders(a, inputs + mapOf("delta" to "-$stepSize", "value" to next.toString())))
+                        }
                     }
-                },
-                valueRange = (node.min ?: 0f)..(node.max ?: 100f),
-                steps = ((node.step ?: 1f).toInt() - 1).coerceAtLeast(0)
-            )
-        }
-
-        "stepper" -> Row(
-            modifier = base.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(node.label.orEmpty(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StepButton("−") {
-                    node.action?.let { a -> onAction(fillPlaceholders(a, mapOf("delta" to "-1"))) }
-                }
-                Text(
-                    text = node.value ?: "0",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 14.dp)
-                )
-                StepButton("+") {
-                    node.action?.let { a -> onAction(fillPlaceholders(a, mapOf("delta" to "1"))) }
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                    )
+                    StepButton("+") {
+                        val next = (count + stepSize).coerceIn(minStep, maxStep)
+                        count = next
+                        node.key?.takeIf { it.isNotBlank() }?.let { inputs[it] = next.toString() }
+                        node.action?.takeIf { it.isNotBlank() }?.let { a ->
+                            onAction(fillPlaceholders(a, inputs + mapOf("delta" to "$stepSize", "value" to next.toString())))
+                        }
+                    }
                 }
             }
         }
 
-        "select" -> Column(modifier = base.fillMaxWidth()) {
+        "select" -> Column(modifier = base.nodeFill(node, inRow)) {
             node.label?.let {
                 Text(
                     it,
@@ -879,8 +1380,9 @@ private fun RenderNode(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                var selectedIdx by remember(node) { mutableStateOf(node.selected ?: -1) }
                 node.options.forEachIndexed { i, opt ->
-                    val on = node.selected == i
+                    val on = selectedIdx == i
                     Surface(
                         shape = CircleShape,
                         color = if (on) extra.thinkingBg else extra.surfaceSoft,
@@ -890,10 +1392,14 @@ private fun RenderNode(
                         ),
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable {
-                                node.action?.let { a ->
-                                    onAction(fillPlaceholders(a, mapOf("value" to opt, "index" to "$i")))
-                                }
+                            .clickable(enabled = node.disabled != true) {
+                                selectedIdx = i
+                                node.key?.takeIf { it.isNotBlank() }?.let { inputs[it] = opt }
+                                val tmpl = node.action?.takeIf { it.isNotBlank() }
+                                val msg = if (tmpl != null) {
+                                    fillPlaceholders(tmpl, inputs + mapOf("value" to opt, "index" to "$i"))
+                                } else opt
+                                onAction(msg)
                             }
                     ) {
                         Text(
@@ -907,80 +1413,141 @@ private fun RenderNode(
             }
         }
 
-        "tabs" -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(extra.surfaceSoft)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            node.options.forEachIndexed { i, opt ->
-                val on = node.selected == i
-                Surface(
-                    shape = RoundedCornerShape(9.dp),
-                    color = if (on) extra.cardElevated else Color.Transparent,
-                    shadowElevation = if (on) 1.dp else 0.dp,
+        "tabs" -> {
+            val tabLabels = node.options.ifEmpty {
+                node.children.mapIndexed { idx, child -> child.title ?: child.label ?: "标签${idx + 1}" }
+            }
+            var selectedIdx by remember(node) {
+                mutableIntStateOf((node.selected ?: 0).coerceIn(0, (tabLabels.size - 1).coerceAtLeast(0)))
+            }
+            Column(
+                modifier = nodeBoundsModifier(node).nodeFill(node, inRow),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable {
-                            node.action?.let { a ->
-                                onAction(fillPlaceholders(a, mapOf("index" to "$i", "value" to opt)))
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(extra.surfaceSoft)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    tabLabels.forEachIndexed { i, opt ->
+                        val on = selectedIdx == i
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (on) extra.cardElevated else Color.Transparent,
+                            shadowElevation = if (on) 1.dp else 0.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable(enabled = node.disabled != true) {
+                                    selectedIdx = i
+                                    node.key?.takeIf { it.isNotBlank() }?.let { inputs[it] = opt }
+                                    val tmpl = node.action?.takeIf { it.isNotBlank() }
+                                    if (tmpl != null) {
+                                        onAction(fillPlaceholders(tmpl, inputs + mapOf("index" to "$i", "value" to opt)))
+                                    } else if (node.children.isEmpty()) {
+                                        onAction(opt)
+                                    }
+                                }
+                        ) {
+                            Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    opt,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (on) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            opt,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (on) MaterialTheme.colorScheme.onSurface
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    }
+                }
+                node.children.getOrNull(selectedIdx)?.let { activeTabContent ->
+                    CompositionLocalProvider(LocalInRow provides false) {
+                        RenderNode(activeTabContent, inputs, onAction)
                     }
                 }
             }
         }
 
-        "button", "link" -> {
+        "button", "link", "iconbutton" -> {
+            val context = LocalContext.current
             val accent = parseColor(node.accent ?: node.bg)
             val grad = parseGradient(node.gradient)
             val isLink = node.type.lowercase() == "link"
+            val variant = buttonVariantOf(node.variant)
+            val isPill = node.radius != null || isLink
+            val r = (node.radius ?: MiniDesign.RADIUS_CTRL).dp
+            val shape = if (isPill) CircleShape else RoundedCornerShape(r)
+            // 未显式指定颜色时，按 variant 给出对比度足够的默认底色
+            val defaultBg: Modifier = when (variant) {
+                ButtonVariant.PRIMARY -> Modifier.background(extra.coralGradient)
+                ButtonVariant.SECONDARY -> Modifier.background(extra.thinkingBg)
+                ButtonVariant.GHOST -> Modifier
+                ButtonVariant.DANGER -> Modifier.background(MaterialTheme.colorScheme.errorContainer)
+            }
+            val defaultFg = when (variant) {
+                ButtonVariant.PRIMARY -> Color.White
+                ButtonVariant.SECONDARY -> extra.thinkingAccent
+                ButtonVariant.GHOST -> extra.thinkingAccent
+                ButtonVariant.DANGER -> MaterialTheme.colorScheme.error
+            }
             Surface(
-                shape = CircleShape,
+                shape = shape,
                 color = Color.Transparent,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape)
+                modifier = nodeBoundsModifier(node)
+                    .nodeFill(node, inRow)
+                    .clip(shape)
                     .then(
                         when {
                             grad != null -> Modifier.background(grad)
                             accent != null -> Modifier.background(accent)
-                            isLink -> Modifier
-                            else -> Modifier.background(extra.coralGradient)
+                            else -> defaultBg
                         }
                     )
+                    .then(
+                        if (variant == ButtonVariant.GHOST) {
+                            Modifier.border(1.dp, extra.borderSubtle, shape)
+                        } else Modifier
+                    )
                     .clickable(enabled = node.disabled != true) {
-                        val action = node.action?.takeIf { it.isNotBlank() }
-                            ?: node.text
-                            ?: return@clickable
-                        onAction(fillPlaceholders(action, inputs))
+                        triggerNodeAction(
+                            context = context,
+                            node = node,
+                            inputs = inputs,
+                            onAction = onAction,
+                            fallbackToLabel = true
+                        )
                     }
             ) {
                 Box(
-                    modifier = Modifier.padding(vertical = if (isLink) 6.dp else 11.dp),
+                    modifier = Modifier.padding(
+                        horizontal = if (isLink) 10.dp else 18.dp,
+                        vertical = if (isLink) 6.dp else 12.dp
+                    ),
                     contentAlignment = Alignment.Center
                 ) {
+                    val caption = buildString {
+                        node.emoji?.takeIf { it.isNotBlank() }?.let { append(it).append(" ") }
+                        append(node.text ?: node.label ?: "执行")
+                    }
                     Text(
-                        text = node.text ?: node.label ?: "执行",
+                        text = caption,
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = (node.size ?: 13f).sp
+                            fontSize = (node.size ?: 14f).sp
                         ),
+                        fontWeight = FontWeight.SemiBold,
                         color = when {
-                            node.color != null -> parseColor(node.color) ?: Color.White
+                            node.color != null -> parseColor(node.color) ?: defaultFg
+                            accent != null || grad != null -> Color.White
                             isLink -> extra.thinkingAccent
-                            else -> Color.White
-                        }
+                            else -> defaultFg
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -994,7 +1561,7 @@ private fun RenderNode(
             Surface(
                 shape = RoundedCornerShape((node.radius ?: 12f).dp),
                 color = bg,
-                modifier = Modifier.fillMaxWidth()
+                modifier = nodeBoundsModifier(node).nodeFill(node, inRow)
             ) {
                 Row(modifier = Modifier.padding(12.dp)) {
                     Text(node.emoji ?: "ℹ️", fontSize = 15.sp)
@@ -1015,7 +1582,7 @@ private fun RenderNode(
 
         "empty" -> Column(
             modifier = base
-                .fillMaxWidth()
+                .nodeFill(node, inRow)
                 .padding(vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -1037,7 +1604,7 @@ private fun RenderNode(
         }
 
         "loading" -> Row(
-            modifier = base.fillMaxWidth(),
+            modifier = base.nodeFill(node, inRow),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1055,7 +1622,7 @@ private fun RenderNode(
 
         "divider" -> HorizontalDivider(
             color = parseColor(node.color) ?: extra.borderSoft,
-            modifier = base.fillMaxWidth()
+            modifier = base.nodeFill(node, inRow)
         )
 
         "spacer" -> Spacer(Modifier.height((node.height ?: 8f).dp))
@@ -1066,10 +1633,93 @@ private fun RenderNode(
                 Text(
                     text = fallback,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = base
                 )
             }
         }
+    }
+}
+
+private val nativeJson = Json { ignoreUnknownKeys = true }
+
+private fun dispatchNativeCapability(
+    context: android.content.Context?,
+    capName: String,
+    rawArgsJson: String
+) {
+    val ctx = context ?: return
+    val argsObj = runCatching {
+        if (rawArgsJson.isBlank()) JsonObject(emptyMap())
+        else nativeJson.parseToJsonElement(rawArgsJson).jsonObject
+    }.getOrDefault(JsonObject(emptyMap()))
+    val result = NativeCapabilities(ctx).invoke(capName, argsObj)
+    if (capName != "toast" && result.isNotBlank()) {
+        android.os.Handler(ctx.mainLooper).post {
+            android.widget.Toast.makeText(ctx, result, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+private fun triggerNodeAction(
+    context: android.content.Context,
+    node: UiNode,
+    inputs: Map<String, String>,
+    onAction: (String) -> Unit,
+    fallbackToLabel: Boolean
+) {
+    val nativeCap = node.nativeAction?.takeIf { it.isNotBlank() }
+    if (nativeCap != null) {
+        val rawArgs = node.nativeArgs?.let { fillPlaceholders(it, inputs) }.orEmpty()
+        val finalArgs = if (rawArgs.isNotBlank()) {
+            rawArgs
+        } else {
+            buildJsonObject {
+                node.text?.let { put("text", fillPlaceholders(it, inputs)) }
+                node.value?.let { put("text", fillPlaceholders(it, inputs)) }
+                node.url?.let { put("url", fillPlaceholders(it, inputs)) }
+                node.title?.let { put("title", fillPlaceholders(it, inputs)) }
+            }.toString()
+        }
+        dispatchNativeCapability(context, nativeCap, finalArgs)
+        val explicitPrompt = node.action?.takeIf { it.isNotBlank() }
+        if (explicitPrompt != null) {
+            onAction(fillPlaceholders(explicitPrompt, inputs))
+        }
+        return
+    }
+
+    val rawAction = node.action?.takeIf { it.isNotBlank() }
+    if (rawAction != null && rawAction.startsWith("native:", ignoreCase = true)) {
+        val rest = rawAction.substringAfter(":").trim()
+        val capName = rest.substringBefore(":").trim()
+        val payload = rest.substringAfter(":", "").let { fillPlaceholders(it, inputs) }
+        val argsJson = when {
+            payload.startsWith("{") -> payload
+            capName == "open_url" -> buildJsonObject { put("url", payload) }.toString()
+            capName == "open_app" -> buildJsonObject { put("package", payload) }.toString()
+            capName == "vibrate" -> buildJsonObject { put("ms", payload.ifBlank { "200" }) }.toString()
+            else -> buildJsonObject { put("text", payload) }.toString()
+        }
+        dispatchNativeCapability(context, capName, argsJson)
+        return
+    }
+
+    if (rawAction == null && !node.url.isNullOrBlank()) {
+        dispatchNativeCapability(
+            context,
+            "open_url",
+            buildJsonObject { put("url", fillPlaceholders(node.url, inputs)) }.toString()
+        )
+        return
+    }
+
+    val prompt = rawAction
+        ?: if (fallbackToLabel) {
+            node.label?.takeIf { it.isNotBlank() } ?: node.text?.takeIf { it.isNotBlank() }
+        } else null
+    if (!prompt.isNullOrBlank()) {
+        onAction(fillPlaceholders(prompt, inputs))
     }
 }
 

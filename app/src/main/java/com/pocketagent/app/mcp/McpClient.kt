@@ -1,6 +1,7 @@
 package com.pocketagent.app.mcp
 
 import com.pocketagent.app.data.local.McpServerEntity
+import com.pocketagent.app.data.remote.HttpClients
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -60,11 +61,18 @@ class McpClient(
     }
 
     private suspend fun resolveToken(server: McpServerEntity): String? {
+        if (server.authType == "oauth" && tokenProvider != null) {
+            // 始终优先走 tokenProvider（内部会检查 expiresAt 并在到期前自动 refresh）
+            val fetched = tokenProvider.invoke(server.id)
+            if (!fetched.isNullOrBlank()) {
+                sessionTokens[server.id] = fetched
+                return fetched
+            }
+            sessionTokens.remove(server.id)
+            return null
+        }
         sessionTokens[server.id]?.let { return it }
-        if (server.authType != "oauth") return null
-        val fetched = tokenProvider?.invoke(server.id)
-        if (!fetched.isNullOrBlank()) sessionTokens[server.id] = fetched
-        return fetched
+        return null
     }
 
     // ------------------------------------------------------------------ 对外
@@ -193,15 +201,13 @@ class McpClient(
             }
         }
 
-        fun notifyInitialized() {
+        suspend fun notifyInitialized() {
             runCatching {
-                val request = kotlinx.coroutines.runBlocking {
-                    val body = buildJsonObject {
-                        put("jsonrpc", "2.0")
-                        put("method", "notifications/initialized")
-                    }
-                    buildRequest(server, body.toString(), sessionId, protocolVersion)
+                val body = buildJsonObject {
+                    put("jsonrpc", "2.0")
+                    put("method", "notifications/initialized")
                 }
+                val request = buildRequest(server, body.toString(), sessionId, protocolVersion)
                 httpClient.newCall(request).execute().close()
             }
         }
@@ -232,18 +238,23 @@ class McpClient(
         }
         val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
 
-        // 读取首条 event: endpoint
+        // 读取首条 event: endpoint（异常时也保证关闭 response）
         var endpointUrl: String? = null
-        var guard = 0
-        while (guard++ < 60) {
-            val line = reader.readLine() ?: break
-            if (line.startsWith("data:")) {
-                val data = line.removePrefix("data:").trim()
-                if (data.startsWith("http") || data.startsWith("/")) {
-                    endpointUrl = data
-                    break
+        try {
+            var guard = 0
+            while (guard++ < 60) {
+                val line = reader.readLine() ?: break
+                if (line.startsWith("data:")) {
+                    val data = line.removePrefix("data:").trim()
+                    if (data.startsWith("http") || data.startsWith("/")) {
+                        endpointUrl = data
+                        break
+                    }
                 }
             }
+        } catch (t: Throwable) {
+            runCatching { response.close() }
+            throw t
         }
 
         if (endpointUrl.isNullOrBlank()) {
@@ -447,7 +458,7 @@ class McpClient(
         private const val PROTOCOL_VERSION = "2025-06-18"
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultClient(): OkHttpClient = HttpClients.base.newBuilder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
