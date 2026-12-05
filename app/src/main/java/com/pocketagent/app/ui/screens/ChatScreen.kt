@@ -853,6 +853,17 @@ fun ChatScreen(
 
                     // ── 功能入口
                     Column(modifier = Modifier.padding(horizontal = 10.dp)) {
+                        if (onBack != null) {
+                            DrawerEntry(
+                                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                title = "返回社交",
+                                subtitle = "会话 / 通讯录 / 朋友圈",
+                                onClick = {
+                                    scope.launch { drawerState.close() }
+                                    onBack()
+                                }
+                            )
+                        }
                         DrawerEntry(
                             icon = Icons.Outlined.AutoAwesome,
                             title = "PocketAgent 助手",
@@ -1032,14 +1043,11 @@ fun ChatScreen(
             topBar = {
                 // 霜蓝顶栏：整条玻璃胶囊（对标 lvyou .nav-bar 的毛玻璃）
                 FrostTopBar {
-                    // 左：从社交进来看是返回，直接进来看是菜单
+                    // 左：菜单（无独立底色，靠胶囊玻璃承托）
                     FrostBarIconButton(
-                        icon = if (onBack != null) Icons.AutoMirrored.Filled.ArrowBack
-                        else Icons.Outlined.Menu,
-                        contentDescription = if (onBack != null) "返回" else "菜单",
-                        onClick = {
-                            if (onBack != null) onBack() else scope.launch { drawerState.open() }
-                        },
+                        icon = Icons.Outlined.Menu,
+                        contentDescription = "菜单",
+                        onClick = { scope.launch { drawerState.open() } },
                         size = 44.dp
                     )
 
