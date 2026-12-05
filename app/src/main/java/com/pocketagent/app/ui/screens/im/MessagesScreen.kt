@@ -1,5 +1,6 @@
 package com.pocketagent.app.ui.screens.im
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.AccountBox
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
@@ -114,8 +117,9 @@ import java.util.Locale
  */
 @Composable
 fun MessagesScreen(
-    onBack: () -> Unit,
     onOpenChat: (String) -> Unit,
+    onOpenAiChat: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
     viewModel: SocialViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -132,20 +136,26 @@ fun MessagesScreen(
 
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
-    var showAddFriend by remember { mutableStateOf(false) }
-    var showCreateGroup by remember { mutableStateOf(false) }
-    var showComposer by remember { mutableStateOf(false) }
-    var showEditProfile by remember { mutableStateOf(false) }
-    var showRequests by remember { mutableStateOf(false) }
     var showPlusMenu by remember { mutableStateOf(false) }
-    var commentTarget by remember { mutableStateOf<SocialPost?>(null) }
-    var feedOpen by remember { mutableStateOf(false) }
-    // 发现页里点进去的三个二级页：看看 / 扫一扫 / 附近
-    var explore by remember { mutableStateOf("") }
-    var addFriendSeed by remember { mutableStateOf("") }
+
+    // 二级页面栈：添加朋友、新的朋友、资料页、群信息都是整页，靠它来进出
+    val stack = remember { mutableStateListOf<ImRoute>() }
+
+    fun push(route: ImRoute) {
+        stack.add(route)
+    }
+
+    fun pop() {
+        if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+    }
 
     fun tip(message: String) {
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    fun openSingleChat(uid: String) {
+        if (uid.isBlank()) return
+        viewModel.openChatWith(uid) { convId -> onOpenChat(convId) }
     }
 
     LaunchedEffect(toast) {
@@ -154,8 +164,8 @@ fun MessagesScreen(
         viewModel.consumeToast()
     }
 
-    // 切 Tab、回到这个页面时立刻同步一次，好友申请/未读不用等轮询
-    LaunchedEffect(tab, feedOpen, explore) {
+    // 切 Tab、进出二级页时立刻同步一次，好友申请/未读不用等轮询
+    LaunchedEffect(tab, stack.size) {
         viewModel.syncNow()
     }
 
@@ -173,70 +183,158 @@ fun MessagesScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // 朋友圈是从「发现」点进去的一层，保持顶栏能退回来
-    if (feedOpen) {
-        FeedPage(
+    // 系统返回键先出栈，栈空了才交给系统（根页就退出 App）
+    val current = stack.lastOrNull()
+    BackHandler(enabled = current != null) { pop() }
+
+    when (val route = current) {
+        is ImRoute.AddFriend -> AddFriendPage(
+            initial = route.initial,
+            me = me,
+            onBack = { pop() },
+            onSearch = { keyword, callback -> viewModel.searchUsers(keyword, callback) },
+            onRequest = { uid, done -> viewModel.requestFriend(uid, done) },
+            onOpenMyQr = { push(ImRoute.MyQr) },
+            onOpenPerson = { profile, friend -> push(ImRoute.Person(profile, friend)) }
+        )
+
+        ImRoute.Requests -> FriendRequestsPage(
+            requests = requests,
+            onBack = { pop() },
+            onAccept = { id -> viewModel.acceptRequest(id) { tip(it) } },
+            onReject = { id -> viewModel.rejectRequest(id) },
+            onOpenPerson = { profile, friend -> push(ImRoute.Person(profile, friend)) }
+        )
+
+        ImRoute.CreateGroup -> ContactsPickerPage(
+            title = "发起群聊",
+            friends = friends,
+            askName = true,
+            confirmLabel = "创建",
+            onBack = { pop() },
+            onConfirm = { name, uids ->
+                viewModel.createGroup(name, uids) { convId ->
+                    pop()
+                    onOpenChat(convId)
+                }
+            }
+        )
+
+        ImRoute.GroupList -> GroupListPage(
+            conversations = conversations,
+            onBack = { pop() },
+            onOpenChat = { id -> onOpenChat(id) },
+            onCreateGroup = { push(ImRoute.CreateGroup) }
+        )
+
+        is ImRoute.GroupInfo -> GroupChatInfoPage(
+            conversation = conversations.firstOrNull { it.id == route.convId },
+            selfUid = me?.uid.orEmpty(),
+            friends = friends,
+            onBack = { pop() },
+            onLoadMembers = { callback -> viewModel.groupMembers(route.convId, callback) },
+            onAddMembers = { uids -> viewModel.addGroupMembers(route.convId, uids) },
+            onToggleFlag = { flag -> viewModel.toggleFlag(route.convId, flag) },
+            onLeave = {
+                viewModel.leaveGroup(route.convId) {
+                    pop()
+                    tip("已退出群聊")
+                }
+            }
+        )
+
+        ImRoute.Feed -> FeedPage(
             posts = posts,
             me = me,
-            onBack = { feedOpen = false },
-            onCompose = { showComposer = true },
+            onBack = { pop() },
+            onCompose = { push(ImRoute.Composer) },
             onLike = { viewModel.toggleLike(it) },
-            onComment = { commentTarget = it },
+            onComment = { push(ImRoute.Comments(it)) },
             onDelete = { viewModel.deletePost(it.id) }
         )
-        if (showComposer) {
-            PostComposerDialog(
-                onDismiss = { showComposer = false },
-                onPublish = { text -> viewModel.publishPost(text) { showComposer = false } }
-            )
-        }
-        commentTarget?.let { post ->
-            CommentsDialog(
-                post = post,
-                onLoad = { callback -> viewModel.loadComments(post.id, callback) },
-                onSend = { text, done -> viewModel.comment(post.id, text, done) },
-                onDismiss = { commentTarget = null }
-            )
-        }
-        return
-    }
 
-    if (explore.isNotBlank()) {
-        when (explore) {
-            "look" -> LookPage(
-                posts = posts,
-                me = me,
-                onBack = { explore = "" },
-                onLike = { viewModel.toggleLike(it) },
-                onComment = { commentTarget = it }
-            )
+        is ImRoute.Comments -> CommentsPage(
+            post = route.post,
+            me = me,
+            onBack = { pop() },
+            onLoad = { callback -> viewModel.loadComments(route.post.id, callback) },
+            onSend = { text, done -> viewModel.comment(route.post.id, text, done) }
+        )
 
-            "scan" -> ScanPage(
-                onBack = { explore = "" },
-                onScanned = { value ->
-                    explore = ""
-                    addFriendSeed = value
-                    showAddFriend = true
+        ImRoute.Composer -> PostComposerPage(
+            onBack = { pop() },
+            onPublish = { text ->
+                viewModel.publishPost(text) {
+                    pop()
+                    tip("已发表")
                 }
-            )
+            }
+        )
 
-            else -> NearbyPage(
-                viewModel = viewModel,
-                onBack = { explore = "" },
-                onOpenChat = onOpenChat,
-                onTip = { tip(it) }
-            )
-        }
-        commentTarget?.let { post ->
-            CommentsDialog(
-                post = post,
-                onLoad = { callback -> viewModel.loadComments(post.id, callback) },
-                onSend = { text, done -> viewModel.comment(post.id, text, done) },
-                onDismiss = { commentTarget = null }
-            )
-        }
-        return
+        ImRoute.EditProfile -> EditProfilePage(
+            me = me,
+            onBack = { pop() },
+            onSave = { nick, seed, signature ->
+                viewModel.updateProfile(nick, seed, signature) {
+                    pop()
+                    tip("资料已更新")
+                }
+            }
+        )
+
+        ImRoute.MyQr -> MyQrPage(me = me, onBack = { pop() })
+
+        is ImRoute.Person -> PersonProfilePage(
+            profile = route.profile,
+            isFriend = route.friend,
+            onBack = { pop() },
+            onSendMessage = { openSingleChat(route.profile.uid) },
+            onAddFriend = {
+                viewModel.requestFriend(route.profile.uid) { message -> tip(message) }
+            },
+            onDeleteFriend = {
+                viewModel.removeFriend(route.profile.uid)
+                pop()
+                tip("已删除好友")
+            }
+        )
+
+        ImRoute.Settings -> SettingsPage(
+            me = me,
+            onBack = { pop() },
+            onRefresh = {
+                viewModel.refreshAll()
+                tip("正在刷新…")
+            }
+        )
+
+        ImRoute.Look -> LookPage(
+            posts = posts,
+            me = me,
+            onBack = { pop() },
+            onLike = { viewModel.toggleLike(it) },
+            onComment = { push(ImRoute.Comments(it)) }
+        )
+
+        ImRoute.Scan -> ScanPage(
+            onBack = { pop() },
+            onScanned = { value ->
+                pop()
+                push(ImRoute.AddFriend(value))
+            }
+        )
+
+        ImRoute.Nearby -> NearbyPage(
+            viewModel = viewModel,
+            onBack = { pop() },
+            onOpenChat = onOpenChat,
+            onTip = { tip(it) }
+        )
+
+        null -> Unit
     }
+
+    if (current != null) return
 
     Column(
         modifier = Modifier
@@ -264,23 +362,34 @@ fun MessagesScreen(
                                     text = { Text("发起群聊") },
                                     onClick = {
                                         showPlusMenu = false
-                                        showCreateGroup = true
+                                        push(ImRoute.CreateGroup)
                                     }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("添加朋友") },
                                     onClick = {
                                         showPlusMenu = false
-                                        showAddFriend = true
+                                        push(ImRoute.AddFriend())
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("我的二维码") },
+                                    onClick = {
+                                        showPlusMenu = false
+                                        push(ImRoute.MyQr)
                                     }
                                 )
                             }
                         }
                     }
 
-                    1 -> TopBarIcon(Icons.Outlined.PersonAdd, "添加好友") { showAddFriend = true }
-                    2 -> TopBarIcon(Icons.Outlined.EditNote, "发表") { showComposer = true }
-                    else -> TopBarIcon(Icons.Outlined.Edit, "编辑资料") { showEditProfile = true }
+                    1 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        TopBarIcon(Icons.Outlined.PersonAdd, "添加好友") { push(ImRoute.AddFriend()) }
+                    }
+
+                    2 -> TopBarIcon(Icons.Outlined.EditNote, "发表") { push(ImRoute.Composer) }
+
+                    else -> TopBarIcon(Icons.Outlined.Edit, "编辑资料") { push(ImRoute.EditProfile) }
                 }
             }
         )
@@ -290,28 +399,32 @@ fun MessagesScreen(
                 1 -> ContactsPane(
                     friends = friends,
                     requestCount = requests.size,
-                    onOpenRequests = { showRequests = true },
-                    onOpenChat = onOpenChat,
-                    onAddFriend = { showAddFriend = true },
-                    onTodo = { tip("$it · 下一阶段再做") }
+                    onOpenRequests = { push(ImRoute.Requests) },
+                    onOpenGroupList = { push(ImRoute.GroupList) },
+                    onOpenPerson = { profile -> push(ImRoute.Person(profile, true)) },
+                    onOpenChat = { uid -> openSingleChat(uid) },
+                    onAddFriend = { push(ImRoute.AddFriend()) }
                 )
 
                 2 -> DiscoverPane(
-                    onOpenFeed = { feedOpen = true },
+                    onOpenFeed = { push(ImRoute.Feed) },
                     onOpen = { label ->
-                        explore = when (label) {
-                            "看一看" -> "look"
-                            "扫一扫" -> "scan"
-                            "附近" -> "nearby"
-                            else -> ""
+                        when (label) {
+                            "看一看" -> push(ImRoute.Look)
+                            "扫一扫" -> push(ImRoute.Scan)
+                            "附近" -> push(ImRoute.Nearby)
+                            else -> tip("$label 还在做")
                         }
-                        if (explore.isBlank()) tip("$label · 下一阶段再做")
                     }
                 )
 
                 3 -> MePane(
                     me = me,
-                    onEdit = { showEditProfile = true },
+                    friendCount = friends.size,
+                    onEdit = { push(ImRoute.EditProfile) },
+                    onOpenMyQr = { push(ImRoute.MyQr) },
+                    onOpenSettings = { push(ImRoute.Settings) },
+                    onOpenAiChat = onOpenAiChat,
                     onRefresh = { viewModel.refreshAll() },
                     onCopyId = {
                         val id = me?.uid.orEmpty()
@@ -330,72 +443,13 @@ fun MessagesScreen(
                     onOpenChat = onOpenChat,
                     onTogglePin = { viewModel.toggleFlag(it, "pinned") },
                     onToggleMute = { viewModel.toggleFlag(it, "muted") },
-                    onAddFriend = { showAddFriend = true }
+                    onOpenInfo = { id -> push(ImRoute.GroupInfo(id)) },
+                    onAddFriend = { push(ImRoute.AddFriend()) }
                 )
             }
         }
 
         ImTabBar(current = tab, unread = unreadTotal, onSelect = { tab = it })
-    }
-
-    if (showAddFriend) {
-        AddFriendDialog(
-            initial = addFriendSeed,
-            onDismiss = {
-                showAddFriend = false
-                addFriendSeed = ""
-            },
-            onSearch = { keyword, callback -> viewModel.searchUsers(keyword, callback) },
-            onRequest = { uid, done -> viewModel.requestFriend(uid, done) }
-        )
-    }
-
-    if (showCreateGroup) {
-        CreateGroupDialog(
-            friends = friends,
-            onDismiss = { showCreateGroup = false },
-            onCreate = { name, uids ->
-                viewModel.createGroup(name, uids) { convId ->
-                    showCreateGroup = false
-                    onOpenChat(convId)
-                }
-            }
-        )
-    }
-
-    if (showComposer) {
-        PostComposerDialog(
-            onDismiss = { showComposer = false },
-            onPublish = { text -> viewModel.publishPost(text) { showComposer = false } }
-        )
-    }
-
-    if (showEditProfile) {
-        EditProfileDialog(
-            me = me,
-            onDismiss = { showEditProfile = false },
-            onSave = { nick, seed, signature ->
-                viewModel.updateProfile(nick, seed, signature) { showEditProfile = false }
-            }
-        )
-    }
-
-    if (showRequests) {
-        RequestsDialog(
-            requests = requests,
-            onAccept = { id -> viewModel.acceptRequest(id) { tip(it) } },
-            onReject = { id -> viewModel.rejectRequest(id) },
-            onDismiss = { showRequests = false }
-        )
-    }
-
-    commentTarget?.let { post ->
-        CommentsDialog(
-            post = post,
-            onLoad = { callback -> viewModel.loadComments(post.id, callback) },
-            onSend = { text, done -> viewModel.comment(post.id, text, done) },
-            onDismiss = { commentTarget = null }
-        )
     }
 }
 
@@ -404,8 +458,8 @@ fun MessagesScreen(
 @Composable
 internal fun ImTopBar(
     title: String,
-    onBack: () -> Unit,
-    trailing: @Composable () -> Unit
+    onBack: (() -> Unit)? = null,
+    trailing: @Composable () -> Unit = {}
 ) {
     Column(modifier = Modifier.background(ImColors.surface)) {
         Row(
@@ -416,13 +470,17 @@ internal fun ImTopBar(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回",
-                    tint = ImColors.text,
-                    modifier = Modifier.size(22.dp)
-                )
+            if (onBack != null) {
+                IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        tint = ImColors.text,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(10.dp))
             }
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text(
@@ -469,6 +527,7 @@ private fun ChatsPane(
     onOpenChat: (String) -> Unit,
     onTogglePin: (String) -> Unit,
     onToggleMute: (String) -> Unit,
+    onOpenInfo: (String) -> Unit,
     onAddFriend: () -> Unit
 ) {
     val filtered = remember(conversations, query) {
@@ -515,7 +574,8 @@ private fun ChatsPane(
                         conversation = conv,
                         onClick = { onOpenChat(conv.id) },
                         onTogglePin = { onTogglePin(conv.id) },
-                        onToggleMute = { onToggleMute(conv.id) }
+                        onToggleMute = { onToggleMute(conv.id) },
+                        onOpenInfo = { onOpenInfo(conv.id) }
                     )
                 }
             }
@@ -577,7 +637,8 @@ private fun ConversationRow(
     conversation: SocialConversation,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
-    onToggleMute: () -> Unit
+    onToggleMute: () -> Unit,
+    onOpenInfo: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -671,6 +732,15 @@ private fun ConversationRow(
             }
 
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (conversation.isGroup) {
+                    DropdownMenuItem(
+                        text = { Text("聊天信息") },
+                        onClick = {
+                            menuOpen = false
+                            onOpenInfo()
+                        }
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(if (conversation.pinned) "取消置顶" else "置顶该聊天") },
                     onClick = {
@@ -709,9 +779,10 @@ private fun ContactsPane(
     friends: List<SocialProfile>,
     requestCount: Int,
     onOpenRequests: () -> Unit,
+    onOpenGroupList: () -> Unit,
+    onOpenPerson: (SocialProfile) -> Unit,
     onOpenChat: (String) -> Unit,
-    onAddFriend: () -> Unit,
-    onTodo: (String) -> Unit
+    onAddFriend: () -> Unit
 ) {
     val grouped = remember(friends) {
         friends
@@ -726,13 +797,13 @@ private fun ContactsPane(
             .background(ImColors.surface),
         contentPadding = PaddingValues(bottom = 12.dp)
     ) {
-        item(key = "add") {
+        item(key = "requests") {
             EntryRow(
                 label = "新的朋友",
                 icon = Icons.Outlined.PersonAdd,
                 tint = ImColors.iconOrange,
                 badge = requestCount,
-                onClick = if (requestCount > 0) onOpenRequests else onAddFriend
+                onClick = onOpenRequests
             )
             HorizontalDivider(
                 color = ImColors.hairline,
@@ -741,23 +812,15 @@ private fun ContactsPane(
             )
         }
         item(key = "groups") {
-            EntryRow("群聊", Icons.Outlined.Group, ImColors.iconGreen) { onTodo("群聊列表") }
+            EntryRow("群聊", Icons.Outlined.Group, ImColors.iconGreen, onClick = onOpenGroupList)
             HorizontalDivider(
                 color = ImColors.hairline,
                 thickness = 0.5.dp,
                 modifier = Modifier.padding(start = 56.dp)
             )
         }
-        item(key = "tags") {
-            EntryRow("标签", Icons.Outlined.Label, ImColors.iconBlue) { onTodo("标签分组") }
-            HorizontalDivider(
-                color = ImColors.hairline,
-                thickness = 0.5.dp,
-                modifier = Modifier.padding(start = 56.dp)
-            )
-        }
-        item(key = "official") {
-            EntryRow("公众号", Icons.Outlined.AccountBox, ImColors.iconBlue) { onTodo("公众号") }
+        item(key = "add") {
+            EntryRow("添加朋友", Icons.Outlined.PersonAdd, ImColors.iconBlue, onClick = onAddFriend)
         }
 
         if (friends.isEmpty()) {
@@ -796,7 +859,7 @@ private fun ContactsPane(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpenChat(friend.uid) }
+                            .clickable { onOpenPerson(friend) }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -825,7 +888,11 @@ private fun ContactsPane(
                         Icon(
                             Icons.Outlined.ChatBubbleOutline,
                             contentDescription = "发消息",
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable { onOpenChat(friend.uid) }
+                                .padding(5.dp),
                             tint = ImColors.textMuted
                         )
                     }
@@ -897,13 +964,8 @@ private fun DiscoverPane(onOpenFeed: () -> Unit, onOpen: (String) -> Unit) {
         listOf(
             listOf(EntrySpec("朋友圈", Icons.Outlined.Public, ImColors.iconGreen)),
             listOf(
-                EntrySpec("视频号", Icons.Outlined.Videocam, ImColors.iconOrange),
-                EntrySpec("直播", Icons.Outlined.Explore, ImColors.iconRed)
-            ),
-            listOf(
                 EntrySpec("扫一扫", Icons.Outlined.QrCodeScanner, ImColors.iconBlue),
                 EntrySpec("看一看", Icons.Outlined.ThumbUp, ImColors.iconYellow),
-                EntrySpec("搜一搜", Icons.Outlined.Search, ImColors.iconRed),
                 EntrySpec("附近", Icons.Outlined.Place, ImColors.iconTeal)
             )
         )
@@ -1127,7 +1189,11 @@ internal fun PostRow(
 @Composable
 private fun MePane(
     me: SocialProfile?,
+    friendCount: Int,
     onEdit: () -> Unit,
+    onOpenMyQr: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenAiChat: () -> Unit,
     onRefresh: () -> Unit,
     onCopyId: () -> Unit
 ) {
@@ -1181,10 +1247,14 @@ private fun MePane(
                 Icon(
                     Icons.Outlined.QrCodeScanner,
                     contentDescription = "我的二维码",
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(onClick = onOpenMyQr)
+                        .padding(6.dp),
                     tint = ImColors.textMuted
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(6.dp))
                 Text("›", color = ImColors.textMuted, fontSize = 18.sp)
             }
         }
@@ -1196,6 +1266,17 @@ private fun MePane(
                 .fillMaxWidth()
                 .background(ImColors.surface)
         ) {
+            ProfileRow(
+                Icons.Outlined.AutoAwesome,
+                "AI 助手 · PocketAgent",
+                onOpenAiChat,
+                value = "对话"
+            )
+            HorizontalDivider(
+                color = ImColors.hairline,
+                thickness = 0.5.dp,
+                modifier = Modifier.padding(start = 52.dp)
+            )
             ProfileRow(Icons.Outlined.Edit, "编辑资料", onEdit)
             HorizontalDivider(
                 color = ImColors.hairline,
@@ -1208,7 +1289,22 @@ private fun MePane(
                 thickness = 0.5.dp,
                 modifier = Modifier.padding(start = 52.dp)
             )
-            ProfileRow(Icons.Outlined.Refresh, "刷新云端数据", onRefresh)
+            ProfileRow(
+                Icons.Outlined.Group,
+                "刷新云端数据",
+                onRefresh,
+                value = "$friendCount 位好友"
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(ImColors.surface)
+        ) {
+            ProfileRow(Icons.Outlined.Settings, "设置", onOpenSettings)
         }
 
         Spacer(Modifier.height(12.dp))
@@ -1222,7 +1318,12 @@ private fun MePane(
 }
 
 @Composable
-private fun ProfileRow(icon: ImageVector, title: String, onClick: () -> Unit) {
+private fun ProfileRow(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    value: String? = null
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1243,6 +1344,10 @@ private fun ProfileRow(icon: ImageVector, title: String, onClick: () -> Unit) {
             fontSize = 16.sp,
             modifier = Modifier.weight(1f)
         )
+        if (!value.isNullOrBlank()) {
+            Text(text = value, color = ImColors.textMuted, fontSize = 14.sp)
+            Spacer(Modifier.width(6.dp))
+        }
         Text("›", color = ImColors.textMuted, fontSize = 18.sp)
     }
 }
@@ -1341,9 +1446,9 @@ private val initialBoundaries = listOf(
     'T' to "塌", 'W' to "挖", 'X' to "昔", 'Y' to "压", 'Z' to "匝"
 )
 
-private val zhCollator: java.text.Collator = java.text.Collator.getInstance(Locale.CHINA)
+internal val zhCollator: java.text.Collator = java.text.Collator.getInstance(Locale.CHINA)
 
-private fun pinyinInitial(name: String): String {
+internal fun pinyinInitial(name: String): String {
     val first = name.trim().firstOrNull() ?: return "#"
     if (first in 'A'..'Z' || first in 'a'..'z') {
         return first.uppercase(Locale.getDefault())
@@ -1364,421 +1469,4 @@ private fun pinyinInitial(name: String): String {
         }
     }
     return hit
-}
-
-// ------------------------------------------------------------------ 弹窗
-
-@Composable
-private fun AddFriendDialog(
-    initial: String,
-    onDismiss: () -> Unit,
-    onSearch: (String, (List<SocialSearchUser>) -> Unit) -> Unit,
-    onRequest: (String, (String) -> Unit) -> Unit
-) {
-    var keyword by remember { mutableStateOf(initial) }
-    var searching by remember { mutableStateOf(false) }
-    val results = remember { mutableStateListOf<SocialSearchUser>() }
-    var sentTip by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("添加朋友") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = keyword,
-                    onValueChange = { keyword = it },
-                    label = { Text("对方 ID 或昵称") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = {
-                        if (keyword.isBlank()) return@Button
-                        searching = true
-                        onSearch(keyword) { list ->
-                            results.clear()
-                            results.addAll(list)
-                            searching = false
-                        }
-                    },
-                    enabled = !searching && keyword.isNotBlank()
-                ) {
-                    Text(if (searching) "搜索中…" else "搜索")
-                }
-                if (sentTip.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = sentTip,
-                        color = ImColors.greenText,
-                        fontSize = 12.sp
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
-                    items(results, key = { it.profile.uid }) { item ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ImAvatar(
-                                text = item.profile.nickName.ifBlank { "?" },
-                                seed = item.profile.avatarSeed,
-                                size = 36.dp
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.profile.nickName,
-                                    color = ImColors.text,
-                                    fontSize = 15.sp
-                                )
-                                Text(
-                                    text = item.profile.uid,
-                                    color = ImColors.textMuted,
-                                    fontSize = 12.sp
-                                )
-                            }
-                            if (item.friend) {
-                                Text("已是好友", color = ImColors.textMuted, fontSize = 12.sp)
-                            } else {
-                                TextButton(
-                                    onClick = { onRequest(item.profile.uid) { msg -> sentTip = msg } }
-                                ) { Text("加好友") }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
-}
-
-@Composable
-private fun RequestsDialog(
-    requests: List<SocialFriendRequest>,
-    onAccept: (String) -> Unit,
-    onReject: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("新的朋友 · ${requests.size}") },
-        text = {
-            if (requests.isEmpty()) {
-                Text("还没有人申请加你", color = ImColors.textMuted, fontSize = 13.sp)
-            }
-            LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
-                items(requests, key = { it.id }) { request ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ImAvatar(
-                            text = request.profile.nickName.ifBlank { "?" },
-                            seed = request.profile.avatarSeed,
-                            size = 36.dp
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = request.profile.nickName.ifBlank { "未命名" },
-                                color = ImColors.text,
-                                fontSize = 15.sp
-                            )
-                            Text(
-                                text = request.note.ifBlank { "请求加你为好友" },
-                                color = ImColors.textMuted,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        TextButton(onClick = { onAccept(request.id) }) { Text("接受") }
-                        TextButton(onClick = { onReject(request.id) }) {
-                            Text("忽略", color = ImColors.textMuted)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
-}
-
-@Composable
-private fun CreateGroupDialog(
-    friends: List<SocialProfile>,
-    onDismiss: () -> Unit,
-    onCreate: (String, List<String>) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    val selected = remember { mutableStateListOf<String>() }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("发起群聊") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("群名称") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "选择好友（${selected.size}）",
-                    color = ImColors.textMuted,
-                    fontSize = 12.sp
-                )
-                if (friends.isEmpty()) {
-                    Text(
-                        text = "还没有好友，先去添加好友",
-                        color = ImColors.textMuted,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(vertical = 12.dp)
-                    )
-                }
-                LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
-                    items(friends, key = { it.uid }) { friend ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (selected.contains(friend.uid)) selected.remove(friend.uid)
-                                    else selected.add(friend.uid)
-                                }
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = selected.contains(friend.uid),
-                                onCheckedChange = {
-                                    if (it) selected.add(friend.uid) else selected.remove(friend.uid)
-                                }
-                            )
-                            ImAvatar(
-                                text = friend.nickName.ifBlank { "?" },
-                                seed = friend.avatarSeed,
-                                size = 32.dp
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = friend.nickName,
-                                color = ImColors.text,
-                                fontSize = 15.sp
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onCreate(name.ifBlank { "新的群聊" }, selected.toList()) },
-                enabled = selected.isNotEmpty()
-            ) { Text("创建") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
-}
-
-@Composable
-private fun PostComposerDialog(
-    onDismiss: () -> Unit,
-    onPublish: (String) -> Unit
-) {
-    var text by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("发表") },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = { Text("这一刻的想法…") },
-                minLines = 4,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onPublish(text) }, enabled = text.isNotBlank()) { Text("发表") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
-}
-
-@Composable
-private fun EditProfileDialog(
-    me: SocialProfile?,
-    onDismiss: () -> Unit,
-    onSave: (String, Int, String) -> Unit
-) {
-    var nick by remember { mutableStateOf(me?.nickName.orEmpty()) }
-    var signature by remember { mutableStateOf(me?.signature.orEmpty()) }
-    var seed by remember { mutableIntStateOf(me?.avatarSeed ?: 0) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("编辑资料") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = nick,
-                    onValueChange = { nick = it },
-                    label = { Text("昵称") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = signature,
-                    onValueChange = { signature = it },
-                    label = { Text("个性签名") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(12.dp))
-                Text("头像配色", color = ImColors.textMuted, fontSize = 12.sp)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (0..7).forEach { index ->
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(
-                                    androidx.compose.ui.graphics.Brush.linearGradient(
-                                        com.pocketagent.app.ui.components.imAvatarBrushColors(index)
-                                    )
-                                )
-                                .clickable { seed = index },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (seed == index) {
-                                Icon(
-                                    Icons.Outlined.Check,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(nick, seed, signature) }, enabled = nick.isNotBlank()) {
-                Text("保存")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
-}
-
-@Composable
-private fun CommentsDialog(
-    post: SocialPost,
-    onLoad: ((List<SocialComment>) -> Unit) -> Unit,
-    onSend: (String, () -> Unit) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val comments = remember { mutableStateListOf<SocialComment>() }
-    var input by remember { mutableStateOf("") }
-
-    LaunchedEffect(post.id) {
-        onLoad { list ->
-            comments.clear()
-            comments.addAll(list)
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("评论 · ${post.author.nickName}") },
-        text = {
-            Column {
-                if (comments.isEmpty()) {
-                    Text(
-                        text = "还没有评论，来说两句",
-                        color = ImColors.textMuted,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(vertical = 12.dp)
-                    )
-                }
-                LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
-                    items(comments, key = { it.id }) { comment ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp)
-                        ) {
-                            ImAvatar(
-                                text = comment.author.nickName.ifBlank { "?" },
-                                seed = comment.author.avatarSeed,
-                                size = 30.dp
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = comment.author.nickName,
-                                    color = ImColors.textSub,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    text = comment.text,
-                                    color = ImColors.text,
-                                    fontSize = 14.sp
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        placeholder = { Text("评论") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(
-                        onClick = {
-                            val text = input.trim()
-                            if (text.isEmpty()) return@TextButton
-                            onSend(text) {
-                                comments.add(
-                                    SocialComment(
-                                        id = "local_" + System.currentTimeMillis(),
-                                        text = text,
-                                        createdAt = System.currentTimeMillis(),
-                                        author = SocialProfile(
-                                            uid = "",
-                                            nickName = "我",
-                                            avatarSeed = 0
-                                        )
-                                    )
-                                )
-                                input = ""
-                            }
-                        },
-                        enabled = input.isNotBlank()
-                    ) { Text("发送") }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
 }

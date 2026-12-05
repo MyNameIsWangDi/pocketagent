@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
 
                 NavHost(
                     navController = navController,
-                    startDestination = "chat",
+                    startDestination = "messages",
                     enterTransition = {
                         slideIntoContainer(
                             towards = AnimatedContentTransitionScope.SlideDirection.Start,
@@ -147,15 +147,16 @@ class MainActivity : ComponentActivity() {
                         onOpenAgentHooks = { navController.navigate("agent_hooks") },
                         onOpenToolsOverview = { navController.navigate("tools_overview") },
                         onOpenMiniApp = { appId -> navController.navigate("mini_apps?appId=$appId") },
-                        onOpenMessages = { navController.navigate("messages") }
+                        onOpenMessages = { navController.popBackStack() },
+                        onBack = { navController.popBackStack() }
                         )
                     }
                     composable("messages") {
                         MessagesScreen(
-                            onBack = { navController.popBackStack() },
                             onOpenChat = { id ->
                                 navController.navigate("messages/${android.net.Uri.encode(id)}")
-                            }
+                            },
+                            onOpenAiChat = { navController.navigate("chat") }
                         )
                     }
                     composable(

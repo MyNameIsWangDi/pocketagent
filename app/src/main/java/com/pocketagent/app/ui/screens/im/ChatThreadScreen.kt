@@ -117,6 +117,7 @@ fun ChatThreadScreen(
     val clipboard = LocalClipboardManager.current
 
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val friends by viewModel.friends.collectAsStateWithLifecycle()
     val cache by viewModel.messages.collectAsStateWithLifecycle()
     val me by viewModel.me.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
@@ -209,6 +210,21 @@ fun ChatThreadScreen(
         )
     }
 
+    // 群聊信息是整页：盖在聊天页上，返回键回来，不是弹窗
+    if (showMembers) {
+        GroupChatInfoPage(
+            conversation = conversation,
+            selfUid = me?.uid.orEmpty(),
+            friends = friends,
+            onBack = { showMembers = false },
+            onLoadMembers = { callback -> viewModel.groupMembers(conversationId, callback) },
+            onAddMembers = { uids -> viewModel.addGroupMembers(conversationId, uids) },
+            onToggleFlag = { flag -> viewModel.toggleFlag(conversationId, flag) },
+            onLeave = { viewModel.leaveGroup(conversationId) { onBack() } }
+        )
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -272,7 +288,7 @@ fun ChatThreadScreen(
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (conversation?.isGroup == true) {
                             DropdownMenuItem(
-                                text = { Text("群成员") },
+                                text = { Text("聊天信息") },
                                 leadingIcon = {
                                     Icon(
                                         Icons.Outlined.Groups,
@@ -283,21 +299,6 @@ fun ChatThreadScreen(
                                 onClick = {
                                     menuOpen = false
                                     showMembers = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("退出群聊", color = ImColors.iconRed) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Outlined.Logout,
-                                        contentDescription = null,
-                                        tint = ImColors.iconRed,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    menuOpen = false
-                                    viewModel.leaveGroup(conversationId) { onBack() }
                                 }
                             )
                         } else {
@@ -600,15 +601,6 @@ fun ChatThreadScreen(
             }
         }
     }
-
-    if (showMembers) {
-        GroupMembersDialog(
-            convId = conversationId,
-            selfUid = me?.uid.orEmpty(),
-            onLoad = { callback -> viewModel.groupMembers(conversationId, callback) },
-            onDismiss = { showMembers = false }
-        )
-    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -830,58 +822,4 @@ private class VoiceRecorder(private val context: Context) {
         file?.delete()
         file = null
     }
-}
-
-@Composable
-private fun GroupMembersDialog(
-    convId: String,
-    selfUid: String,
-    onLoad: ((List<SocialProfile>) -> Unit) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val members = remember { mutableStateListOf<SocialProfile>() }
-
-    LaunchedEffect(convId) {
-        onLoad { list ->
-            members.clear()
-            members.addAll(list)
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("群成员 · ${members.size}") },
-        text = {
-            LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
-                items(members, key = { it.uid }) { member ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ImAvatar(
-                            text = member.nickName.ifBlank { "?" },
-                            seed = member.avatarSeed,
-                            size = 34.dp
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = member.nickName + if (member.uid == selfUid) "（我）" else "",
-                                color = ImColors.text,
-                                fontSize = 15.sp
-                            )
-                            Text(
-                                text = member.uid,
-                                color = ImColors.textMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
 }

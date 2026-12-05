@@ -66,6 +66,7 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Psychology
@@ -359,6 +360,7 @@ fun ChatScreen(
     onOpenAgentHooks: () -> Unit = {},
     onOpenToolsOverview: () -> Unit = {},
     onOpenMessages: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
     onOpenMiniApp: (Long) -> Unit = { onOpenMiniApps() }
 ) {
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
@@ -1030,11 +1032,14 @@ fun ChatScreen(
             topBar = {
                 // 霜蓝顶栏：整条玻璃胶囊（对标 lvyou .nav-bar 的毛玻璃）
                 FrostTopBar {
-                    // 左：菜单（无独立底色，靠胶囊玻璃承托）
+                    // 左：从社交进来看是返回，直接进来看是菜单
                     FrostBarIconButton(
-                        icon = Icons.Outlined.Menu,
-                        contentDescription = "菜单",
-                        onClick = { scope.launch { drawerState.open() } },
+                        icon = if (onBack != null) Icons.AutoMirrored.Filled.ArrowBack
+                        else Icons.Outlined.Menu,
+                        contentDescription = if (onBack != null) "返回" else "菜单",
+                        onClick = {
+                            if (onBack != null) onBack() else scope.launch { drawerState.open() }
+                        },
                         size = 44.dp
                     )
 
