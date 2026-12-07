@@ -22,6 +22,7 @@ web/
   js/api.js         协议客户端，mock / live 双模式
   js/app.js         路由、五个 Tab、聊天页、帖子详情、发帖弹层
   assets/feed/      广场示例配图
+  preview/          各页面截图（375×812 视口渲染）
 ```
 
 ## 已复刻的功能
