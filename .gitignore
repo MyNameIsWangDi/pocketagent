@@ -14,3 +14,5 @@ ui-design-runs/
 .gradle-home/
 .tmp/
 style.json
+
+.shot/

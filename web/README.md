@@ -1,0 +1,69 @@
+# PocketAgent 社交 · Web 前端
+
+把安卓端社交模块（`app/src/main/java/com/pocketagent/app/ui/screens/im/`）按同一套信息架构和配色复刻成 Web 版，先跑本地模拟数据，Go 后端 `/social` 就绪后直接切换数据源。
+
+## 跑起来
+
+纯静态，没有构建步骤。直接双击 `index.html`，或者在项目根目录起个静态服务：
+
+```powershell
+python -m http.server 8899 --directory web
+```
+
+然后访问 `http://127.0.0.1:8899`。手机宽度下是全屏，桌面上会套一个 390×844 的设备框。
+
+## 目录
+
+```
+web/
+  index.html        设备外壳 + 状态栏 + 三块挂载点
+  css/app.css       设计令牌与全部样式
+  js/mock.js        模拟数据（字段名对齐 SocialModels.kt）+ 本地持久化
+  js/api.js         协议客户端，mock / live 双模式
+  js/app.js         路由、五个 Tab、聊天页、帖子详情、发帖弹层
+  assets/feed/      广场示例配图
+```
+
+## 已复刻的功能
+
+- **消息**：会话列表（置顶、未读角标、免打扰、连续聊天天数、草稿提示）、会话内搜索、聊天页（气泡、时间分隔、系统提示、AI 助手淡紫气泡、回车发送、输入法自适应高度、对方回消息模拟）
+- **通讯录**：新的朋友、群聊、添加朋友、可能认识的同学横滑卡、按拼音首字母分组的字母索引、好友资料页（发消息 / 通过验证 / 备注 / 权限）
+- **广场**：推荐/最新/关注/热门排序、7 个分类筛选、帖子卡（匿名、精选、图片九宫格、商品卡、组队卡、话题标签）、点赞 / 收藏 / 加入组队、发帖弹层、关键词过滤
+- **帖子详情**：全文、评论列表、评论点赞、发评论
+- **发现**：四个分区共 33 个入口，图标色与安卓端 `ImColors.icon*` 一致
+- **我**：资料卡、动态/好友/获赞统计、我的动态、我的收藏、数据源切换、重置演示数据
+
+配色直接取自代码：聊天/通讯录用 `ImUi.kt` 的 `ImColors`（`#07C160` / `#95EC69` / `#EDEDED` / `#FA5151`），广场用 `SquareUi.kt` 的 `SquareColors`（`#0EAD69` / `#17211C` / `#F3F6F4`），圆角与间距参考 `PocketTokens.kt`。
+
+## 接后端
+
+协议与安卓端完全一致：`POST { endpoint }`，body 是 `{ action, token, ...参数 }`，返回 `{ ok: true, ... }` 或 `{ ok: false, reason, message }`。
+
+切换方式：「我 → 数据源」点一下，或控制台执行：
+
+```js
+SocialApi.setMode('live');
+SocialApi.setEndpoint('http://101.201.51.220/social');
+localStorage.setItem('pa.social.token', '<auth.register 拿到的 token>');
+```
+
+`js/api.js` 已经把 action 包成了语义方法（`conversations()`、`messages()`、`feed()`、`like()`…），后端字段或命名有出入时只改这一层，界面层不动。
+
+已对齐的 action：
+
+| 界面 | action |
+| --- | --- |
+| 我的资料 | `auth.me` |
+| 会话 / 消息 / 发送 | `chat.list` `chat.messages` `chat.send` |
+| 通讯录 / 好友申请 / 推荐 | `friend.list` `friend.requests` `friend.suggestions` `friend.accept` |
+| 广场 / 详情 / 互动 | `feed.list` `feed.detail` `feed.like` `feed.favorite` `feed.comments` `feed.comment` `feed.publish` |
+| 互动消息 | `notify.list` |
+
+mock 模式的数据写在 `localStorage` 的 `pa.social.mock.v1`，随时可以在「我 → 重置本地演示数据」清空。
+
+## 还没做的
+
+- 音视频通话、语音消息、图片/视频上传（`media.prepare` / `media.upload` 未接）
+- 群管理（成员、公告、慢速模式、精华消息）
+- 灵魂匹配、漂流瓶、辩论擂台、时光胶囊等「发现」页里的玩法页，目前点击只给提示
+- 桌面端宽屏双栏布局（安卓平板端有 `wideDetailSlide`，Web 版暂时只做单栏）
