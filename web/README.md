@@ -67,4 +67,21 @@ mock 模式的数据写在 `localStorage` 的 `pa.social.mock.v1`，随时可以
 - 音视频通话、语音消息、图片/视频上传（`media.prepare` / `media.upload` 未接）
 - 群管理（成员、公告、慢速模式、精华消息）
 - 灵魂匹配、漂流瓶、辩论擂台、时光胶囊等「发现」页里的玩法页，目前点击只给提示
-- 桌面端宽屏双栏布局（安卓平板端有 `wideDetailSlide`，Web 版暂时只做单栏）
+- 桌面端宽屏双栏布局（安卓平板端有 `wideDetailSlide`，Web 版暂时只做单栏）——桌面版已单独做成 `desktop.html`，见下节
+
+## 桌面版 desktop.html
+
+`index.html` 是手机宽度的设备壳；`desktop.html` 是面向电脑的宽屏版（1440×900 三栏），单独一个文件，不依赖 `css/`、`js/`。
+
+- **布局**：左导轨 76（消息 / 广场 / 通讯录 / 发现 + 未读角标 + 深色开关）/ 中栏列表 348 / 主区弹性 + 右栏 300
+- **四个视图**：广场（帖子列表 → 正文阅读 + 评论）、消息（会话列表 + 聊天线程 + 群资料）、通讯录（字母索引 + 联系人 + 新朋友申请）、发现（主推横条 + 12 个入口 + 本周活动）
+- **深浅双主题**：右下角月亮图标切换，`[data-theme="dark"]` 覆盖 token，结构不变
+- **hash 入口**：`desktop.html#msg` / `#contacts` / `#explore` / `#dark`，方便截图与直接跳转
+- **配图**：`assets/feed/` 复用广场示例图，`assets/desktop/` 是另外四张校园实拍
+
+数据目前是页面内的示例数据；接后端时按上面同一套 `action` 协议替换，布局层不用改。
+
+```powershell
+python -m http.server 8899 --directory web
+# 打开 http://127.0.0.1:8899/desktop.html
+```
