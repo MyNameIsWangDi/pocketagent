@@ -631,6 +631,126 @@ class SocialRepository private constructor(context: Context) {
 
     fun clearNotifier() = notifier.clear()
 
+// ---------------------------------------------------------------- 校园食堂
+
+    suspend fun canteenHome(keyword: String = ""): Result<SocialCanteenHome> = runCatching {
+        json.decodeFromString<SocialCanteenHome>(
+            call("canteen.list", mapOf("keyword" to keyword.trim())).toString()
+        )
+    }
+
+    suspend fun canteenDetail(
+        canteenId: String,
+        floor: Int = 0,
+        sort: String = ""
+    ): Result<Pair<SocialCanteen, List<SocialDish>>> = runCatching {
+        val res = call(
+            "canteen.detail",
+            mapOf("canteenId" to canteenId, "floor" to floor, "sort" to sort)
+        )
+        val canteen = res.objOf<SocialCanteen>("canteen")
+            ?: throw SocialApi.ApiException("NO_CANTEEN", "食堂不存在或已下架")
+        canteen to res.listOf<SocialDish>("dishes")
+    }
+
+    suspend fun createCanteen(
+        name: String,
+        floors: Int,
+        location: String = ""
+    ): Result<SocialCanteen> = runCatching {
+        val res = call(
+            "canteen.create",
+            mapOf("name" to name.trim(), "floors" to floors, "location" to location.trim())
+        )
+        res.objOf<SocialCanteen>("canteen")
+            ?: throw SocialApi.ApiException("NO_CANTEEN", "食堂创建失败")
+    }
+
+    suspend fun dishList(
+        canteenId: String = "",
+        floor: Int = 0,
+        sort: String = "",
+        keyword: String = "",
+        limit: Int = 40
+    ): Result<List<SocialDish>> = runCatching {
+        call(
+            "dish.list",
+            mapOf(
+                "canteenId" to canteenId,
+                "floor" to floor,
+                "sort" to sort,
+                "keyword" to keyword.trim(),
+                "limit" to limit
+            )
+        ).listOf<SocialDish>("dishes")
+    }
+
+    /** 加菜时的实时查重：返回可能重复的已有菜品。 */
+    suspend fun dishLookup(canteenId: String, name: String): Result<List<SocialDish>> = runCatching {
+        call("dish.lookup", mapOf("canteenId" to canteenId, "name" to name.trim()))
+            .listOf<SocialDish>("matches")
+    }
+
+    suspend fun dishDetail(dishId: String): Result<SocialDishDetail> = runCatching {
+        json.decodeFromString<SocialDishDetail>(
+            call("dish.detail", mapOf("dishId" to dishId)).toString()
+        )
+    }
+
+    suspend fun createDish(
+        canteenId: String,
+        name: String,
+        floor: Int,
+        priceCents: Long,
+        stall: String = "",
+        tags: List<String> = emptyList(),
+        images: List<String> = emptyList()
+    ): Result<Pair<Boolean, SocialDish>> = runCatching {
+        val res = call(
+            "dish.create",
+            mapOf(
+                "canteenId" to canteenId,
+                "name" to name.trim(),
+                "floor" to floor,
+                "priceCents" to priceCents,
+                "stall" to stall.trim(),
+                "tags" to tags,
+                "images" to images
+            )
+        )
+        val created = res["created"]?.jsonPrimitive?.booleanOrNull ?: true
+        val dish = res.objOf<SocialDish>("dish")
+            ?: throw SocialApi.ApiException("NO_DISH", "菜品创建失败")
+        created to dish
+    }
+
+    suspend fun submitDishReview(
+        dishId: String,
+        score: Int,
+        text: String = "",
+        images: List<String> = emptyList()
+    ): Result<SocialDish> = runCatching {
+        val res = call(
+            "dish.review.submit",
+            mapOf("dishId" to dishId, "score" to score, "text" to text.trim(), "images" to images)
+        )
+        res.objOf<SocialDish>("dish")
+            ?: throw SocialApi.ApiException("NO_DISH", "点评失败")
+    }
+
+    suspend fun dishReviews(dishId: String, before: Long = 0L, limit: Int = 20): Result<List<SocialDishReview>> =
+        runCatching {
+            call(
+                "dish.review.list",
+                mapOf("dishId" to dishId, "before" to before, "limit" to limit)
+            ).listOf<SocialDishReview>("reviews")
+        }
+
+    suspend fun reportDish(dishId: String, reason: String): Result<Unit> = runCatching {
+        call("dish.report", mapOf("dishId" to dishId, "reason" to reason))
+        Unit
+    }
+
     companion object {
         @Volatile
         private var instance: SocialRepository? = null

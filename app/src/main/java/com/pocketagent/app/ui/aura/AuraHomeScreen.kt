@@ -260,6 +260,7 @@ fun AuraHomeScaffold(
     var auraTab by rememberSaveable { mutableIntStateOf(0) }
     var showAiSheet by remember { mutableStateOf(false) }
     var showProfileStory by remember { mutableStateOf(false) }
+    var showCanteen by remember { mutableStateOf(false) }
     var miniProgramRevealed by remember { mutableStateOf(false) }
     // 提到 tab 容器这一层，切 tab 再回来不会滚回顶部。
     val messagesListState = rememberLazyListState()
@@ -351,6 +352,7 @@ fun AuraHomeScaffold(
                     onSearchFeed = onSearchFeed,
                     onReportPost = onReportPost,
                     onOpenSchool = { onOpenRoute(ImRoute.SchoolBind) },
+                    onOpenCanteen = { showCanteen = true },
                     onOpenDiscoverLabel = onOpenDiscoverLabel,
                     discoverContent = {
                         AuraDiscoverPane(
@@ -476,6 +478,11 @@ fun AuraHomeScaffold(
                     showProfileStory = false
                 }
             )
+        }
+
+        // 广场「食堂美食」分类进入的食堂页，自带一层返回栈，不占用应用路由。
+        if (showCanteen) {
+            AuraCanteenHost(onClose = { showCanteen = false })
         }
     }
 }
@@ -615,6 +622,7 @@ private fun AuraSquarePane(
     ) -> Unit,
     onReportPost: (SocialPost, String) -> Unit,
     onOpenSchool: () -> Unit,
+    onOpenCanteen: () -> Unit,
     onOpenDiscoverLabel: (String) -> Unit,
     discoverContent: @Composable () -> Unit = {},
     onTip: (String) -> Unit
@@ -1187,7 +1195,9 @@ private fun AuraSquarePane(
                                 sortMode = it
                                 sortOpen = false
                             },
-                            onSelectCategory = { category = it },
+                            onSelectCategory = { picked ->
+                                if (picked == "食堂美食") onOpenCanteen() else category = picked
+                            },
                             scope = squareScope,
                             schoolBound = schoolBound,
                             schoolName = schoolName,

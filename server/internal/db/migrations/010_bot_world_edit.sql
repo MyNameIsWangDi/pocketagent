@@ -1,0 +1,8 @@
+-- 机器人世界：创建时可选身份类型；聊天中可动态改写穿搭/随身物品/心情/当前场景
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS world_archetype TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE bot_world_days ADD COLUMN IF NOT EXISTS scene_activity TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_world_days ADD COLUMN IF NOT EXISTS scene_place TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_world_days ADD COLUMN IF NOT EXISTS scene_detail TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_world_days ADD COLUMN IF NOT EXISTS scene_until INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bot_world_days ADD COLUMN IF NOT EXISTS scene_phone INTEGER NOT NULL DEFAULT 2;

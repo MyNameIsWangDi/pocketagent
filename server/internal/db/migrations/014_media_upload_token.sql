@@ -1,0 +1,1 @@
+ALTER TABLE media_files ADD COLUMN IF NOT EXISTS upload_token TEXT NOT NULL DEFAULT '';
