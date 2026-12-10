@@ -261,6 +261,7 @@ fun AuraHomeScaffold(
     var showAiSheet by remember { mutableStateOf(false) }
     var showProfileStory by remember { mutableStateOf(false) }
     var showCanteen by remember { mutableStateOf(false) }
+    var showSidePanel by remember { mutableStateOf(false) }
     var miniProgramRevealed by remember { mutableStateOf(false) }
     // 提到 tab 容器这一层，切 tab 再回来不会滚回顶部。
     val messagesListState = rememberLazyListState()
@@ -288,11 +289,31 @@ fun AuraHomeScaffold(
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(aura.bg)
+    // 右侧推入式侧栏：整块主页跟着手指左移，面板从右边被推上来。
+    AuraRightPushDrawer(
+        open = showSidePanel,
+        onOpenChange = { showSidePanel = it },
+        modifier = modifier,
+        panel = { closePanel ->
+            AuraSidePanel(
+                me = me,
+                friendCount = friends.size,
+                favoriteCount = favoriteCount,
+                visitorCount = visitors.size,
+                unreadTotal = unreadTotal,
+                onClose = closePanel,
+                onOpenRoute = onOpenRoute,
+                onOpenCanteen = { showCanteen = true },
+                onOpenScan = onOpenScan,
+                onOpenAiChat = onOpenAiChat
+            )
+        }
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(aura.bg)
+        ) {
         AuraPageGlow(Modifier.matchParentSize())
         AnimatedContent(
             targetState = auraTab,
@@ -483,6 +504,10 @@ fun AuraHomeScaffold(
         // 广场「食堂美食」分类进入的食堂页，自带一层返回栈，不占用应用路由。
         if (showCanteen) {
             AuraCanteenHost(onClose = { showCanteen = false })
+        }
+
+        // 最后注册，返回键优先收起侧栏。
+        BackHandler(enabled = showSidePanel) { showSidePanel = false }
         }
     }
 }
