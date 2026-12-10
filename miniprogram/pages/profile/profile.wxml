@@ -1,0 +1,63 @@
+<view class="page">
+  <view class="hero">
+    <image wx:if="{{me.avatarUrl}}" class="avatar-img big" src="{{me.avatarUrl}}" mode="aspectFill" />
+    <view wx:else class="avatar big" style="background: linear-gradient(135deg, {{from}}, {{to}})">
+      {{avatarText}}
+    </view>
+    <view class="grow">
+      <view class="nick">{{me.nickName || '未登录'}}</view>
+      <view class="sig">{{me.signature || '还没有签名'}}</view>
+      <view class="tags">
+        <text wx:if="{{me.schoolName}}" class="chip">{{me.schoolName}}</text>
+        <text wx:if="{{me.department}}" class="chip gray">{{me.department}}</text>
+        <text wx:if="{{me.grade}}" class="chip gray">{{me.grade}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="stats card">
+    <view class="stat">
+      <text class="num">{{postCount}}</text>
+      <text class="label">动态</text>
+    </view>
+    <view class="divider"></view>
+    <view class="stat">
+      <text class="num">{{favoriteCount}}</text>
+      <text class="label">收藏</text>
+    </view>
+    <view class="divider"></view>
+    <view class="stat">
+      <text class="num">{{me.creditLevel || '—'}}</text>
+      <text class="label">信用</text>
+    </view>
+  </view>
+
+  <view class="card menu">
+    <view class="row line" bindtap="goPublish">
+      <text>发布动态</text><text class="arrow">›</text>
+    </view>
+    <view class="row line" bindtap="openFavorites">
+      <text>我的收藏</text><text class="arrow">›</text>
+    </view>
+    <view class="row line" bindtap="editProfile">
+      <text>编辑资料</text><text class="arrow">›</text>
+    </view>
+    <view class="row line" bindtap="aboutServer">
+      <text>服务器</text><text class="muted small">{{server}}</text>
+    </view>
+    <view class="row line" bindtap="logout">
+      <text style="color: #F25C54">退出登录</text><text class="arrow">›</text>
+    </view>
+  </view>
+
+  <view class="section-title">我的动态</view>
+  <post-card
+    wx:for="{{posts}}"
+    wx:key="id"
+    post="{{item}}"
+    bind:open="openPost"
+    bind:like="toggleLike"
+    bind:comment="openPost"
+  />
+  <view wx:if="{{loaded && posts.length === 0}}" class="empty" style="padding: 60rpx 0">还没有发过动态</view>
+</view>

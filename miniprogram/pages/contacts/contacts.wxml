@@ -1,0 +1,37 @@
+<view class="page">
+  <view class="tabs">
+    <view class="tab {{tab === 'friend' ? 'on' : ''}}" data-tab="friend" bindtap="switchTab">好友 {{friends.length}}</view>
+    <view class="tab {{tab === 'group' ? 'on' : ''}}" data-tab="group" bindtap="switchTab">群聊 {{groups.length}}</view>
+  </view>
+
+  <view wx:if="{{tab === 'friend'}}">
+    <view wx:if="{{friends.length === 0 && !loading}}" class="empty">{{error || '还没有好友'}}</view>
+    <view wx:for="{{friends}}" wx:key="uid" class="item">
+      <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
+      <view wx:else class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})">
+        {{item.avatarText}}
+      </view>
+      <view class="grow info">
+        <view class="name">{{item.nickName}}</view>
+        <view class="sub ellipsis">{{item.signature || item.department || '这个同学很神秘'}}</view>
+      </view>
+      <view class="chat-btn" catchtap="chatWith" data-uid="{{item.uid}}">发消息</view>
+    </view>
+  </view>
+
+  <view wx:else>
+    <view wx:if="{{groups.length === 0 && !loading}}" class="empty">还没有加入群聊</view>
+    <view wx:for="{{groups}}" wx:key="id" class="item" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="openChat">
+      <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
+      <view wx:else class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})">
+        {{item.avatarText}}
+      </view>
+      <view class="grow info">
+        <view class="name">{{item.name}}</view>
+        <view class="sub">{{item.memberCount}} 人 · {{item.lastText || '暂无消息'}}</view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="loading">加载中…</view>
+</view>

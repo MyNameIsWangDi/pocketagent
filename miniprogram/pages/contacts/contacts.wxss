@@ -1,0 +1,55 @@
+.tabs {
+  display: flex;
+  gap: 16rpx;
+  padding: 18rpx 24rpx 22rpx;
+}
+
+.tab {
+  height: 62rpx;
+  padding: 0 28rpx;
+  border-radius: 999rpx;
+  background: #fff;
+  font-size: 26rpx;
+  color: #646B76;
+  line-height: 62rpx;
+}
+
+.tab.on {
+  background: #111418;
+  color: #fff;
+  font-weight: 600;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  padding: 22rpx 26rpx;
+  background: #fff;
+  margin-bottom: 2rpx;
+}
+
+.info {
+  margin-left: 20rpx;
+}
+
+.name {
+  font-size: 29rpx;
+  font-weight: 600;
+}
+
+.sub {
+  margin-top: 6rpx;
+  font-size: 23rpx;
+  color: #646B76;
+  max-width: 420rpx;
+}
+
+.chat-btn {
+  padding: 0 24rpx;
+  height: 60rpx;
+  line-height: 60rpx;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+  color: #007A52;
+  background: rgba(0, 184, 124, 0.1);
+}
