@@ -76,6 +76,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	r.Put("/media/upload/{id}", a.receiveMedia)
 	r.Post("/social", a.handleSocial)
 	r.Options("/social", a.preflight)
+	a.mountAdmin(r)
 	a.router = r
 	return a, nil
 }
