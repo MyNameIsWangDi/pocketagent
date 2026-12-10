@@ -1,0 +1,111 @@
+.login {
+  min-height: 100vh;
+  padding: 160rpx 48rpx 60rpx;
+  background: linear-gradient(180deg, #E9F7F1 0%, #F0F3F9 46%);
+}
+
+.brand {
+  text-align: center;
+  margin-bottom: 64rpx;
+}
+
+.logo {
+  width: 132rpx;
+  height: 132rpx;
+  margin: 0 auto 26rpx;
+  border-radius: 40rpx;
+  background: linear-gradient(135deg, #00B87C, #0E9F6E);
+  color: #fff;
+  font-size: 64rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 20rpx 44rpx rgba(0, 184, 124, 0.28);
+}
+
+.title {
+  font-size: 42rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+}
+
+.slogan {
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  color: #646B76;
+}
+
+.form {
+  padding: 32rpx 32rpx 36rpx;
+}
+
+.tabs {
+  display: flex;
+  gap: 40rpx;
+  margin-bottom: 24rpx;
+}
+
+.tab {
+  font-size: 30rpx;
+  color: #9AA1AC;
+  padding: 8rpx 0;
+  position: relative;
+}
+
+.tab.on {
+  color: #111418;
+  font-weight: 600;
+}
+
+.tab.on::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 34rpx;
+  height: 6rpx;
+  margin-left: -17rpx;
+  border-radius: 999rpx;
+  background: #00B87C;
+}
+
+.field {
+  margin-top: 20rpx;
+}
+
+.label {
+  font-size: 24rpx;
+  color: #646B76;
+}
+
+.input {
+  margin-top: 10rpx;
+  height: 92rpx;
+  padding: 0 22rpx;
+  border-radius: 22rpx;
+  background: #F4F6FA;
+  font-size: 30rpx;
+}
+
+.ph {
+  color: #A8AEB8;
+}
+
+.btn-primary {
+  margin-top: 32rpx;
+}
+
+.hint {
+  margin-top: 22rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: #9AA1AC;
+}
+
+.server {
+  margin-top: 60rpx;
+  text-align: center;
+  font-size: 21rpx;
+  color: #A8AEB8;
+}

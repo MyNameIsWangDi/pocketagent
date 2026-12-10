@@ -1,0 +1,29 @@
+<view class="page">
+  <scroll-view class="tabs" scroll-x enable-flex show-scrollbar="{{false}}">
+    <view
+      wx:for="{{categories}}"
+      wx:key="*this"
+      class="tab {{item === category ? 'on' : ''}}"
+      data-cat="{{item}}"
+      bindtap="pickCategory"
+    >{{item}}</view>
+  </scroll-view>
+
+  <view wx:if="{{posts.length === 0 && !loading}}" class="empty">
+    {{error || '这里还没有内容，点右下角发第一条'}}
+  </view>
+
+  <post-card
+    wx:for="{{posts}}"
+    wx:key="id"
+    post="{{item}}"
+    bind:open="openPost"
+    bind:like="toggleLike"
+    bind:comment="openPost"
+  />
+
+  <view wx:if="{{loading}}" class="loading">加载中…</view>
+  <view wx:if="{{!loading && posts.length && !hasMore}}" class="loading">没有更多了</view>
+
+  <view class="fab" bindtap="goPublish">＋</view>
+</view>

@@ -1,0 +1,42 @@
+.page {
+  padding-top: 8rpx;
+}
+
+.tabs {
+  white-space: nowrap;
+  padding: 12rpx 24rpx 18rpx;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  height: 62rpx;
+  padding: 0 26rpx;
+  margin-right: 14rpx;
+  border-radius: 999rpx;
+  background: #fff;
+  font-size: 26rpx;
+  color: #646B76;
+}
+
+.tab.on {
+  background: #111418;
+  color: #fff;
+  font-weight: 600;
+}
+
+.fab {
+  position: fixed;
+  right: 36rpx;
+  bottom: 56rpx;
+  width: 108rpx;
+  height: 108rpx;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #00B87C, #0E9F6E);
+  color: #fff;
+  font-size: 52rpx;
+  line-height: 100rpx;
+  text-align: center;
+  box-shadow: 0 16rpx 36rpx rgba(0, 184, 124, 0.36);
+  z-index: 20;
+}
