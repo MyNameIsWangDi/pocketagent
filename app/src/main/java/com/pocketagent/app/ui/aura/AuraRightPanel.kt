@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -136,13 +137,14 @@ fun AuraRightPushDrawer(
             }
         }
 
-        // 面板在下层：内容左移后右侧露出它。
+        // 面板在下层：内容左移后右侧露出它。面板上也能往右拖收回。
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
                 .width(with(density) { panelPx.toDp() })
                 .graphicsLayer { translationX = panelPx * (1f - progress) }
+                .auraDrawerDrag(panelPx, { progress }, onDrag, { dragging = it }, settle)
         ) {
             panel { settle(false) }
         }
@@ -161,21 +163,45 @@ fun AuraRightPushDrawer(
             content()
 
             if (!open) {
+                // 40dp 的拖拽带跨越系统边缘手势区，点一下把手也能直接展开。
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
-                        .width(16.dp)
+                        .width(40.dp)
                         .auraDrawerDrag(panelPx, { progress }, onDrag, { dragging = it }, settle),
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.BottomEnd
                 ) {
                     Box(
-                        Modifier
-                            .width(3.dp)
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(aura.sub.copy(alpha = 0.28f))
-                    )
+                        modifier = Modifier
+                            .padding(bottom = 120.dp)
+                            .width(26.dp)
+                            .height(58.dp)
+                            .shadow(
+                                elevation = 8.dp,
+                                shape = RoundedCornerShape(topStart = 15.dp, bottomStart = 15.dp),
+                                clip = false
+                            )
+                            .clip(RoundedCornerShape(topStart = 15.dp, bottomStart = 15.dp))
+                            .background(aura.card)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) { settle(true) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            repeat(3) {
+                                Box(
+                                    Modifier
+                                        .size(3.dp)
+                                        .clip(CircleShape)
+                                        .background(aura.sub.copy(alpha = 0.5f))
+                                )
+                                if (it < 2) Spacer(Modifier.height(3.dp))
+                            }
+                        }
+                    }
                 }
             }
         }
