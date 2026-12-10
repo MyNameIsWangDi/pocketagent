@@ -1,0 +1,50 @@
+<view class="post card" bindtap="onTap">
+  <view class="head">
+    <image wx:if="{{vm.avatarUrl}}" class="avatar-img" src="{{vm.avatarUrl}}" mode="aspectFill" />
+    <view wx:else class="avatar" style="background: linear-gradient(135deg, {{vm.colorFrom}}, {{vm.colorTo}})">
+      {{vm.avatarText}}
+    </view>
+    <view class="grow head-text">
+      <view class="row">
+        <text class="name ellipsis">{{vm.authorName}}</text>
+        <text wx:if="{{vm.schoolName}}" class="badge">{{vm.schoolName}}</text>
+      </view>
+      <view class="row meta">
+        <text>{{vm.timeText}}</text>
+        <text wx:if="{{vm.campus}}"> · {{vm.campus}}</text>
+        <text wx:if="{{vm.recommend}}" class="reason"> · {{vm.recommend}}</text>
+      </view>
+    </view>
+    <text class="chip">{{vm.category}}</text>
+  </view>
+
+  <view wx:if="{{vm.text}}" class="body">{{vm.text}}</view>
+
+  <view wx:if="{{vm.images.length}}" class="grid grid-{{vm.gridClass}}">
+    <image
+      wx:for="{{vm.images}}"
+      wx:key="*this"
+      class="grid-item"
+      src="{{item}}"
+      mode="aspectFill"
+      data-index="{{index}}"
+      bindtap="onPreview"
+    />
+  </view>
+
+  <view wx:if="{{vm.productTitle}}" class="product">
+    <text class="product-title">{{vm.productTitle}}</text>
+    <text class="product-price">¥{{vm.productPrice}}</text>
+  </view>
+
+  <view class="foot">
+    <view class="act {{vm.liked ? 'on' : ''}}" catchtap="onLike">
+      <text class="act-icon">{{vm.liked ? '♥' : '♡'}}</text>
+      <text>{{vm.likeCount}}</text>
+    </view>
+    <view class="act" catchtap="onComment">
+      <text class="act-icon">💬</text>
+      <text>{{vm.commentCount}}</text>
+    </view>
+  </view>
+</view>

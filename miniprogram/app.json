@@ -1,0 +1,33 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/messages/messages",
+    "pages/contacts/contacts",
+    "pages/profile/profile",
+    "pages/login/login",
+    "pages/post/post",
+    "pages/publish/publish",
+    "pages/chat/chat"
+  ],
+  "window": {
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#F0F3F9",
+    "navigationBarTitleText": "PocketAgent",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F0F3F9"
+  },
+  "tabBar": {
+    "color": "#646B76",
+    "selectedColor": "#00B87C",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "广场" },
+      { "pagePath": "pages/messages/messages", "text": "消息" },
+      { "pagePath": "pages/contacts/contacts", "text": "通讯录" },
+      { "pagePath": "pages/profile/profile", "text": "我的" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}
