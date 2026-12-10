@@ -272,17 +272,19 @@ fun AuraHomeScaffold(
     BackHandler(enabled = auraTab != 0) { auraTab = 0 }
     BackHandler(enabled = showProfileStory) { showProfileStory = false }
 
+    // 切 tab 只做「数据太旧才补一次」的静默刷新，不要每次都拉：
+    // 每次切页都请求会在点击后立刻把列表整批换掉，看起来像卡顿，也白费流量。
     LaunchedEffect(auraTab) {
         if (auraTab != 0) miniProgramRevealed = false
         val now = System.currentTimeMillis()
         if (auraTab == 0 || auraTab == 1) {
-            if (now - lastFriendRefresh > 60_000) {
+            if (now - lastFriendRefresh > 5 * 60_000L) {
                 lastFriendRefresh = now
                 onRefreshFriends()
             }
         }
         if (auraTab == 2) {
-            if (now - lastFeedRefresh > 60_000) {
+            if (now - lastFeedRefresh > 5 * 60_000L) {
                 lastFeedRefresh = now
                 onRefreshFeed(false, false)
             }
@@ -315,15 +317,11 @@ fun AuraHomeScaffold(
                 .background(aura.bg)
         ) {
         AuraPageGlow(Modifier.matchParentSize())
-        AnimatedContent(
-            targetState = auraTab,
-            transitionSpec = {
-                fadeIn(androidx.compose.animation.core.tween(PocketMotion.itemFadeMs))
-                    .togetherWith(fadeOut(androidx.compose.animation.core.tween(PocketMotion.quickMs)))
-            },
-            label = "auraTabFade",
-            modifier = Modifier.fillMaxSize()
-        ) { target ->
+        // 切换 tab 不做整页淡入淡出：消息列表和广场 feed 都是重页面，
+        // AnimatedContent 会让两页同帧参与布局与绘制，中间还要插值 alpha，
+        // 一帧顶三帧，点击手感就是「卡一下」。直接换页，只保留底栏滑块动画。
+        Box(Modifier.fillMaxSize()) {
+            val target = auraTab
             tabStateHolder.SaveableStateProvider(target) {
             when (target) {
                 2 -> AuraSquarePane(
