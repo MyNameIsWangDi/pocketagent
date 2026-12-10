@@ -1,0 +1,60 @@
+.conv {
+  display: flex;
+  align-items: center;
+  padding: 22rpx 26rpx;
+  background: #fff;
+  margin-bottom: 2rpx;
+}
+
+.avatar-wrap {
+  position: relative;
+  margin-right: 20rpx;
+}
+
+.dot {
+  position: absolute;
+  top: -6rpx;
+  right: -8rpx;
+  min-width: 34rpx;
+  height: 34rpx;
+  padding: 0 8rpx;
+  border-radius: 999rpx;
+  background: #F25C54;
+  color: #fff;
+  font-size: 20rpx;
+  line-height: 34rpx;
+  text-align: center;
+}
+
+.conv-body {
+  padding-bottom: 4rpx;
+}
+
+.name {
+  font-size: 30rpx;
+  font-weight: 600;
+  max-width: 340rpx;
+}
+
+.tag {
+  margin-left: 10rpx;
+  padding: 0 10rpx;
+  height: 30rpx;
+  line-height: 30rpx;
+  border-radius: 8rpx;
+  font-size: 19rpx;
+  color: #6D5DFB;
+  background: rgba(109, 93, 251, 0.1);
+}
+
+.time {
+  font-size: 21rpx;
+  color: #9AA1AC;
+}
+
+.last {
+  margin-top: 8rpx;
+  font-size: 25rpx;
+  color: #646B76;
+  max-width: 480rpx;
+}

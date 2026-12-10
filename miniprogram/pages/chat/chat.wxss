@@ -1,0 +1,123 @@
+.chat {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: #F0F3F9;
+}
+
+.list {
+  flex: 1;
+  padding: 20rpx 24rpx;
+}
+
+.more {
+  text-align: center;
+  font-size: 22rpx;
+  color: #9AA1AC;
+  padding: 12rpx 0 22rpx;
+}
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: 22rpx;
+}
+
+.msg.me {
+  align-items: flex-end;
+}
+
+.sender {
+  font-size: 20rpx;
+  color: #9AA1AC;
+  margin: 0 0 6rpx 12rpx;
+}
+
+.bubble {
+  max-width: 520rpx;
+  padding: 18rpx 22rpx;
+  border-radius: 22rpx;
+  background: #fff;
+  font-size: 29rpx;
+  line-height: 1.5;
+  word-break: break-word;
+  box-shadow: 0 4rpx 16rpx rgba(17, 20, 24, 0.04);
+}
+
+.msg.me .bubble {
+  background: #00B87C;
+  color: #fff;
+}
+
+.bubble.recalled {
+  background: #E6EAF2;
+  color: #9AA1AC;
+  font-size: 24rpx;
+}
+
+.image-bubble {
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: none;
+}
+
+.bubble-img {
+  width: 360rpx;
+  border-radius: 20rpx;
+}
+
+.stamp {
+  margin-top: 6rpx;
+  font-size: 19rpx;
+  color: #A8AEB8;
+}
+
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));
+  background: #fff;
+  box-shadow: 0 -4rpx 20rpx rgba(17, 20, 24, 0.05);
+}
+
+.plus {
+  width: 68rpx;
+  height: 68rpx;
+  border-radius: 50%;
+  background: #F4F6FA;
+  color: #646B76;
+  font-size: 40rpx;
+  line-height: 62rpx;
+  text-align: center;
+}
+
+.input {
+  flex: 1;
+  height: 76rpx;
+  padding: 0 24rpx;
+  border-radius: 999rpx;
+  background: #F4F6FA;
+  font-size: 28rpx;
+}
+
+.ph {
+  color: #A8AEB8;
+}
+
+.send {
+  padding: 0 26rpx;
+  height: 76rpx;
+  line-height: 76rpx;
+  border-radius: 999rpx;
+  background: #E6EAF2;
+  color: #9AA1AC;
+  font-size: 26rpx;
+}
+
+.send.on {
+  background: #00B87C;
+  color: #fff;
+}

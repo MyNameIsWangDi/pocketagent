@@ -1,0 +1,29 @@
+<view class="chat">
+  <scroll-view
+    class="list"
+    scroll-y
+    scroll-into-view="{{anchor}}"
+    scroll-with-animation
+  >
+    <view wx:if="{{hasMore}}" class="more" bindtap="loadMore">查看更早消息</view>
+
+    <view wx:for="{{messages}}" wx:key="id" id="m{{item.id}}" class="msg {{item.fromMe ? 'me' : ''}}">
+      <view wx:if="{{!item.fromMe && item.showName}}" class="sender">{{item.senderName}}</view>
+      <view wx:if="{{item.kind === 'image' && item.imageUrl}}" class="bubble image-bubble">
+        <image class="bubble-img" src="{{item.imageUrl}}" mode="widthFix" bindtap="previewImage"
+               data-url="{{item.imageUrl}}" />
+      </view>
+      <view wx:else class="bubble {{item.recalled ? 'recalled' : ''}}">{{item.text}}</view>
+      <view class="stamp">{{item.timeText}}</view>
+    </view>
+
+    <view id="bottom" style="height: 8rpx"></view>
+  </scroll-view>
+
+  <view class="composer">
+    <view class="plus" bindtap="sendImage">＋</view>
+    <input class="input" value="{{draft}}" placeholder="发消息…" placeholder-class="ph"
+           confirm-type="send" bindinput="onDraft" bindconfirm="send" adjust-position />
+    <view class="send {{draft ? 'on' : ''}}" bindtap="send">发送</view>
+  </view>
+</view>
