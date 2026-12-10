@@ -1129,7 +1129,7 @@ private fun AuraSquarePane(
             },
             listState = pageListState,
             modifier = Modifier.weight(1f),
-            ringTop = 8.dp
+            indicatorBg = if (currentSection == 0) aura.bg else MediaTabBg
         ) {
         LazyColumn(
             state = pageListState,
