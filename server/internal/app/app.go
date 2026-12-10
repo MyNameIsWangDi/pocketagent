@@ -70,13 +70,18 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(45 * time.Second))
 	r.Get("/healthz", a.health)
 	r.Get("/media/{name}", a.serveMedia)
 	r.Put("/media/upload/{id}", a.receiveMedia)
-	r.Post("/social", a.handleSocial)
-	r.Options("/social", a.preflight)
-	a.mountAdmin(r)
+	// AI 网关要推 SSE，不能套 45 秒的整体超时；超时由每条路由自己的 TimeoutMS 控制。
+	r.Post("/ai/chat", a.handleAiChat)
+	r.Options("/ai/chat", a.preflight)
+	r.Group(func(gr chi.Router) {
+		gr.Use(middleware.Timeout(45 * time.Second))
+		gr.Post("/social", a.handleSocial)
+		gr.Options("/social", a.preflight)
+		a.mountAdmin(gr)
+	})
 	a.router = r
 	return a, nil
 }

@@ -33,8 +33,11 @@ var handlers = map[string]actionHandler{
 	"auth.deleteAccount":  (*requestContext).actDeleteAccount,
 	"auth.autoReply":      (*requestContext).actAutoReply,
 
-	"ai.post": (*requestContext).actAiPost,
-	"ai.bot":  (*requestContext).actAiBot,
+	"ai.post":   (*requestContext).actAiPost,
+	"ai.bot":    (*requestContext).actAiBot,
+	"ai.config": (*requestContext).actAiConfig,
+	"ai.usage":  (*requestContext).actAiUsage,
+	"ai.report": (*requestContext).actAiReport,
 
 	"bot.create":             (*requestContext).actBotCreate,
 	"bot.list":               (*requestContext).actBotList,

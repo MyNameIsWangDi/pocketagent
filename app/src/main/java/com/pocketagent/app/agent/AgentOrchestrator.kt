@@ -4,6 +4,7 @@ import com.pocketagent.app.agent.tools.AgentConversationContext
 import com.pocketagent.app.agent.tools.ToolRegistry
 import com.pocketagent.app.agent.tools.ToolResult
 import com.pocketagent.app.data.local.MessageEntity
+import com.pocketagent.app.data.local.attachedImagePaths
 import com.pocketagent.app.data.local.UsageRecordEntity
 import com.pocketagent.app.data.model.ApiProfile
 import com.pocketagent.app.data.model.AgentPersona
@@ -16,6 +17,7 @@ import com.pocketagent.app.data.remote.OpenAiClient
 import com.pocketagent.app.data.remote.StreamEvent
 import com.pocketagent.app.data.remote.ToolCallDto
 import com.pocketagent.app.data.repository.AgentRepository
+import com.pocketagent.app.data.repository.CompanionRepository
 import com.pocketagent.app.data.repository.ShortcutRepository
 import com.pocketagent.app.data.repository.ShortcutStep
 import com.pocketagent.app.data.repository.UsageRepository
@@ -70,7 +72,9 @@ class AgentOrchestrator(
     /** 用于把「进行中的计划」注入上下文，实现跨轮次续接。 */
     private val goals: com.pocketagent.app.data.repository.GoalRepository? = null,
     /** 流程钩子：允许用户用 JS 干预请求/响应/工具/循环 */
-    private val hooks: com.pocketagent.app.data.repository.AgentHookRepository? = null
+    private val hooks: com.pocketagent.app.data.repository.AgentHookRepository? = null,
+    /** 私有 AI 伙伴：成长阶段、语气和长期记忆注入主对话 */
+    private val companion: CompanionRepository? = null
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -119,10 +123,19 @@ class AgentOrchestrator(
         /** 响应档位：TURBO / FAST / EXPERT */
         speedMode: String = if (expertMode) "EXPERT" else "FAST",
         /** 本轮挂载的 skill 正文（已拼好的提示词片段），为空则不注入 */
-        skillPrompt: String = ""
+        skillPrompt: String = "",
+        /** 用户附加的本地图片路径列表（用于多模态看图） */
+        imagePaths: List<String> = emptyList(),
+        /** 功能位：区分 AI 对话 / 小程序生成 / 摘要等，用量统计按它分类 */
+        feature: String = "chat"
     ) {
-        val trimmed = userText.trim()
-        if (trimmed.isEmpty()) return
+        val cleanImages = imagePaths.filter { it.isNotBlank() }
+        val trimmed = userText.trim().ifEmpty {
+            if (cleanImages.size > 1) "请帮我看看这些图片"
+            else if (cleanImages.size == 1) "请帮我看看这张图片"
+            else ""
+        }
+        if (trimmed.isEmpty() && cleanImages.isEmpty()) return
 
         // 新的一轮对话：重置本会话 token 统计
         updateState(conversationId) {
@@ -143,7 +156,8 @@ class AgentOrchestrator(
             MessageEntity(
                 conversationId = conversationId,
                 role = "user",
-                content = trimmed
+                content = trimmed,
+                imagePathsJson = cleanImages.takeIf { it.isNotEmpty() }?.let { json.encodeToString(it) }
             )
         )
 
@@ -160,7 +174,8 @@ class AgentOrchestrator(
             expertMode = expertMode,
             expertMaxSteps = expertMaxSteps,
             planMode = planMode,
-            speedMode = speedMode
+            speedMode = speedMode,
+            feature = feature
         )
     }
 
@@ -185,7 +200,9 @@ class AgentOrchestrator(
         /** 响应档位：TURBO / FAST / EXPERT */
         speedMode: String = if (expertMode) "EXPERT" else "FAST",
         /** 本轮挂载的 skill 正文（已拼好的提示词片段），为空则不注入 */
-        skillPrompt: String = ""
+        skillPrompt: String = "",
+        /** 功能位：决定用量统计归到哪一类（chat / mini_app / summary …） */
+        feature: String = "chat"
     ) {
         AgentActionBus.begin(systemPrompt.ifBlank { profile.model }, conversationId)
 
@@ -201,6 +218,7 @@ class AgentOrchestrator(
                 enableDevice = enableDeviceTools,
                 enableCustom = enableCustomTools,
                 enableMcp = enableMcpTools,
+                enableCompanion = true,
                 allowedTools = persona?.allowedTools ?: emptySet(),
                 deniedTools = persona?.deniedTools ?: emptySet()
             )
@@ -218,8 +236,14 @@ class AgentOrchestrator(
         val brokenServers = mcpStatuses.filter { !it.connected }
         val connectedServers = mcpStatuses.filter { it.connected }
 
+        val companionPrompt = runCatching { companion?.promptBlock().orEmpty() }
+            .getOrDefault("")
         val effectivePrompt = buildString {
             append(systemPrompt)
+            if (companionPrompt.isNotBlank()) {
+                if (isNotEmpty()) append("\n\n")
+                append(companionPrompt)
+            }
 
             // 进行中的计划：跨轮次续接的关键。用户说「继续」时 AI 能接上原来的步骤。
             runCatching {
@@ -630,6 +654,7 @@ class AgentOrchestrator(
                 }
 
                 if (errorMessage != null) {
+                    val failureText = errorMessage ?: "未知错误"
                     // 网络类瞬时错误：自动重试，避免用户切后台时误报失败
                     if (errorIsTransient && step < maxSteps) {
                         updateState(conversationId) { it.copy(statusText = "网络波动，正在重试...") }
@@ -638,11 +663,11 @@ class AgentOrchestrator(
                         continue
                     }
                     // 上下文超限：压缩历史后重试一次
-                    val ctxOverflow = errorMessage.contains("context length", true) ||
-                        errorMessage.contains("context_length", true) ||
-                        errorMessage.contains("too long", true) ||
-                        errorMessage.contains("maximum context", true) ||
-                        errorMessage.contains("token limit", true)
+                    val ctxOverflow = failureText.contains("context length", true) ||
+                        failureText.contains("context_length", true) ||
+                        failureText.contains("too long", true) ||
+                        failureText.contains("maximum context", true) ||
+                        failureText.contains("token limit", true)
                     if (ctxOverflow && step < maxSteps && !ctxRetried) {
                         ctxRetried = true
                         // 收紧窗口：保留系统提示 + 最近 24 条（约原来的一半）
@@ -651,7 +676,7 @@ class AgentOrchestrator(
                         updateState(conversationId) { it.copy(statusText = "上下文过长，压缩后重试…") }
                         continue
                     }
-                    AgentActionBus.fail(errorMessage ?: "未知错误", conversationId = conversationId)
+                    AgentActionBus.fail(failureText, conversationId = conversationId)
                     repository.insertMessage(
                         MessageEntity(
                             conversationId = conversationId,
@@ -809,7 +834,8 @@ class AgentOrchestrator(
                             totalTokens = usage.totalTokens,
                             cachedTokens = usage.cachedTokens,
                             reasoningTokens = usage.reasoningTokens,
-                            conversationId = conversationId
+                            conversationId = conversationId,
+                            feature = feature
                         )
                     )
                 }
@@ -1073,6 +1099,7 @@ class AgentOrchestrator(
                                 enableDevice = enableDeviceTools,
                                 enableCustom = enableCustomTools,
                                 enableMcp = enableMcpTools,
+                                enableCompanion = true,
                                 allowedTools = persona?.allowedTools ?: emptySet(),
                                 deniedTools = persona?.deniedTools ?: emptySet()
                             )
@@ -1172,10 +1199,52 @@ class AgentOrchestrator(
         // 智能截断：直接 takeLast 会把 assistant(tool_calls) 与 tool 结果切散，
         // 导致 API 返回 400（tool 消息找不到对应的 tool_call）。这里按"轮"截断。
         val recent = trimHistorySafely(history, window)
+        // 为避免超长对话请求体过大，仅对最近 3 条含图用户消息注入完整 Base64 图像，更早的轮次保留文字占位说明
+        val visionMsgIds = recent
+            .filter { !it.isError && it.role == "user" && it.attachedImagePaths().isNotEmpty() }
+            .takeLast(3)
+            .map { it.id }
+            .toSet()
         for (msg in recent) {
             if (msg.isError) continue
             when (msg.role) {
-                "user" -> result.add(ChatMessageDto(role = "user", content = msg.content))
+                "user" -> {
+                    val imgs = msg.attachedImagePaths()
+                    if (imgs.isEmpty()) {
+                        result.add(ChatMessageDto(role = "user", content = msg.content))
+                    } else if (msg.id in visionMsgIds) {
+                        val dataUrls = imgs.mapNotNull { encodeImageAsDataUrl(it) }
+                        if (dataUrls.isEmpty()) {
+                            result.add(ChatMessageDto(role = "user", content = msg.content))
+                        } else {
+                            val parts = buildJsonArray {
+                                add(
+                                    buildJsonObject {
+                                        put("type", "text")
+                                        put("text", msg.content.ifBlank { "请帮我看看这张图片" })
+                                    }
+                                )
+                                dataUrls.forEach { dataUrl ->
+                                    add(
+                                        buildJsonObject {
+                                            put("type", "image_url")
+                                            put(
+                                                "image_url",
+                                                buildJsonObject {
+                                                    put("url", dataUrl)
+                                                }
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                            result.add(ChatMessageDto(role = "user", content = parts))
+                        }
+                    } else {
+                        val suffix = "\n[附带 ${imgs.size} 张历史图片]"
+                        result.add(ChatMessageDto(role = "user", content = msg.content + suffix))
+                    }
+                }
                 "assistant" -> {
                     val toolCalls = msg.toolCallsJson?.let { raw ->
                         runCatching { json.decodeFromString<List<ToolCallRecord>>(raw) }.getOrNull()
@@ -1213,6 +1282,49 @@ class AgentOrchestrator(
         }
         return result
     }
+
+    /** 将本地图片缩放至最长边 ≤ 1280px 并压缩为 JPEG Base64 Data URL，兼容 OpenAI Vision 标准协议。 */
+    private fun encodeImageAsDataUrl(path: String, maxDim: Int = 1280, quality: Int = 80): String? = runCatching {
+        val file = java.io.File(path)
+        if (!file.exists() || !file.isFile) return null
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > maxDim * 2 || bounds.outHeight / sample > maxDim * 2) {
+            sample *= 2
+        }
+        val decoded = android.graphics.BitmapFactory.decodeFile(
+            file.absolutePath,
+            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return null
+        val scaled = try {
+            val longest = maxOf(decoded.width, decoded.height)
+            if (longest > maxDim) {
+                val ratio = maxDim.toFloat() / longest.toFloat()
+                val w = (decoded.width * ratio).toInt().coerceAtLeast(1)
+                val h = (decoded.height * ratio).toInt().coerceAtLeast(1)
+                android.graphics.Bitmap.createScaledBitmap(decoded, w, h, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+        } catch (e: Throwable) {
+            decoded.recycle()
+            throw e
+        }
+        val bytes = try {
+            java.io.ByteArrayOutputStream().use { out ->
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+                out.toByteArray()
+            }
+        } finally {
+            scaled.recycle()
+        }
+        val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        "data:image/jpeg;base64,$b64"
+    }.getOrNull()
 
     private fun parseArgs(jsonText: String): Map<String, String> = runCatching {
         (json.parseToJsonElement(jsonText) as? JsonObject)?.mapValues { (_, v) ->

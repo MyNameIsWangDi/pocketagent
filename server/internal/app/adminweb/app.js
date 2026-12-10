@@ -11,6 +11,7 @@ const SECTIONS = [
   { id: 'schools', label: '学校', icon: '⌂' },
   { id: 'canteen', label: '食堂', icon: '◍' },
   { id: 'market', label: '集市', icon: '▦' },
+  { id: 'ai', label: 'AI 配置', icon: '✦' },
   { id: 'system', label: '系统', icon: '⚙' },
 ];
 
@@ -70,7 +71,7 @@ async function api(path, options) {
   const res = await fetch('/admin/api/' + path, init);
   let data = {};
   try { data = await res.json(); } catch (e) { data = {}; }
-  if (res.status === 401) {
+  if (res.status === 401 && path !== 'login' && path !== 'bootstrap') {
     state.me = null;
     showLogin();
     throw new Error('登录已失效');
@@ -113,6 +114,7 @@ function table(headers, rows) {
 }
 
 const cell = (html) => '<td>' + html + '</td>';
+const id0 = (btn) => btn.dataset.id || '';
 const cellNum = (html) => '<td class="num">' + html + '</td>';
 const cellActions = (html) => '<td class="actions">' + html + '</td>';
 
@@ -125,6 +127,11 @@ function showLogin(message) {
     '<p>' + (message ? esc(message) : '使用管理员账号登录') + '</p>' +
     '<div class="field"><label>账号</label><input type="text" id="account" autocomplete="username" required></div>' +
     '<div class="field"><label>密码</label><input type="password" id="password" autocomplete="current-password" required></div>' +
+    '<details class="bootstrap-box"><summary>首次开通后台</summary>' +
+    '<p>仅当系统还没有管理员时可用，开通码配置在服务器环境变量 <code>ADMIN_BOOTSTRAP_CODE</code>。</p>' +
+    '<div class="field"><label>开通码</label><input type="password" id="bootstrapCode" autocomplete="off"></div>' +
+    '<button class="primary" type="button" id="bootstrapBtn">开通并登录</button>' +
+    '</details>' +
     '<button class="primary" type="submit">登录</button>' +
     '</form></div>';
 
@@ -143,6 +150,29 @@ function showLogin(message) {
     } catch (err) {
       button.disabled = false;
       toast(err.message || '登录失败', true);
+    }
+  });
+
+  document.getElementById('bootstrapBtn').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const account = document.getElementById('account').value.trim();
+    const password = document.getElementById('password').value;
+    const code = document.getElementById('bootstrapCode').value.trim();
+    if (!account || !password || !code) {
+      toast('请填写账号、密码和开通码', true);
+      return;
+    }
+    button.disabled = true;
+    try {
+      await api('bootstrap', { method: 'POST', body: { account, password, code } });
+      const me = await api('me');
+      state.me = me;
+      renderShell();
+      navigate('overview');
+      toast('后台已开通');
+    } catch (err) {
+      button.disabled = false;
+      toast(err.message || '开通失败', true);
     }
   });
 }
@@ -305,6 +335,115 @@ document.addEventListener('click', async (event) => {
         route();
         return;
       }
+      case 'ai.provider.new':
+      case 'ai.provider.edit': {
+        const id = act === 'ai.provider.edit' ? id0(btn) : '';
+        const name = prompt('供应商名称（例如 DeepSeek）', '');
+        if (name === null || !name.trim()) return;
+        const baseUrl = prompt('Base URL（到 /v1 为止，例如 https://api.deepseek.com/v1）', '');
+        if (baseUrl === null || !baseUrl.trim()) return;
+        const apiKey = prompt(id ? 'API Key（留空表示不修改）' : 'API Key', '');
+        if (apiKey === null) return;
+        const timeout = prompt('超时毫秒', '120000');
+        if (timeout === null) return;
+        await api('ai/providers', {
+          method: 'POST',
+          body: { id, name: name.trim(), baseUrl: baseUrl.trim(), apiKey: apiKey.trim(), timeoutMs: Number(timeout) || 120000 },
+        });
+        toast('已保存');
+        route();
+        return;
+      }
+      case 'ai.provider.test': {
+        const r = await api('ai/test', { method: 'POST', body: { id: id0(btn) } });
+        toast(r.ok ? '连通正常（HTTP ' + r.status + '）' : '调用失败：' + (r.error || ''), !r.ok);
+        return;
+      }
+      case 'ai.provider.toggle':
+        await api('ai/providers/' + id0(btn) + '/toggle', { method: 'POST' });
+        route();
+        return;
+      case 'ai.provider.delete':
+        if (!confirm('删除供应商会连带删除它的模型和路由，确认？')) return;
+        await api('ai/providers/' + id0(btn), { method: 'DELETE' });
+        toast('已删除');
+        route();
+        return;
+      case 'ai.model.new':
+      case 'ai.model.edit': {
+        const id = act === 'ai.model.edit' ? id0(btn) : '';
+        const models = window.__aiModels || [];
+        const existing = models.find((m) => m.id === id);
+        const providerId = prompt(
+          '供应商 ID\n' + models.map((m) => m.provider + ' → ' + m.providerId).filter((v, i, a) => a.indexOf(v) === i).join('\n'),
+          existing ? existing.providerId : ''
+        );
+        if (providerId === null || !providerId.trim()) return;
+        const model = prompt('模型名（API 里的 model 字段）', existing ? existing.model : '');
+        if (model === null || !model.trim()) return;
+        const display = prompt('展示名（可空）', existing ? existing.displayName : '') || '';
+        const priceIn = prompt('输入单价（元 / 百万 token）', existing ? String(existing.priceIn) : '0');
+        if (priceIn === null) return;
+        const priceOut = prompt('输出单价（元 / 百万 token）', existing ? String(existing.priceOut) : '0');
+        if (priceOut === null) return;
+        await api('ai/models', {
+          method: 'POST',
+          body: {
+            id, providerId: providerId.trim(), model: model.trim(), displayName: display.trim(),
+            priceIn: Number(priceIn) || 0, priceOut: Number(priceOut) || 0,
+            priceCacheIn: existing ? existing.priceCacheIn : 0,
+          },
+        });
+        toast('已保存');
+        route();
+        return;
+      }
+      case 'ai.model.toggle':
+        await api('ai/models/' + id0(btn) + '/toggle', { method: 'POST' });
+        route();
+        return;
+      case 'ai.model.delete':
+        if (!confirm('删除模型会连带删除引用它的路由，确认？')) return;
+        await api('ai/models/' + id0(btn), { method: 'DELETE' });
+        toast('已删除');
+        route();
+        return;
+      case 'ai.route.edit': {
+        const feature = btn.dataset.feature;
+        const label = btn.dataset.label || feature;
+        const models = window.__aiModels || [];
+        const hint = models.map((m) => m.id + ' = ' + m.provider + ' / ' + m.model).join('\n');
+        const input = prompt(
+          '「' + label + '」按优先级填模型 ID，用逗号分隔（第一个失败自动降级到下一个）\n\n' + hint,
+          ''
+        );
+        if (input === null) return;
+        const chain = input.split(',').map((s) => s.trim()).filter(Boolean)
+          .map((modelId) => ({ modelId, temperature: 0.7, maxTokens: 0 }));
+        await api('ai/routes', { method: 'POST', body: { feature, chain } });
+        toast('已保存');
+        route();
+        return;
+      }
+      case 'ai.budget.new':
+      case 'ai.budget.edit': {
+        const id = act === 'ai.budget.edit' ? id0(btn) : '';
+        const scope = prompt('范围：global（全站） / user（单个用户）', 'global');
+        if (scope === null) return;
+        const target = scope === 'user' ? (prompt('用户 UID', '') || '') : '';
+        const limitTokens = prompt('每日 Token 上限（0 表示不限）', '0');
+        if (limitTokens === null) return;
+        const limitCost = prompt('每日费用上限（元，0 表示不限）', '0');
+        if (limitCost === null) return;
+        await api('ai/budgets', {
+          method: 'POST',
+          body: { id, scope: scope.trim() || 'global', target: target.trim(), period: 'day',
+            limitTokens: Number(limitTokens) || 0, limitCost: Number(limitCost) || 0, alertAt: 0.8 },
+        });
+        toast('已保存');
+        route();
+        return;
+      }
       default:
         return;
     }
@@ -454,7 +593,10 @@ sections.posts = {
       if (p.featured) status += ' ' + pill('加精', 'info');
 
       const actions =
-        (p.reviewStatus === 'pending' ? '<button data-act="post.action" data-op="approve" data-id="' + esc(p.id) + '">通过</button>' : '') +
+        (p.reviewStatus === 'pending'
+          ? '<button data-act="post.action" data-op="approve" data-id="' + esc(p.id) + '">通过</button>' +
+            '<button class="danger" data-act="post.action" data-op="reject" data-id="' + esc(p.id) + '">驳回</button>'
+          : '') +
         (p.deleted
           ? '<button data-act="post.action" data-op="restore" data-id="' + esc(p.id) + '">恢复</button>'
           : '<button class="danger" data-act="post.action" data-op="delete" data-id="' + esc(p.id) + '">下架</button>') +
@@ -521,7 +663,7 @@ sections.reports = {
     });
 
     main.innerHTML =
-      '<div class="page-head"><h2>举报</h2><span class="hint">统一收件箱：帖子 / 评论 / 菜品 / 用户</span></div>' +
+      '<div class="page-head"><h2>举报</h2><span class="hint">统一收件箱：帖子 / 评论 / 群聊 / 菜品 / 用户</span></div>' +
       '<div class="panel">' +
       '<div class="toolbar">' +
       '<select data-filter="reports">' +
@@ -534,6 +676,7 @@ sections.reports = {
       '<option value="">全部类型</option>' +
       '<option value="post"' + (st.type === 'post' ? ' selected' : '') + '>帖子</option>' +
       '<option value="comment"' + (st.type === 'comment' ? ' selected' : '') + '>评论</option>' +
+      '<option value="group"' + (st.type === 'group' ? ' selected' : '') + '>群聊</option>' +
       '<option value="dish"' + (st.type === 'dish' ? ' selected' : '') + '>菜品</option>' +
       '<option value="user"' + (st.type === 'user' ? ' selected' : '') + '>用户</option>' +
       '</select>' +
@@ -568,8 +711,8 @@ sections.identity = {
         ? '<button data-act="identity.review" data-op="approve" data-id="' + esc(v.id) + '">通过</button>' +
           '<button class="danger" data-act="identity.review" data-op="reject" data-id="' + esc(v.id) + '">驳回</button>'
         : '<span class="muted">' + esc(v.reason || '') + '</span>';
-      const photo = v.photoFileId
-        ? '<a href="/media/' + encodeURIComponent(v.photoFileId) + '" target="_blank" rel="noopener">证件</a>'
+      const photo = v.photoUrl
+        ? '<a href="' + esc(v.photoUrl) + '" target="_blank" rel="noopener">证件</a>'
         : '<span class="muted">无</span>';
       return [
         cell('<div>' + esc(v.realName) + '</div><div class="mono">' + esc(v.studentNo) + '</div>'),
@@ -736,6 +879,143 @@ sections.market = {
       table(['商品', '卖家', '价格', '分类', '状态', '时间', '操作'], rows) +
       pagerSimple('market') +
       '</div>';
+  },
+};
+
+/* ---------------------------------------------------------------- AI 配置 */
+
+function aiBarChart(series) {
+  if (!series || !series.length) return '<div class="empty">暂无数据</div>';
+  const max = Math.max(1, ...series.map((d) => Number(d.tokens || 0)));
+  const cols = series.map((d) => {
+    const h = Math.max(2, Math.round((Number(d.tokens || 0) / max) * 100));
+    const tip = esc(d.day) + ' · ' + num(d.tokens) + ' tokens · ' + num(d.calls) + ' 次 · ¥' +
+      Number(d.cost || 0).toFixed(3);
+    return '<div class="col"><div class="bars"><div class="bar" style="height:' + h +
+      '%" title="' + tip + '"></div></div><div class="lbl">' + esc(d.day) + '</div></div>';
+  }).join('');
+  return '<div class="chart">' + cols + '</div>' +
+    '<div class="legend"><span><i style="background:var(--brand)"></i>每日 Token（悬停看当天明细）</span></div>';
+}
+
+function ratioBar(tokens, total) {
+  const pct = total > 0 ? Math.round((Number(tokens || 0) / total) * 100) : 0;
+  return '<div style="display:flex;align-items:center;gap:8px">' +
+    '<div style="flex:1;height:6px;border-radius:3px;background:var(--bg)">' +
+    '<div style="width:' + pct + '%;height:6px;border-radius:3px;background:var(--brand)"></div></div>' +
+    '<span class="muted">' + pct + '%</span></div>';
+}
+
+sections.ai = {
+  async render(main) {
+    const [overview, providers, models, routes, budgets] = await Promise.all([
+      api('ai/overview'),
+      api('ai/providers'),
+      api('ai/models'),
+      api('ai/routes'),
+      api('ai/budgets'),
+    ]);
+    window.__aiModels = models.items || [];
+
+    const totalTokens = (overview.month && overview.month.tokens) || 0;
+    const card = (label, value, sub, cls) =>
+      '<div class="card' + (cls ? ' ' + cls : '') + '"><div class="k">' + label + '</div>' +
+      '<div class="v">' + value + '</div>' + (sub ? '<div class="s">' + sub + '</div>' : '') + '</div>';
+
+    const featureRows = (overview.byFeature || []).map((f) => [
+      cell(esc(f.label) + '<div class="mono">' + esc(f.feature) + '</div>'),
+      cellNum(num(f.tokens)),
+      cellNum(num(f.calls)),
+      cellNum('¥' + Number(f.cost || 0).toFixed(3)),
+      cell(ratioBar(f.tokens, totalTokens)),
+    ]);
+
+    const modelRows = (overview.byModel || []).map((m) => [
+      cell('<span class="mono">' + esc(m.model) + '</span>'),
+      cellNum(num(m.tokens)),
+      cellNum(num(m.calls)),
+      cellNum('¥' + Number(m.cost || 0).toFixed(3)),
+    ]);
+
+    const userRows = (overview.topUsers || []).map((u) => [
+      cell(esc(u.nick || u.uid) + '<div class="mono">' + esc(u.uid) + '</div>'),
+      cellNum(num(u.tokens)),
+      cellNum(num(u.calls)),
+      cellNum('¥' + Number(u.cost || 0).toFixed(3)),
+    ]);
+
+    const providerRows = providers.items.map((p) => [
+      cell(esc(p.name) + '<div class="mono">' + esc(p.kind) + '</div>'),
+      cell('<span class="mono">' + esc(p.baseUrl) + '</span>'),
+      cell(p.hasKey ? pill('已配置', 'ok') : pill('缺密钥', 'warn')),
+      cell(p.enabled ? pill('启用', 'ok') : pill('停用', '')),
+      cellActions(
+        '<button data-act="ai.provider.edit" data-id="' + esc(p.id) + '">编辑</button>' +
+        '<button data-act="ai.provider.test" data-id="' + esc(p.id) + '">测试</button>' +
+        '<button data-act="ai.provider.toggle" data-id="' + esc(p.id) + '">' + (p.enabled ? '停用' : '启用') + '</button>' +
+        '<button class="danger" data-act="ai.provider.delete" data-id="' + esc(p.id) + '">删除</button>'
+      ),
+    ]);
+
+    const modelRows2 = models.items.map((m) => [
+      cell('<span class="mono">' + esc(m.model) + '</span>' +
+        (m.displayName ? '<div class="muted">' + esc(m.displayName) + '</div>' : '')),
+      cell(esc(m.provider)),
+      cellNum('¥' + Number(m.priceIn || 0).toFixed(2) + ' / ¥' + Number(m.priceOut || 0).toFixed(2)),
+      cell(m.enabled ? pill('启用', 'ok') : pill('停用', '')),
+      cellActions(
+        '<button data-act="ai.model.edit" data-id="' + esc(m.id) + '">编辑</button>' +
+        '<button data-act="ai.model.toggle" data-id="' + esc(m.id) + '">' + (m.enabled ? '停用' : '启用') + '</button>' +
+        '<button class="danger" data-act="ai.model.delete" data-id="' + esc(m.id) + '">删除</button>'
+      ),
+    ]);
+
+    const routeRows = (routes.features || []).map((f) => {
+      const chain = (f.chain || []).map((c) =>
+        pill(c.displayName || c.model, 'info')).join(' ') || '<span class="muted">未配置</span>';
+      return [
+        cell(esc(f.label) + '<div class="mono">' + esc(f.feature) + '</div>'),
+        cell(chain),
+        cellActions('<button data-act="ai.route.edit" data-feature="' + esc(f.feature) +
+          '" data-label="' + esc(f.label) + '">设置模型链</button>'),
+      ];
+    });
+
+    const budgetRows = budgets.items.map((b) => [
+      cell(esc(b.scope) + (b.target ? '<div class="mono">' + esc(b.target) + '</div>' : '')),
+      cell(esc(b.period)),
+      cellNum(num(b.limitTokens)),
+      cellNum('¥' + Number(b.limitCost || 0).toFixed(2)),
+      cellActions('<button data-act="ai.budget.edit" data-id="' + esc(b.id) + '">编辑</button>'),
+    ]);
+
+    main.innerHTML =
+      '<div class="page-head"><h2>AI 配置</h2><span class="hint">供应商 / 模型单价 / 每个功能用哪个模型 / 每日用量</span></div>' +
+      '<div class="cards">' +
+      card('今日 Token', num(overview.today.tokens), num(overview.today.calls) + ' 次 · ¥' + Number(overview.today.cost || 0).toFixed(3)) +
+      card('7 天 Token', num(overview.week.tokens), '口径：输入+输出') +
+      card('30 天 Token', num(overview.month.tokens), num(overview.month.calls) + ' 次 · ¥' + Number(overview.month.cost || 0).toFixed(3)) +
+      card('估算占比', (Number(overview.estimatedRatio || 0) * 100).toFixed(1) + '%',
+        '供应商没回 usage 时的比例', Number(overview.estimatedRatio || 0) > 0.3 ? 'warn' : '') +
+      '</div>' +
+      '<div class="panel"><h3>每日用量（近 30 天）</h3>' + aiBarChart(overview.series || []) + '</div>' +
+      '<div class="panel"><h3>按功能</h3>' + table(['功能位', 'Token', '调用', '费用', '占比'], featureRows) + '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:18px">' +
+      '<div class="panel"><h3>按模型</h3>' + table(['模型', 'Token', '调用', '费用'], modelRows) + '</div>' +
+      '<div class="panel"><h3>用量 TOP 用户</h3>' + table(['用户', 'Token', '调用', '费用'], userRows) + '</div>' +
+      '</div>' +
+      '<div class="panel"><h3>供应商</h3>' +
+      '<div class="toolbar"><button class="primary" data-act="ai.provider.new">新增供应商</button>' +
+      '<span class="grow"></span><button data-act="refresh">刷新</button></div>' +
+      table(['名称', 'Base URL', '密钥', '状态', '操作'], providerRows) + '</div>' +
+      '<div class="panel"><h3>模型与单价（每百万 token）</h3>' +
+      '<div class="toolbar"><button class="primary" data-act="ai.model.new">新增模型</button></div>' +
+      table(['模型', '供应商', '输入 / 输出', '状态', '操作'], modelRows2) + '</div>' +
+      '<div class="panel"><h3>功能路由（按优先级降级）</h3>' +
+      table(['功能位', '模型链', '操作'], routeRows) + '</div>' +
+      '<div class="panel"><h3>预算与熔断</h3>' +
+      '<div class="toolbar"><button data-act="ai.budget.new">新增预算</button></div>' +
+      table(['范围', '周期', 'Token 上限', '费用上限', '操作'], budgetRows) + '</div>';
   },
 };
 

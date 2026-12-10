@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pocketagent.app.data.local.QuotaSettingEntity
 import com.pocketagent.app.data.local.UsageRecordEntity
+import com.pocketagent.app.data.model.AiFeature
 import com.pocketagent.app.data.model.ApiProfile
 import com.pocketagent.app.data.repository.UsageBucket
 import com.pocketagent.app.ui.MainViewModel
@@ -84,7 +85,7 @@ fun UsageScreen(
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
 
-    var range by remember { mutableIntStateOf(0) } // 0=今日小时 1=近7天
+    var range by remember { mutableIntStateOf(1) } // 0=今日小时 1=近7天 2=近30天
     var editingQuota by remember { mutableStateOf<ApiProfile?>(null) }
 
     LaunchedEffect(Unit) { viewModel.refreshUsage() }
@@ -227,12 +228,14 @@ fun UsageScreen(
                     UsageStatCard(
                         modifier = Modifier.weight(1f),
                         label = "今日消耗",
-                        value = formatTokens(overview.todayTokens)
+                        value = formatTokens(overview.todayTokens),
+                        sub = "${overview.todayRequests} 次调用"
                     )
                     UsageStatCard(
                         modifier = Modifier.weight(1f),
                         label = "本月消耗",
-                        value = formatTokens(overview.monthTokens)
+                        value = formatTokens(overview.monthTokens),
+                        sub = "${overview.monthRequests} 次调用"
                     )
                 }
             }
@@ -396,7 +399,7 @@ fun UsageScreen(
                                     .padding(3.dp),
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                listOf("今日小时", "近 7 天").forEachIndexed { index, label ->
+                                listOf("今日", "近 7 天", "近 30 天").forEachIndexed { index, label ->
                                     Surface(
                                         shape = RoundedCornerShape(7.dp),
                                         color = if (range == index) extra.cardElevated else Color.Transparent,
@@ -419,9 +422,74 @@ fun UsageScreen(
 
                         Spacer(Modifier.height(14.dp))
 
-                        val buckets: List<UsageBucket> =
-                            if (range == 0) overview.hourlyToday else overview.daily7
+                        val buckets: List<UsageBucket> = when (range) {
+                            0 -> overview.hourlyToday
+                            2 -> overview.daily30
+                            else -> overview.daily7
+                        }
                         UsageBarChart(buckets = buckets)
+                    }
+                }
+            }
+
+            // ---- 按功能统计（哪里用了多少）
+            if (overview.featureBreakdown.isNotEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = extra.cardElevated,
+                        border = BorderStroke(1.dp, extra.borderSubtle),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text("按功能统计", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "这部分告诉你 token 花在哪：每个 AI 功能分别用了多少",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            overview.featureBreakdown.forEach { (label, tokens, calls) ->
+                                val ratio = if (overview.totalTokens > 0)
+                                    tokens.toFloat() / overview.totalTokens.toFloat() else 0f
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1
+                                        )
+                                        Spacer(Modifier.height(3.dp))
+                                        QuotaProgressBar(
+                                            used = tokens,
+                                            total = overview.totalTokens,
+                                            heightDp = 6
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = formatTokens(tokens),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = " ${(ratio * 100).toInt()}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = "$calls 次调用",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -548,7 +616,7 @@ private fun UsageMiniTile(
 }
 
 @Composable
-private fun UsageStatCard(modifier: Modifier, label: String, value: String) {
+private fun UsageStatCard(modifier: Modifier, label: String, value: String, sub: String = "") {
     val extra = LocalPocketColors.current
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -568,6 +636,13 @@ private fun UsageStatCard(modifier: Modifier, label: String, value: String) {
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
+            if (sub.isNotBlank()) {
+                Text(
+                    sub,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -592,7 +667,8 @@ private fun UsageRecordRow(record: UsageRecordEntity) {
                     style = MaterialTheme.typography.labelLarge
                 )
                 Text(
-                    text = "${fmt.format(Date(record.createdAt))} · ${record.providerName}",
+                    text = AiFeature.labelOf(record.feature) + " · " + fmt.format(Date(record.createdAt)) +
+                        " · " + record.providerName,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

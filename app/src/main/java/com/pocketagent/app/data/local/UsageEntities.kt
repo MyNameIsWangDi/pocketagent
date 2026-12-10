@@ -22,6 +22,8 @@ data class UsageRecordEntity(
     val cachedTokens: Int = 0,
     val reasoningTokens: Int = 0,
     val conversationId: Long = 0,
+    /** 功能位：chat / title / summary / translate / mini_app / moderation … */
+    val feature: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
 

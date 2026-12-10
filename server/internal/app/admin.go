@@ -2,13 +2,16 @@ package app
 
 import (
 	"context"
+	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -33,9 +36,11 @@ type adminHandler func(http.ResponseWriter, *http.Request, adminSession)
 func (a *App) mountAdmin(r chi.Router) {
 	r.Route("/admin", func(r chi.Router) {
 		r.Route("/api", func(api chi.Router) {
+			api.Post("/bootstrap", a.adminBootstrap)
 			api.Post("/login", a.adminLogin)
 			api.Post("/logout", a.adminRequire(a.adminLogout))
 			api.Get("/me", a.adminRequire(a.adminMe))
+			api.Get("/media/{id}", a.adminRequire(a.adminMedia))
 			api.Get("/overview", a.adminRequire(a.adminOverview))
 			api.Get("/users", a.adminRequire(a.adminUsers))
 			api.Post("/users/{id}/ban", a.adminRequire(a.adminBanUser))
@@ -57,6 +62,7 @@ func (a *App) mountAdmin(r chi.Router) {
 			api.Get("/feedback", a.adminRequire(a.adminFeedback))
 			api.Get("/audit", a.adminRequire(a.adminAudit))
 			api.Get("/usage", a.adminRequire(a.adminUsage))
+			a.mountAiAdmin(api)
 		})
 		r.Get("/*", a.adminAsset)
 	})
@@ -142,14 +148,93 @@ func (a *App) adminLogin(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "NO_ACCESS", "这个账号没有后台权限")
 		return
 	}
+	adminSetCookie(w, token, a.cfg.SessionDays)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"token":   token,
+		"uid":     uid,
+		"account": result["profile"],
+		"nick":    nick,
+	})
+}
+
+func adminSetCookie(w http.ResponseWriter, token string, sessionDays int) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     adminCookieName,
 		Value:    token,
 		Path:     "/admin",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		MaxAge:   int(a.cfg.SessionDays) * 24 * 3600,
+		MaxAge:   sessionDays * 24 * 3600,
 	})
+}
+
+// adminBootstrap 只在系统还没有管理员时开放，用环境变量里的开通码给已有账号提权。
+// 开通码不落库，开通成功后即使开通码泄漏也无法再次使用。
+func (a *App) adminBootstrap(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimSpace(a.cfg.AdminBootstrapCode)
+	if code == "" {
+		writeAPIError(w, http.StatusServiceUnavailable, "BOOTSTRAP_DISABLED", "未配置后台开通码")
+		return
+	}
+	body, ok := readAdminBody(w, r)
+	if !ok {
+		return
+	}
+	supplied := strings.TrimSpace(stringArg(body, "code"))
+	if subtle.ConstantTimeCompare([]byte(supplied), []byte(code)) != 1 {
+		writeAPIError(w, http.StatusForbidden, "BAD_BOOTSTRAP_CODE", "后台开通码不正确")
+		return
+	}
+
+	var admins int
+	if err := a.db.QueryRow(r.Context(), `SELECT COUNT(*) FROM users WHERE is_admin = TRUE`).Scan(&admins); err != nil {
+		slogAdmin("bootstrap count admins", err)
+		writeAPIError(w, http.StatusInternalServerError, "SERVER", "服务暂时不可用")
+		return
+	}
+	if admins > 0 {
+		writeAPIError(w, http.StatusConflict, "BOOTSTRAP_DONE", "后台已经开通过，请直接登录")
+		return
+	}
+
+	ctx := &requestContext{App: a, Ctx: r.Context(), Body: body, Remote: r.RemoteAddr}
+	result, err := ctx.actLogin()
+	if err != nil {
+		var ae *apiError
+		if errors.As(err, &ae) {
+			writeAPIError(w, http.StatusUnauthorized, ae.Reason, ae.Message)
+			return
+		}
+		slogAdmin("bootstrap login", err)
+		writeAPIError(w, http.StatusInternalServerError, "SERVER", "服务暂时不可用")
+		return
+	}
+	token, _ := result["token"].(string)
+	uid, _ := result["uid"].(string)
+	if token == "" || uid == "" {
+		writeAPIError(w, http.StatusUnauthorized, "NOT_LOGGED_IN", "账号或密码错误")
+		return
+	}
+	var nick string
+	tag, err := a.db.Exec(r.Context(),
+		`UPDATE users SET is_admin = TRUE, updated_at = $1 WHERE id = $2 AND is_admin = FALSE`,
+		nowMillis(), uid)
+	if err != nil {
+		_, _ = a.db.Exec(r.Context(), `DELETE FROM sessions WHERE token_hash = $1`, hashToken(token))
+		slogAdmin("bootstrap promote", err)
+		writeAPIError(w, http.StatusInternalServerError, "SERVER", "开通失败")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		_, _ = a.db.Exec(r.Context(), `DELETE FROM sessions WHERE token_hash = $1`, hashToken(token))
+		writeAPIError(w, http.StatusConflict, "BOOTSTRAP_DONE", "后台已经开通过，请直接登录")
+		return
+	}
+	_ = a.db.QueryRow(r.Context(), `SELECT nick_name FROM users WHERE id = $1`, uid).Scan(&nick)
+	adminSetCookie(w, token, a.cfg.SessionDays)
+	a.adminWriteAudit(r.Context(), adminSession{ID: uid, Account: stringArg(body, "account"), Nick: nick},
+		"admin.bootstrap", "user", uid, nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"token":   token,
@@ -180,6 +265,50 @@ func (a *App) adminMe(w http.ResponseWriter, r *http.Request, s adminSession) {
 		"account": s.Account,
 		"nick":    s.Nick,
 	})
+}
+
+// adminMedia 让管理员在后台内查看认证证件等私密媒体，不暴露公开直链。
+func (a *App) adminMedia(w http.ResponseWriter, r *http.Request, s adminSession) {
+	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	if id == "" || strings.Contains(id, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	var stored, ext, mime string
+	if err := a.db.QueryRow(r.Context(),
+		`SELECT path, ext, mime FROM media_files WHERE id = $1`, id,
+	).Scan(&stored, &ext, &mime); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	name := filepath.Base(stored)
+	if name == "" || name == "." || name == string(filepath.Separator) || strings.Contains(name, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	file, err := os.Open(filepath.Join(a.cfg.MediaDir, name))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	contentType := mediaContentTypes[strings.ToLower(strings.TrimPrefix(ext, "."))]
+	if contentType == "" {
+		contentType = mime
+	}
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Disposition", "inline")
+	http.ServeContent(w, r, name, info.ModTime(), file)
 }
 
 // ---------------------------------------------------------------- 静态资源
@@ -639,9 +768,9 @@ func (a *App) adminPostAction(w http.ResponseWriter, r *http.Request, s adminSes
 	case "reject":
 		query = `UPDATE posts SET review_status = 'rejected', review_reason = $1, updated_at = $3 WHERE id = $2`
 	case "delete":
-		query = `UPDATE posts SET deleted = TRUE, updated_at = $1 WHERE id = $2`
+		query = `UPDATE posts SET deleted = TRUE, review_reason = $1, updated_at = $3 WHERE id = $2`
 	case "restore":
-		query = `UPDATE posts SET deleted = FALSE, review_status = 'approved', updated_at = $1 WHERE id = $2`
+		query = `UPDATE posts SET deleted = FALSE, review_status = 'approved', review_reason = '', updated_at = $1 WHERE id = $2`
 	case "pin":
 		query = `UPDATE posts SET pinned = TRUE, updated_at = $1 WHERE id = $2`
 	case "unpin":
@@ -657,7 +786,7 @@ func (a *App) adminPostAction(w http.ResponseWriter, r *http.Request, s adminSes
 
 	var tag interface{ RowsAffected() int64 }
 	var err error
-	if action == "reject" {
+	if action == "reject" || action == "delete" {
 		tag, err = a.db.Exec(r.Context(), query, reason, id, now)
 	} else {
 		tag, err = a.db.Exec(r.Context(), query, now, id)
@@ -779,13 +908,18 @@ func (a *App) adminHandleReport(w http.ResponseWriter, r *http.Request, s adminS
 		switch targetType {
 		case "post":
 			_, _ = a.db.Exec(r.Context(),
-				`UPDATE posts SET deleted = TRUE, updated_at = $1 WHERE id = $2`, now, targetID)
+				`UPDATE posts SET deleted = TRUE, review_reason = $1, updated_at = $2 WHERE id = $3`,
+				note, now, targetID)
 		case "comment":
 			_, _ = a.db.Exec(r.Context(),
 				`UPDATE comments SET deleted = TRUE WHERE id = $1`, targetID)
 		case "dish":
 			_, _ = a.db.Exec(r.Context(),
 				`UPDATE dishes SET status = 'hidden' WHERE id = $1`, targetID)
+		case "group":
+			_, _ = a.db.Exec(r.Context(),
+				`UPDATE conversations SET discoverable = FALSE, updated_at = $1 WHERE id = $2`,
+				now, targetID)
 		}
 	}
 
@@ -831,6 +965,12 @@ func (a *App) adminIdentity(w http.ResponseWriter, r *http.Request, s adminSessi
 			slogAdmin("scan identity", err)
 			break
 		}
+		photoURL := ""
+		if photo != "" {
+			if mediaID := mediaIDFromURL(photo); mediaID != "" {
+				photoURL = "/admin/api/media/" + mediaID
+			}
+		}
 		items = append(items, map[string]any{
 			"id":          id,
 			"userId":      userID,
@@ -843,6 +983,7 @@ func (a *App) adminIdentity(w http.ResponseWriter, r *http.Request, s adminSessi
 			"campusRole":  role,
 			"enrollYear":  enrollYear,
 			"photoFileId": photo,
+			"photoUrl":    photoURL,
 			"status":      statusValue,
 			"reason":      reason,
 			"createdAt":   createdAt,
@@ -864,17 +1005,36 @@ func (a *App) adminReviewIdentity(w http.ResponseWriter, r *http.Request, s admi
 	reason := truncate(strings.TrimSpace(stringArg(body, "reason")), 200)
 	now := nowMillis()
 
+	var userID, schoolID, studentNo, department, currentStatus string
+	if err := a.db.QueryRow(r.Context(),
+		`SELECT user_id, school_id, student_no, department, status
+		 FROM identity_verifications WHERE id = $1`, id,
+	).Scan(&userID, &schoolID, &studentNo, &department, &currentStatus); err != nil {
+		writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "记录不存在")
+		return
+	}
+	if currentStatus != "pending" {
+		writeAPIError(w, http.StatusBadRequest, "DONE", "这条认证已经处理过了")
+		return
+	}
+	if approve {
+		var duplicate bool
+		_ = a.db.QueryRow(r.Context(), `
+			SELECT EXISTS(
+				SELECT 1 FROM identity_verifications
+				WHERE school_id = $1 AND LOWER(student_no) = LOWER($2)
+				  AND status = 'approved' AND id <> $3
+			)
+		`, schoolID, studentNo, id).Scan(&duplicate)
+		if duplicate {
+			writeAPIError(w, http.StatusConflict, "DUPLICATE_ID", "该证件已被其他账号认证")
+			return
+		}
+	}
+
 	status := "rejected"
 	if approve {
 		status = "approved"
-	}
-
-	var userID string
-	if err := a.db.QueryRow(r.Context(),
-		`SELECT user_id FROM identity_verifications WHERE id = $1`, id,
-	).Scan(&userID); err != nil {
-		writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "记录不存在")
-		return
 	}
 
 	tx, err := a.db.Begin(r.Context())
@@ -893,12 +1053,29 @@ func (a *App) adminReviewIdentity(w http.ResponseWriter, r *http.Request, s admi
 		writeAPIError(w, http.StatusInternalServerError, "SERVER", "审核失败")
 		return
 	}
-	if _, err := tx.Exec(r.Context(), `
-		UPDATE users SET identity_status = $1, identity_verified = $2, updated_at = $3 WHERE id = $4
-	`, status, approve, now, userID); err != nil {
-		slogAdmin("review identity user", err)
-		writeAPIError(w, http.StatusInternalServerError, "SERVER", "审核失败")
-		return
+	if approve {
+		if _, err := tx.Exec(r.Context(), `
+			UPDATE users
+			SET identity_status = 'approved', identity_verified = TRUE, school_verified = TRUE,
+			    department = CASE WHEN department = '' THEN $1 ELSE department END,
+			    updated_at = $2
+			WHERE id = $3
+		`, department, now, userID); err != nil {
+			slogAdmin("review identity user", err)
+			writeAPIError(w, http.StatusInternalServerError, "SERVER", "审核失败")
+			return
+		}
+	} else {
+		if _, err := tx.Exec(r.Context(), `
+			UPDATE users
+			SET identity_status = 'rejected', identity_verified = FALSE,
+			    school_verified = FALSE, updated_at = $1
+			WHERE id = $2
+		`, now, userID); err != nil {
+			slogAdmin("review identity user", err)
+			writeAPIError(w, http.StatusInternalServerError, "SERVER", "审核失败")
+			return
+		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "SERVER", "审核失败")

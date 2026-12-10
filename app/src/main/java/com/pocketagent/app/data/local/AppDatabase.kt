@@ -20,6 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         McpOAuthTokenEntity::class,
         AppShortcutEntity::class,
         MiniAppEntity::class,
+        MiniAppPageEntity::class,
         MiniAppStateEntity::class,
         MiniAppKvEntity::class,
         GoalEntity::class,
@@ -27,9 +28,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AgentHookEntity::class,
         SkillEntity::class,
         AppConnectorEntity::class,
-        AppConnectorTokenEntity::class
+        AppConnectorTokenEntity::class,
+        AiCompanionEntity::class,
+        AiCompanionMemoryEntity::class,
+        AiChatMemoryEntity::class,
+        AiConversationSummaryEntity::class,
+        AiCompanionEventEntity::class
     ],
-    version = 31,
+    version = 39,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -48,6 +54,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun agentHookDao(): AgentHookDao
     abstract fun skillDao(): SkillDao
     abstract fun appConnectorDao(): AppConnectorDao
+    abstract fun companionDao(): CompanionDao
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
@@ -681,6 +688,245 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 31 -> 32：私有的 AI 伙伴（形象、成长、记忆、成长记录）。 */
+        private val MIGRATION_31_32 = object : Migration(31, 32) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_companion` (
+                        `id` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `userCallName` TEXT NOT NULL,
+                        `level` INTEGER NOT NULL,
+                        `xp` INTEGER NOT NULL,
+                        `affinity` INTEGER NOT NULL,
+                        `style` TEXT NOT NULL,
+                        `streakDays` INTEGER NOT NULL,
+                        `lastChatAt` INTEGER NOT NULL,
+                        `lastActiveDay` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_companion_memories` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `companionId` INTEGER NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `pinned` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `lastUsedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ai_companion_memories_companionId` " +
+                        "ON `ai_companion_memories` (`companionId`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_companion_events` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `xp` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ai_companion_events_createdAt` " +
+                        "ON `ai_companion_events` (`createdAt`)"
+                )
+            }
+        }
+
+        /** 32 -> 33：伙伴外观主色。 */
+        private val MIGRATION_32_33 = object : Migration(32, 33) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `ai_companion` ADD COLUMN `theme` TEXT NOT NULL DEFAULT 'violet'"
+                )
+            }
+        }
+
+        /** 33 -> 34：按聊天隔离的 AI 记忆。 */
+        private val MIGRATION_33_34 = object : Migration(33, 34) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_chat_memories` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `convId` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `pinned` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `lastUsedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ai_chat_memories_convId` " +
+                        "ON `ai_chat_memories` (`convId`)"
+                )
+            }
+        }
+
+        /** 34 -> 35：记忆主题键/置信度/来源/过期状态，以及会话滚动摘要。 */
+        private val MIGRATION_34_35 = object : Migration(34, 35) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `ai_companion` ADD COLUMN `autoMemoryEnabled` INTEGER NOT NULL DEFAULT 1"
+                )
+
+                db.execSQL(
+                    "ALTER TABLE `ai_companion_memories` ADD COLUMN `key` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_companion_memories` ADD COLUMN `confidence` REAL NOT NULL DEFAULT 1.0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_companion_memories` ADD COLUMN `sourceMessageId` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_companion_memories` ADD COLUMN `sourceCreatedAt` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_companion_memories` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_companion_memories` ADD COLUMN `expiresAt` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_companion_memories` ADD COLUMN `status` TEXT NOT NULL DEFAULT 'active'"
+                )
+                db.execSQL(
+                    "UPDATE `ai_companion_memories` SET `updatedAt` = `createdAt` WHERE `updatedAt` = 0"
+                )
+
+                db.execSQL(
+                    "ALTER TABLE `ai_chat_memories` ADD COLUMN `key` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_chat_memories` ADD COLUMN `confidence` REAL NOT NULL DEFAULT 1.0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_chat_memories` ADD COLUMN `sourceMessageId` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_chat_memories` ADD COLUMN `sourceCreatedAt` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_chat_memories` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_chat_memories` ADD COLUMN `expiresAt` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `ai_chat_memories` ADD COLUMN `status` TEXT NOT NULL DEFAULT 'active'"
+                )
+                db.execSQL(
+                    "UPDATE `ai_chat_memories` SET `updatedAt` = `createdAt` WHERE `updatedAt` = 0"
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_conversation_summaries` (
+                        `convId` TEXT PRIMARY KEY NOT NULL,
+                        `summary` TEXT NOT NULL,
+                        `coveredUpTo` TEXT NOT NULL,
+                        `messageCount` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /**
+         * 35 -> 36：小程序升级为「项目」结构。
+         * 新增 manifest / version / icon / favorite，并建页面表；旧数据保留原样。
+         */
+        private val MIGRATION_35_36 = object : Migration(35, 36) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `mini_apps` ADD COLUMN `manifestJson` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `mini_apps` ADD COLUMN `version` TEXT NOT NULL DEFAULT '1.0.0'")
+                db.execSQL("ALTER TABLE `mini_apps` ADD COLUMN `icon` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `mini_apps` ADD COLUMN `favorite` INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `mini_app_pages` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `appId` INTEGER NOT NULL,
+                        `path` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `uiJson` TEXT NOT NULL,
+                        `jsCode` TEXT NOT NULL,
+                        `isHome` INTEGER NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_mini_app_pages_appId_path` " +
+                        "ON `mini_app_pages` (`appId`, `path`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_mini_app_pages_appId` " +
+                        "ON `mini_app_pages` (`appId`)"
+                )
+            }
+        }
+
+        /**
+         * 36 -> 37：主对话消息支持多模态图片附件（本地持久化路径列表 JSON）。
+         */
+        private val MIGRATION_36_37 = object : Migration(36, 37) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "messages", "imagePathsJson")) {
+                    db.execSQL("ALTER TABLE `messages` ADD COLUMN `imagePathsJson` TEXT")
+                }
+            }
+        }
+
+        /** 37 -> 38：星灵伙伴改为全站共同培养，本地增加公共态缓存字段。 */
+        private val MIGRATION_37_38 = object : Migration(37, 38) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "ai_companion", "totalXp")) {
+                    db.execSQL(
+                        "ALTER TABLE `ai_companion` ADD COLUMN `totalXp` INTEGER NOT NULL DEFAULT 0"
+                    )
+                }
+                if (!hasColumn(db, "ai_companion", "sharedVersion")) {
+                    db.execSQL(
+                        "ALTER TABLE `ai_companion` ADD COLUMN `sharedVersion` INTEGER NOT NULL DEFAULT 0"
+                    )
+                }
+                if (!hasColumn(db, "ai_companion", "lastBroadcastId")) {
+                    db.execSQL(
+                        "ALTER TABLE `ai_companion` ADD COLUMN `lastBroadcastId` INTEGER NOT NULL DEFAULT 0"
+                    )
+                }
+            }
+        }
+
+        /** 38 -> 39：用量记录增加功能位，用于「哪里用了多少」。 */
+        private val MIGRATION_38_39 = object : Migration(38, 39) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "usage_records", "feature")) {
+                    db.execSQL(
+                        "ALTER TABLE `usage_records` ADD COLUMN `feature` TEXT NOT NULL DEFAULT ''"
+                    )
+                }
+            }
+        }
+
         private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean {
             db.query("PRAGMA table_info(`$table`)").use { cursor ->
                 val nameIndex = cursor.getColumnIndex("name")
@@ -707,7 +953,9 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
                         MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
                         MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27,
-                        MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31
+                        MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31,
+                        MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35,
+                        MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39
                     )
                     .build()
                     .also { INSTANCE = it }

@@ -3,6 +3,7 @@ package com.pocketagent.app.data.repository
 import com.pocketagent.app.data.local.AppDatabase
 import com.pocketagent.app.data.local.QuotaSettingEntity
 import com.pocketagent.app.data.local.UsageRecordEntity
+import com.pocketagent.app.data.model.AiFeature
 import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -26,9 +27,14 @@ data class UsageOverview(
     val requestCount: Int = 0,
     val todayTokens: Long = 0,
     val monthTokens: Long = 0,
+    val todayRequests: Int = 0,
+    val monthRequests: Int = 0,
     val hourlyToday: List<UsageBucket> = emptyList(),
     val daily7: List<UsageBucket> = emptyList(),
-    val modelBreakdown: List<Pair<String, Long>> = emptyList()
+    val daily30: List<UsageBucket> = emptyList(),
+    val modelBreakdown: List<Pair<String, Long>> = emptyList(),
+    /** 功能位 → (中文名, token 数, 调用次数) */
+    val featureBreakdown: List<Triple<String, Long, Int>> = emptyList()
 )
 
 class UsageRepository(private val db: AppDatabase) {
@@ -95,6 +101,31 @@ class UsageRepository(private val db: AppDatabase) {
             .sortedByDescending { it.second }
             .take(5)
 
+        // 近 30 天分桶：柱子多，标签只留每 5 天一个，避免挤在一起
+        val monthly = (29 downTo 0).map { offset ->
+            val dayStart = startOfDay(now - offset * 86_400_000L)
+            val dayEnd = dayStart + 86_400_000L
+            val bucket = all.filter { it.createdAt in dayStart until dayEnd }
+            UsageBucket(
+                label = if (offset % 5 == 0) dayFmt.format(Date(dayStart)) else "",
+                startAt = dayStart,
+                promptTokens = bucket.sumOf { it.promptTokens.toLong() },
+                completionTokens = bucket.sumOf { it.completionTokens.toLong() }
+            )
+        }
+
+        // 按功能位统计：这才是「哪里用了多少」的答案
+        val byFeature = all.groupBy { it.feature }
+            .map { (feature, list) ->
+                val code = feature.ifBlank { "chat" }
+                Triple(
+                    AiFeature.labelOf(code),
+                    list.sumOf { it.totalTokens.toLong() },
+                    list.size
+                )
+            }
+            .sortedByDescending { it.second }
+
         return UsageOverview(
             totalTokens = all.sumOf { it.totalTokens.toLong() },
             promptTokens = all.sumOf { it.promptTokens.toLong() },
@@ -102,9 +133,13 @@ class UsageRepository(private val db: AppDatabase) {
             requestCount = all.size,
             todayTokens = todayRecords.sumOf { it.totalTokens.toLong() },
             monthTokens = monthRecords.sumOf { it.totalTokens.toLong() },
+            todayRequests = todayRecords.size,
+            monthRequests = monthRecords.size,
             hourlyToday = hourly,
             daily7 = daily,
-            modelBreakdown = byModel
+            daily30 = monthly,
+            modelBreakdown = byModel,
+            featureBreakdown = byFeature
         )
     }
 
