@@ -182,7 +182,7 @@ private const val BLUR_END = 0.55f
 private const val BLUR_MAX = 44f
 
 // ---- 收回段的滞后与过冲（参考稿逐帧量出来的） ----
-/** 封面收回时比内容晚收：约 2 帧（24fps）。 */
+/** 松手回弹时封面比内容晚落位：约 2 帧（24fps）。手指拖动时不滞后，保证跟手。 */
 private const val COVER_LAG_MS = 100
 /** 松手回弹允许越过静止位的最大比例：参考稿里约 9%，留到 12% 兜底。 */
 private const val OVERSHOOT_MAX = 0.12f
@@ -260,6 +260,7 @@ fun ExpandCoverProfilePage(
     val scope = rememberCoroutineScope()
     val avatar = rememberCoverAvatar(avatarUrl)
     val progress = remember { Animatable(0f) }
+    var dragging by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val u: Dp = maxWidth / REF_W
@@ -270,10 +271,11 @@ fun ExpandCoverProfilePage(
         val raw = progress.value
         // 内容位置跟手（线性），松手回弹时允许越过静止位一点（参考稿约 9% 过冲）。
         val contentP = raw.coerceIn(-OVERSHOOT_MAX, 1f)
-        // 封面自己有一条进度：展开时跟手，收回时滞后约 2 帧，所以收回时封面比内容晚收。
+        // 封面自己有一条进度：手指拖动时 1:1 跟手，只有松手回弹时才滞后约 2 帧，
+        // 所以收尾时封面比内容晚一点落位，但拖动过程中不会不跟手。
         val coverProgress = remember { Animatable(0f) }
-        LaunchedEffect(raw) {
-            if (raw >= coverProgress.value) {
+        LaunchedEffect(raw, dragging) {
+            if (dragging || raw >= coverProgress.value) {
                 coverProgress.snapTo(raw)
             } else {
                 coverProgress.animateTo(
@@ -283,9 +285,9 @@ fun ExpandCoverProfilePage(
             }
         }
         // 封面几何与配色都跟这条进度走：字压在封面上时永远要是白的。
-        // 往下拉时直接取 raw（跟手，不能等副作用那一帧），往回收时才用滞后的那条。
+        // 拖动或往下拉时直接取 raw（跟手，不能等副作用那一帧），松手回弹时才用滞后的那条。
         val lagged = coverProgress.value
-        val p = (if (raw >= lagged) raw else lagged).coerceIn(-OVERSHOOT_MAX, 1f)
+        val p = (if (dragging || raw >= lagged) raw else lagged).coerceIn(-OVERSHOOT_MAX, 1f)
 
         // 配色各自走自己的区间：标题先白、按钮底板后透、箭头最早变白。
         val titleMix = ramp(p, TITLE_COLOR_START, TITLE_COLOR_END)
@@ -314,9 +316,16 @@ fun ExpandCoverProfilePage(
                 }
                 .pointerInput(uPx) {
                     val maxDrag = CONTENT_TRAVEL * uPx
+                    // 自己累加目标值：snapTo 是异步的，每次都从 progress.value 现读会丢掉同一帧里的位移。
+                    var target = 0f
                     detectVerticalDragGestures(
-                        onDragStart = { scope.launch { progress.stop() } },
+                        onDragStart = {
+                            dragging = true
+                            target = progress.value
+                            scope.launch { progress.stop() }
+                        },
                         onDragEnd = {
+                            dragging = false
                             // 参考稿里封面是"按住才展开"：松手时过半身就保持展开，否则弹回头像。
                             scope.launch {
                                 if (progress.value >= 0.5f) {
@@ -337,6 +346,7 @@ fun ExpandCoverProfilePage(
                             }
                         },
                         onDragCancel = {
+                            dragging = false
                             scope.launch {
                                 progress.animateTo(
                                     0f,
@@ -349,8 +359,8 @@ fun ExpandCoverProfilePage(
                         },
                         onVerticalDrag = { change, dragAmount ->
                             change.consume()
-                            val next = (progress.value + dragAmount / maxDrag).coerceIn(0f, 1f)
-                            scope.launch { progress.snapTo(next) }
+                            target = (target + dragAmount / maxDrag).coerceIn(0f, 1f)
+                            scope.launch { progress.snapTo(target) }
                         }
                     )
                 }
