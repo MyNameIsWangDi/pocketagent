@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>默认头像设计预览</title>
+<style>
+  :root {
+    --bg: #f0f3f9;
+    --card: #fff;
+    --text: #111418;
+    --sub: #646b76;
+    --line: #e6eaf1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 20px 60px;
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--text);
+    background: var(--bg);
+  }
+  .wrap { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  .lead { color: var(--sub); margin: 0 0 26px; }
+  h2 { font-size: 15px; margin: 34px 0 4px; }
+  .note { color: var(--sub); font-size: 12.5px; margin: 0 0 16px; }
+  .panel {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 20px; padding: 22px; margin-bottom: 10px;
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-end; }
+  .cell { text-align: center; }
+  .cap { color: var(--sub); font-size: 11.5px; margin-top: 8px; }
+
+  /* ---------- 通用头像 ---------- */
+  .av {
+    position: relative; overflow: hidden;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 600;
+  }
+  /* 用户：左上柔光 + 右下体积光 */
+  .av::before {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(255,255,255,.20) 0%, rgba(255,255,255,.04) 55%, rgba(255,255,255,0) 100%);
+  }
+  .av .orb {
+    position: absolute; right: -30%; bottom: -36%;
+    width: 90%; height: 90%; border-radius: 50%;
+    background: rgba(255,255,255,.07);
+  }
+  .av .glyph { position: relative; z-index: 1; }
+
+  /* ---------- 群聊 ---------- */
+  .gv {
+    position: relative; overflow: hidden;
+    background: linear-gradient(135deg, #F5F8FC, #E3EAF4);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
+  .gv .tile {
+    position: relative; overflow: hidden; border-radius: inherit;
+  }
+  .gv .tile::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(255,255,255,.24), rgba(255,255,255,0) 60%);
+  }
+
+  /* ---------- 尺寸 ---------- */
+  .s88 { width: 88px; height: 88px; border-radius: 26px; font-size: 37px; padding: 17px; column-gap: 6px; row-gap: 6px; }
+  .s72 { width: 72px; height: 72px; border-radius: 22px; font-size: 30px; padding: 14px; column-gap: 5px; row-gap: 5px; }
+  .s52 { width: 52px; height: 52px; border-radius: 16px; font-size: 22px; padding: 10px; column-gap: 4px; row-gap: 4px; }
+  .s40 { width: 40px; height: 40px; border-radius: 12px; font-size: 17px; padding: 8px; column-gap: 3px; row-gap: 3px; }
+  .s52 .tile, .s40 .tile, .s72 .tile, .s88 .tile { border-radius: 10px; }
+  .s40 .tile { border-radius: 6px; }
+
+  /* ---------- 人形剪影 ---------- */
+  .person { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .person .head { width: 26%; height: 26%; border-radius: 50%; background: rgba(255,255,255,.95); }
+  .person .body {
+    width: 46%; height: 24%;
+    border-radius: 24px 24px 0 0;
+    background: rgba(255,255,255,.95);
+  }
+
+  .list { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .list:last-child { border-bottom: 0; }
+  .list .meta { flex: 1; min-width: 0; }
+  .list .name { font-size: 14px; }
+  .list .msg { color: var(--sub); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>默认头像：用户 / 群聊</h1>
+  <p class="lead">真实头像加载成功就盖在上面，这套只做兜底。所有圆形/圆角与尺寸都按组件里的比例换算，跟真机一致。</p>
+
+  <h2>用户默认头像</h2>
+  <p class="note">seed 决定配色（8 组）；上方 20% 柔光 + 右下 7% 体积光让纯色渐变有一点球感；首字白色 SemiBold。</p>
+  <div class="panel">
+    <div class="row" id="userRow"></div>
+  </div>
+
+  <h2>群聊默认头像</h2>
+  <p class="note">不显示文字，2×2 四色圆角拼块表达「多人」，四色由 seed 决定；底色是极浅冷灰，在会话列表里不抢眼。</p>
+  <div class="panel">
+    <div class="row" id="groupRow"></div>
+  </div>
+
+  <h2>无昵称兜底</h2>
+  <p class="note">昵称为空时画人形剪影，不再出现「?」。</p>
+  <div class="panel">
+    <div class="row" id="personRow"></div>
+  </div>
+
+  <h2>不同尺寸</h2>
+  <p class="note">52dp 会话列表 / 40dp 消息气泡旁 / 72dp 详情页 / 88dp 个人页。</p>
+  <div class="panel">
+    <div class="row" id="sizeRow"></div>
+  </div>
+
+  <h2>会话列表效果</h2>
+  <div class="panel" id="listBox"></div>
+</div>
+
+<script>
+const palettes = [
+  ['#6C7BFF', '#4356DC'],
+  ['#FF9A7A', '#FF6A4C'],
+  ['#5FC7A8', '#2E9C7E'],
+  ['#9A86FF', '#6553E0'],
+  ['#E8AC4A', '#D3742C'],
+  ['#55B7E3', '#2E86C8'],
+  ['#F083AC', '#D64E85'],
+  ['#8FB0C9', '#5C7A94']
+];
+
+const grad = (p) => `linear-gradient(135deg, ${p[0]}, ${p[1]})`;
+const hex = (p, alpha) => {
+  const c = p.replace('#', '');
+  const r = parseInt(c.slice(0, 2), 16), g = parseInt(c.slice(2, 4), 16), b = parseInt(c.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+};
+
+function userAvatar(seed, sizeClass, glyph) {
+  const p = palettes[Math.abs(seed) % palettes.length];
+  return `<div class="av ${sizeClass}" style="background:${grad(p)}">
+    <div class="orb"></div>
+    <span class="glyph">${glyph}</span>
+  </div>`;
+}
+
+function personAvatar(seed, sizeClass) {
+  const p = palettes[Math.abs(seed) % palettes.length];
+  return `<div class="av ${sizeClass} person" style="background:${grad(p)}">
+    <div class="orb"></div>
+    <div class="head"></div>
+    <div class="body"></div>
+  </div>`;
+}
+
+function groupAvatar(seed, sizeClass) {
+  const base = Math.abs(seed);
+  const picks = [0, 3, 5, 7].map((s) => palettes[(base + s) % palettes.length]);
+  const tiles = picks.map((p) => `<div class="tile" style="background:${grad(p)}"></div>`).join('');
+  return `<div class="gv ${sizeClass}">${tiles}</div>`;
+}
+
+const names = ['王', 'A', '苏', 'L', '林', 'M', '周', 'K'];
+
+document.getElementById('userRow').innerHTML = palettes
+  .map((_, i) => `<div class="cell">${userAvatar(i, 's88', names[i])}<div class="cap">seed ${i}</div></div>`)
+  .join('');
+
+document.getElementById('groupRow').innerHTML = [0, 1, 4, 6]
+  .map((s) => `<div class="cell">${groupAvatar(s, 's88')}<div class="cap">seed ${s}</div></div>`)
+  .join('');
+
+document.getElementById('personRow').innerHTML = [1, 3, 6]
+  .map((s) => `<div class="cell">${personAvatar(s, 's88')}<div class="cap">seed ${s}</div></div>`)
+  .join('');
+
+document.getElementById('sizeRow').innerHTML =
+  `<div class="cell">${userAvatar(0, 's88', '王')}<div class="cap">88</div></div>` +
+  `<div class="cell">${groupAvatar(0, 's88')}<div class="cap">88</div></div>` +
+  `<div class="cell">${userAvatar(2, 's72', '苏')}<div class="cap">72</div></div>` +
+  `<div class="cell">${groupAvatar(2, 's72')}<div class="cap">72</div></div>` +
+  `<div class="cell">${userAvatar(4, 's52', '林')}<div class="cap">52</div></div>` +
+  `<div class="cell">${groupAvatar(4, 's52')}<div class="cap">52</div></div>` +
+  `<div class="cell">${userAvatar(6, 's40', '周')}<div class="cap">40</div></div>` +
+  `<div class="cell">${groupAvatar(6, 's40')}<div class="cap">40</div></div>`;
+
+const rows = [
+  ['王迪', '晚点去二食堂三楼吃面', false, 0, '王'],
+  ['2024 级计科 3 班', '李同学：收到，我十分钟到', true, 1],
+  ['苏念', '在图书馆四楼，帮你占座了', false, 2, '苏'],
+  ['浚县老乡群', '[图片]', true, 4],
+  ['林一', '这个周末有空吗', false, 6, '林']
+];
+
+document.getElementById('listBox').innerHTML = rows.map(([name, msg, isGroup, seed, glyph]) => {
+  const av = isGroup ? groupAvatar(seed, 's52') : userAvatar(seed, 's52', glyph);
+  return `<div class="list">${av}<div class="meta"><div class="name">${name}</div><div class="msg">${msg}</div></div></div>`;
+}).join('');
+</script>
+</body>
+</html>

@@ -107,15 +107,10 @@ fun ImAvatar(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(4.dp))
-            .background(imAvatarBrush(seed)),
+            .background(if (group) imGroupAvatarBrush() else imAvatarBrush(seed)),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text.take(1),
-            color = Color.White,
-            fontSize = (size.value * 0.4f).sp,
-            fontWeight = FontWeight.Medium
-        )
+        ImAvatarDefaultArt(text = text, seed = seed, size = size, group = group)
     }
 }
 
