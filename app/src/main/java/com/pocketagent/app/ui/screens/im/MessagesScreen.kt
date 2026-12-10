@@ -744,6 +744,7 @@ fun MessagesScreen(
             )
             // 临时预览入口：头像展开成封面的资料页（确认替换哪个页面后删掉这一支）
             ImRoute.ExpandCoverDemo -> ExpandCoverProfileDemoPage(onBack = { pop() })
+            ImRoute.MuseChat -> MuseChatPage(onBack = { pop() })
             ImRoute.Schedule -> CampusSchedulePage(
                 schedule = schedule,
                 onBack = { pop() },

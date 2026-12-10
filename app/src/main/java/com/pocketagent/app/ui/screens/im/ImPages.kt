@@ -362,6 +362,9 @@ sealed interface ImRoute {
     /** 「头像展开成封面」资料页演示（临时预览入口，确认替换哪个页面后删掉）。 */
     @Serializable
     data object ExpandCoverDemo : ImRoute
+    /** Muse AI 聊天页（按参考图复刻）。 */
+    @Serializable
+    data object MuseChat : ImRoute
 }
 
 private data class ComposerPendingUpload(
