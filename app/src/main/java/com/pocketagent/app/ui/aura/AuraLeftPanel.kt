@@ -3,8 +3,11 @@ package com.pocketagent.app.ui.aura
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,17 +58,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pocketagent.app.data.social.SocialProfile
 import com.pocketagent.app.ui.components.ImAvatar
@@ -73,28 +76,33 @@ import com.pocketagent.app.ui.screens.im.ImRoute
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.min
 
 /**
- * 左侧推入式侧栏：主页整体跟着手指右移，左侧面板从屏幕外被推出来。
+ * 首页左侧栏，手感对齐聊天页那套 DismissibleNavigationDrawer：
  *
- * - 关闭态只有左边缘一条 40dp 的拖拽带可拉起，不抢页面里其它手势。
- * - 拖拽过程中进度直接由手指位移驱动（无动画层），松手按位移与速度决定开合，
- *   收尾用 tween 而不是 spring，避免回弹。
+ * - 面板固定 304dp、直角贴左边，不铺圆角也不做投影，避免和屏幕边缘留缝；
+ * - 整块主页跟着手指一起右移被「推」到一边，不是盖一层浮层；
+ * - 露出的区域随进度加深一层遮罩（0 → 32% 黑），点遮罩收起；
+ * - 松手按 M3 抽屉的规则吸附：位移过半或往右甩超过 400dp/s 就开，
+ *   反向同理；收尾用 tween 不用 spring，不回弹。
+ * - 关闭态只有左边缘 40dp 的拖拽带可拉起，不抢页面内的横滑手势。
  */
 @Composable
 fun AuraLeftPushDrawer(
     open: Boolean,
     onOpenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    panelWidthFraction: Float = 0.8f,
+    panelWidth: Dp = 304.dp,
     panel: @Composable (close: () -> Unit) -> Unit,
     content: @Composable () -> Unit
 ) {
     val aura = LocalAuraColors.current
     BoxWithConstraints(modifier.fillMaxSize()) {
         val fullWidth = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-        val panelPx = fullWidth * panelWidthFraction
         val density = LocalDensity.current
+        // 窄屏（<360dp）时按 92% 收一点，避免内容只剩一条缝。
+        val panelPx = min(with(density) { panelWidth.toPx() }, fullWidth * 0.92f)
         val scope = rememberCoroutineScope()
         var progress by remember { mutableFloatStateOf(0f) }
         var dragging by remember { mutableStateOf(false) }
@@ -107,7 +115,7 @@ fun AuraLeftPushDrawer(
                     initialValue = progress,
                     targetValue = if (want) 1f else 0f,
                     animationSpec = tween(
-                        durationMillis = if (want) 250 else 200,
+                        durationMillis = if (want) 260 else 210,
                         easing = FastOutSlowInEasing
                     )
                 ) { value, _ -> progress = value }
@@ -130,7 +138,7 @@ fun AuraLeftPushDrawer(
                     initialValue = progress,
                     targetValue = target,
                     animationSpec = tween(
-                        durationMillis = if (open) 250 else 200,
+                        durationMillis = if (open) 260 else 210,
                         easing = FastOutSlowInEasing
                     )
                 ) { value, _ -> progress = value }
@@ -149,16 +157,11 @@ fun AuraLeftPushDrawer(
             panel { settle(false) }
         }
 
-        // 主页内容在上层：跟手右移，抬一层阴影做出“被推开”的层次。
+        // 主页内容在上层：跟手右移，被推到一边。
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    translationX = panelPx * progress
-                    shadowElevation = 20.dp.toPx() * progress
-                    shape = RoundedCornerShape(0.dp)
-                    clip = false
-                }
+                .graphicsLayer { translationX = panelPx * progress }
         ) {
             content()
 
@@ -177,11 +180,6 @@ fun AuraLeftPushDrawer(
                             .padding(bottom = 120.dp)
                             .width(26.dp)
                             .height(58.dp)
-                            .shadow(
-                                elevation = 8.dp,
-                                shape = RoundedCornerShape(topEnd = 15.dp, bottomEnd = 15.dp),
-                                clip = false
-                            )
                             .clip(RoundedCornerShape(topEnd = 15.dp, bottomEnd = 15.dp))
                             .background(aura.card)
                             .clickable(
@@ -206,14 +204,25 @@ fun AuraLeftPushDrawer(
             }
         }
 
-        // 打开后右侧是遮罩：点击关闭，横拖也跟随收回去。
+        // 遮罩：只盖住被推开的区域，随进度加深；不接手势（点击交给下面的关闭层）。
+        Canvas(Modifier.fillMaxSize()) {
+            if (progress > 0.001f) {
+                val left = panelPx * progress
+                drawRect(
+                    color = Color.Black.copy(alpha = 0.32f * progress),
+                    topLeft = Offset(left, 0f),
+                    size = Size((size.width - left).coerceAtLeast(0f), size.height)
+                )
+            }
+        }
+
+        // 打开后点空白处收起。
         if (open) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
-                    .fillMaxWidth(1f - panelWidthFraction)
-                    .auraDrawerDrag(panelPx, { progress }, onDrag, { dragging = it }, settle)
+                    .width(with(density) { (fullWidth - panelPx).toDp() })
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
@@ -230,6 +239,8 @@ private fun Modifier.auraDrawerDrag(
     onDragging: (Boolean) -> Unit,
     onSettle: (Boolean) -> Unit
 ): Modifier = pointerInput(panelPx) {
+    // 对齐 M3 AnchoredDraggable：位移过半、或速度超过 400dp/s 就吸附。
+    val velocityThreshold = 400.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         var accum = 0f
@@ -259,9 +270,9 @@ private fun Modifier.auraDrawerDrag(
             val vx = tracker.calculateVelocity().x
             onSettle(
                 when {
-                    vx >= 650f -> true
-                    vx <= -650f -> false
-                    else -> latest > 0.45f
+                    vx >= velocityThreshold -> true
+                    vx <= -velocityThreshold -> false
+                    else -> latest > 0.5f
                 }
             )
         }
