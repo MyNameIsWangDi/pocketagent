@@ -1,0 +1,43 @@
+<view class="page">
+  <view class="card box">
+    <textarea
+      class="editor"
+      value="{{text}}"
+      placeholder="今天想聊点什么…"
+      placeholder-class="ph"
+      maxlength="2000"
+      auto-height
+      bindinput="onText"
+    />
+    <view class="count">{{text.length}}/2000</view>
+
+    <view class="images">
+      <view wx:for="{{images}}" wx:key="local" class="img-wrap">
+        <image class="img" src="{{item.local}}" mode="aspectFill" />
+        <view wx:if="{{item.uploading}}" class="mask">上传中</view>
+        <view class="remove" data-index="{{index}}" catchtap="removeImage">×</view>
+      </view>
+      <view wx:if="{{images.length < 9}}" class="add" bindtap="pickImages">＋</view>
+    </view>
+  </view>
+
+  <view class="card box">
+    <view class="row between line" bindtap="pickCategory">
+      <text>分类</text>
+      <text class="muted">{{category}} ›</text>
+    </view>
+    <view class="row between line">
+      <view>
+        <text>匿名发布</text>
+        <view class="tip">别人看不到你的昵称</view>
+      </view>
+      <switch checked="{{anonymous}}" color="#00B87C" bindchange="onAnonymous" />
+    </view>
+  </view>
+
+  <view class="publish-wrap">
+    <view class="btn-primary {{publishing ? 'disabled' : ''}}" bindtap="publish">
+      {{publishing ? '发布中…' : '发布'}}
+    </view>
+  </view>
+</view>

@@ -1,0 +1,31 @@
+<view class="page">
+  <block wx:if="{{post}}">
+    <post-card post="{{post}}" bind:open="noop" bind:like="toggleLike" bind:comment="noop" />
+
+    <view class="section-title">评论 {{post.commentCount}}</view>
+
+    <view wx:if="{{comments.length === 0}}" class="empty" style="padding: 60rpx 0">还没有评论，来说两句</view>
+
+    <view wx:for="{{comments}}" wx:key="id" class="comment">
+      <view class="avatar small" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})">
+        {{item.avatarText}}
+      </view>
+      <view class="grow">
+        <view class="row between">
+          <text class="cname">{{item.authorName}}</text>
+          <text class="ctime">{{item.timeText}}</text>
+        </view>
+        <view class="ctext">{{item.text}}</view>
+        <view wx:if="{{item.replyToName}}" class="reply">回复 {{item.replyToName}}</view>
+      </view>
+    </view>
+
+    <view class="bottom-bar">
+      <input class="reply-input" value="{{draft}}" placeholder="说点什么…" placeholder-class="ph"
+             confirm-type="send" bindinput="onDraft" bindconfirm="sendComment" />
+      <view class="send {{draft ? 'on' : ''}}" bindtap="sendComment">发送</view>
+    </view>
+  </block>
+
+  <view wx:elif="{{error}}" class="empty">{{error}}</view>
+</view>
