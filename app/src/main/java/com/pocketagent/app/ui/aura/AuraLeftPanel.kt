@@ -75,14 +75,14 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * 右侧推入式侧栏：主页整体跟着手指左移，右侧面板从屏幕外被推上来。
+ * 左侧推入式侧栏：主页整体跟着手指右移，左侧面板从屏幕外被推出来。
  *
- * - 关闭态只有右边缘一条 16dp 的拖拽带可拉起，不抢页面里其它手势。
+ * - 关闭态只有左边缘一条 40dp 的拖拽带可拉起，不抢页面里其它手势。
  * - 拖拽过程中进度直接由手指位移驱动（无动画层），松手按位移与速度决定开合，
  *   收尾用 tween 而不是 spring，避免回弹。
  */
 @Composable
-fun AuraRightPushDrawer(
+fun AuraLeftPushDrawer(
     open: Boolean,
     onOpenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -137,24 +137,24 @@ fun AuraRightPushDrawer(
             }
         }
 
-        // 面板在下层：内容左移后右侧露出它。面板上也能往右拖收回。
+        // 面板在下层：内容右移后左侧露出它。面板上也能往左拖收回。
         Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
+                .align(Alignment.CenterStart)
                 .fillMaxHeight()
                 .width(with(density) { panelPx.toDp() })
-                .graphicsLayer { translationX = panelPx * (1f - progress) }
+                .graphicsLayer { translationX = -panelPx * (1f - progress) }
                 .auraDrawerDrag(panelPx, { progress }, onDrag, { dragging = it }, settle)
         ) {
             panel { settle(false) }
         }
 
-        // 主页内容在上层：跟手左移，抬一层阴影做出“被推开”的层次。
+        // 主页内容在上层：跟手右移，抬一层阴影做出“被推开”的层次。
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationX = -panelPx * progress
+                    translationX = panelPx * progress
                     shadowElevation = 20.dp.toPx() * progress
                     shape = RoundedCornerShape(0.dp)
                     clip = false
@@ -166,11 +166,11 @@ fun AuraRightPushDrawer(
                 // 40dp 的拖拽带跨越系统边缘手势区，点一下把手也能直接展开。
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
+                        .align(Alignment.CenterStart)
                         .fillMaxHeight()
                         .width(40.dp)
                         .auraDrawerDrag(panelPx, { progress }, onDrag, { dragging = it }, settle),
-                    contentAlignment = Alignment.BottomEnd
+                    contentAlignment = Alignment.BottomStart
                 ) {
                     Box(
                         modifier = Modifier
@@ -179,10 +179,10 @@ fun AuraRightPushDrawer(
                             .height(58.dp)
                             .shadow(
                                 elevation = 8.dp,
-                                shape = RoundedCornerShape(topStart = 15.dp, bottomStart = 15.dp),
+                                shape = RoundedCornerShape(topEnd = 15.dp, bottomEnd = 15.dp),
                                 clip = false
                             )
-                            .clip(RoundedCornerShape(topStart = 15.dp, bottomStart = 15.dp))
+                            .clip(RoundedCornerShape(topEnd = 15.dp, bottomEnd = 15.dp))
                             .background(aura.card)
                             .clickable(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -206,11 +206,11 @@ fun AuraRightPushDrawer(
             }
         }
 
-        // 打开后左侧是遮罩：点击关闭，横拖也跟随收回去。
+        // 打开后右侧是遮罩：点击关闭，横拖也跟随收回去。
         if (open) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
+                    .align(Alignment.CenterEnd)
                     .fillMaxHeight()
                     .fillMaxWidth(1f - panelWidthFraction)
                     .auraDrawerDrag(panelPx, { progress }, onDrag, { dragging = it }, settle)
@@ -250,7 +250,8 @@ private fun Modifier.auraDrawerDrag(
                 onDragging(true)
             }
             change.consume()
-            latest = (latest - dx / panelPx).coerceIn(0f, 1f)
+            // 往右拖是展开，往左拖是收回。
+            latest = (latest + dx / panelPx).coerceIn(0f, 1f)
             onDrag(latest)
         }
         if (active) {
@@ -258,8 +259,8 @@ private fun Modifier.auraDrawerDrag(
             val vx = tracker.calculateVelocity().x
             onSettle(
                 when {
-                    vx <= -650f -> true
-                    vx >= 650f -> false
+                    vx >= 650f -> true
+                    vx <= -650f -> false
                     else -> latest > 0.45f
                 }
             )
@@ -268,7 +269,7 @@ private fun Modifier.auraDrawerDrag(
 }
 
 /**
- * 右侧面板内容：个人卡片 + 八个快捷入口 + 三组常用设置。
+ * 左侧面板内容：个人卡片 + 八个快捷入口 + 三组常用设置。
  */
 @Composable
 internal fun AuraSidePanel(

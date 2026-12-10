@@ -289,8 +289,8 @@ fun AuraHomeScaffold(
         }
     }
 
-    // 右侧推入式侧栏：整块主页跟着手指左移，面板从右边被推上来。
-    AuraRightPushDrawer(
+    // 左侧推入式侧栏：整块主页跟着手指右移，面板从左边被推出来。
+    AuraLeftPushDrawer(
         open = showSidePanel,
         onOpenChange = { showSidePanel = it },
         modifier = modifier,
