@@ -27,10 +27,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +69,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -250,7 +251,8 @@ fun ExpandCoverProfilePage(
     introLabel: String = "简介",
     avatarUrl: String? = null,
     modifier: Modifier = Modifier,
-    extraContent: @Composable ColumnScope.() -> Unit = {}
+    /** 简介卡下方的追加内容；u 是参考稿像素 → Dp 的换算系数，卡片尺寸与简介卡保持一致。 */
+    extraContent: @Composable ColumnScope.(u: Dp) -> Unit = {}
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -501,7 +503,7 @@ fun ExpandCoverProfilePage(
                 )
             }
             Spacer(Modifier.height(u * 17f))
-            extraContent()
+            extraContent(u)
         }
 
         // ---- 返回键：位置固定，白圆黑箭头 → 深色圆白箭头 ----
@@ -734,19 +736,146 @@ private fun demoAvatar(size: Int = 512): Bitmap {
     return bmp
 }
 
-/** 演示页：数据与参考稿一致，用来预览效果。 */
+/** 演示页：个人主页信息版，用来预览「头像展开成封面」的个人资料页效果。 */
 @Composable
 fun ExpandCoverProfileDemoPage(onBack: () -> Unit) {
     ExpandCoverProfilePage(
-        title = "小天使资源群",
-        subtitle = "54,690 位成员",
-        introText = "群内资源严禁扩散否则踢出群组永久拉黑",
+        title = "林知夏",
+        subtitle = "微信号：wxid_lin_2023",
+        introLabel = "个性签名",
+        introText = "慢慢来，比较快。约拍私信。",
         onBack = onBack,
         actions = listOf(
-            ExpandCoverAction(Icons.Outlined.NotificationsOff, "取消静音") {},
-            ExpandCoverAction(Icons.Outlined.Search, "搜索") {},
-            ExpandCoverAction(Icons.AutoMirrored.Outlined.Logout, "退出") {},
+            ExpandCoverAction(Icons.AutoMirrored.Outlined.Chat, "发消息") {},
+            ExpandCoverAction(Icons.Outlined.PersonAdd, "关注") {},
+            ExpandCoverAction(Icons.AutoMirrored.Outlined.HelpOutline, "提问") {},
             ExpandCoverAction(Icons.Outlined.MoreHoriz, "更多") {}
+        ),
+        extraContent = { u ->
+            ExpandCoverInfoCard(u, "资料") {
+                ExpandCoverInfoRow(u, "学校", "XX大学 · 计算机学院 · 2023 级")
+                ExpandCoverInfoRow(u, "信用", "86 · 优秀")
+                ExpandCoverInfoRow(u, "关注 / 粉丝", "128 / 2,306")
+                ExpandCoverInfoRow(u, "兴趣", "摄影 · 滑板 · 辩论")
+                ExpandCoverInfoRow(u, "徽章", "校园达人 · 守信标兵")
+            }
+            Spacer(Modifier.height(u * 17f))
+            ExpandCoverInfoCard(u, "社交说明书") {
+                Spacer(Modifier.height(u * 6f))
+                ExpandCoverInfoChip(u, "INFP")
+                Spacer(Modifier.height(u * 10f))
+                ExpandCoverInfoText(u, "慢热但真诚，每条都会认真看。")
+            }
+        }
+    )
+}
+
+/** 资料页里的白卡：圆角、边距、字号都跟简介卡走同一套参考稿像素。 */
+@Composable
+private fun ExpandCoverInfoCard(
+    u: Dp,
+    label: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val density = LocalDensity.current
+    val labelFont = with(density) { (u * INTRO_LABEL_FONT).toSp() }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(u * CARD_RADIUS))
+            .background(Color.White)
+            .padding(horizontal = u * CARD_PADDING, vertical = u * 26f)
+    ) {
+        Text(
+            text = label,
+            style = TextStyle(
+                fontSize = labelFont,
+                lineHeight = labelFont * 1.2f,
+                platformStyle = PlatformTextStyle(includeFontPadding = false)
+            ),
+            color = IntroLabel
         )
+        content()
+    }
+}
+
+/** 资料行：左侧灰色键、右侧黑色值，单行省略。 */
+@Composable
+private fun ExpandCoverInfoRow(u: Dp, key: String, value: String) {
+    val density = LocalDensity.current
+    val keyFont = with(density) { (u * INTRO_LABEL_FONT).toSp() }
+    val valueFont = with(density) { (u * INTRO_BODY_FONT).toSp() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = u * 7f),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = key,
+            style = TextStyle(
+                fontSize = keyFont,
+                lineHeight = keyFont * 1.2f,
+                platformStyle = PlatformTextStyle(includeFontPadding = false)
+            ),
+            color = IntroLabel,
+            maxLines = 1,
+            modifier = Modifier.width(u * 150f)
+        )
+        Text(
+            text = value,
+            style = TextStyle(
+                fontSize = valueFont,
+                lineHeight = valueFont * 1.2f,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                fontWeight = FontWeight.Medium
+            ),
+            color = Color.Black,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/** MBTI 这类小标签：浅蓝底 + 品牌蓝字。 */
+@Composable
+private fun ExpandCoverInfoChip(u: Dp, text: String) {
+    val density = LocalDensity.current
+    val font = with(density) { (u * INTRO_LABEL_FONT).toSp() }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(u * 10f))
+            .background(Color(0x14007AFF))
+            .padding(horizontal = u * 12f, vertical = u * 5f)
+    ) {
+        Text(
+            text = text,
+            style = TextStyle(
+                fontSize = font,
+                lineHeight = font * 1.2f,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                fontWeight = FontWeight.Bold
+            ),
+            color = ActionBlue
+        )
+    }
+}
+
+/** 卡片正文：与简介卡正文同字号、同字重。 */
+@Composable
+private fun ExpandCoverInfoText(u: Dp, text: String) {
+    val density = LocalDensity.current
+    val font = with(density) { (u * INTRO_BODY_FONT).toSp() }
+    Text(
+        text = text,
+        style = TextStyle(
+            fontSize = font,
+            lineHeight = font * 1.2f,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            fontWeight = FontWeight.Medium
+        ),
+        color = Color.Black
     )
 }
