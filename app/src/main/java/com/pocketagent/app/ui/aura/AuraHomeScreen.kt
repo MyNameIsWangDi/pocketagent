@@ -380,6 +380,7 @@ fun AuraHomeScaffold(
                     onSearchFeed = onSearchFeed,
                     onReportPost = onReportPost,
                     onOpenSchool = { onOpenRoute(ImRoute.SchoolBind) },
+                    onOpenMarketOrders = { onOpenRoute(ImRoute.MarketOrders) },
                     onOpenDiscoverLabel = onOpenDiscoverLabel,
                     discoverContent = {
                         AuraDiscoverPane(
@@ -662,6 +663,7 @@ private fun AuraSquarePane(
     ) -> Unit,
     onReportPost: (SocialPost, String) -> Unit,
     onOpenSchool: () -> Unit,
+    onOpenMarketOrders: () -> Unit,
     onOpenDiscoverLabel: (String) -> Unit,
     discoverContent: @Composable () -> Unit = {},
     onTip: (String) -> Unit
@@ -671,6 +673,8 @@ private fun AuraSquarePane(
     var category by rememberSaveable { mutableStateOf("全部") }
     // 顶部入口：0 动态 / 1 食堂美食 / 2 精选（图文+视频合并，双视图）/ 3 发现
     var section by rememberSaveable { mutableIntStateOf(0) }
+    // 公共广场是独立内容池，单独开一屏，不占 pager 页位。
+    var publicSquareOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var sortMode by rememberSaveable { mutableStateOf("recommended") }
@@ -691,7 +695,6 @@ private fun AuraSquarePane(
     val onlySchool = schoolBound && squareScope == "school"
     // 公共广场对所有登录用户开放；未绑定学校时默认落在公共广场。
     val feedScope = if (squareScope == "public") "public" else "school"
-    val sectionLabels = remember { listOf("动态", "食堂美食", "精选", "发现") }
     // 0 = 视频流（默认），1 = 网格
     var featuredView by rememberSaveable { mutableIntStateOf(0) }
     val searchFocus = remember { FocusRequester() }
@@ -897,30 +900,53 @@ private fun AuraSquarePane(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val density = LocalDensity.current
+                // 顶栏入口：动态 / 公共广场 / 食堂美食 / 精选 / 发现。
+                // 公共广场是独立内容池，点它打开独立页面，不占 pager 页位（页号 -1）。
+                val tabItems = remember {
+                    listOf(
+                        "动态" to 0,
+                        "公共广场" to -1,
+                        "食堂美食" to 1,
+                        "精选" to 2,
+                        "发现" to 3
+                    )
+                }
+                // pager 页号 → 顶栏槽位：顶栏顺序与页序不同，指示条要按槽位插值。
+                val slotOfPage = remember { intArrayOf(0, 2, 3, 4) }
                 // 用可观察数组记录每个 tab 中心点，否则首帧指示条读不到位置会停在最左。
-                val tabCenters = remember { mutableStateOf(FloatArray(sectionLabels.size)) }
+                val tabCenters = remember { mutableStateOf(FloatArray(tabItems.size)) }
+                val tabScroll = rememberScrollState()
                 val indicatorWidth = 20.dp
                 Box(modifier = Modifier.weight(1f)) {
                     Row(
+                        modifier = Modifier.horizontalScroll(tabScroll),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        sectionLabels.forEachIndexed { index, label ->
-                            val selected = section == index
+                        tabItems.forEachIndexed { slot, item ->
+                            val label = item.first
+                            val page = item.second
+                            val selected = if (page < 0) publicSquareOpen else section == page
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                                 modifier = Modifier
                                     .height(42.dp)
                                     .clip(RoundedCornerShape(AuraRadius.micro))
-                                    .auraSquish(pressedScale = 0.94f) { section = index }
+                                    .auraSquish(pressedScale = 0.94f) {
+                                        if (page < 0) {
+                                            publicSquareOpen = true
+                                        } else {
+                                            section = page
+                                        }
+                                    }
                                     .onGloballyPositioned { coordinates ->
                                         val center = coordinates.positionInParent().x +
                                             coordinates.size.width / 2f
                                         val centers = tabCenters.value
-                                        if (centers[index] != center) {
+                                        if (centers[slot] != center) {
                                             val updated = centers.copyOf()
-                                            updated[index] = center
+                                            updated[slot] = center
                                             tabCenters.value = updated
                                         }
                                     }
@@ -953,8 +979,23 @@ private fun AuraSquarePane(
                             }
                         }
                     }
+                    // 选中项自动滚进可视区（顶栏可横向滑动）。
+                    LaunchedEffect(section, publicSquareOpen) {
+                        val slot = if (publicSquareOpen) 1 else {
+                            slotOfPage.getOrNull(section) ?: 0
+                        }
+                        val centers = tabCenters.value
+                        if (slot in centers.indices) {
+                            val viewport = tabScroll.viewportSize.toFloat()
+                            if (viewport > 0f) {
+                                val target = (centers[slot] - viewport / 2f)
+                                    .coerceIn(0f, tabScroll.maxValue.toFloat())
+                                tabScroll.animateScrollTo(target.toInt())
+                            }
+                        }
+                    }
                     val halfWidthPx = with(density) { (indicatorWidth / 2).toPx() }
-                    val lastIndex = sectionLabels.lastIndex
+                    val lastPage = 3
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -964,10 +1005,12 @@ private fun AuraSquarePane(
                                 val centers = tabCenters.value
                                 val progress = (pagerState.currentPage +
                                     pagerState.currentPageOffsetFraction)
-                                    .coerceIn(0f, lastIndex.toFloat())
-                                val from = progress.toInt().coerceIn(0, lastIndex)
-                                val to = (from + 1).coerceAtMost(lastIndex)
-                                val x = centers[from] + (centers[to] - centers[from]) * (progress - from)
+                                    .coerceIn(0f, lastPage.toFloat())
+                                val fromPage = progress.toInt().coerceIn(0, lastPage)
+                                val toPage = (fromPage + 1).coerceAtMost(lastPage)
+                                val from = centers[slotOfPage[fromPage]]
+                                val to = centers[slotOfPage[toPage]]
+                                val x = from + (to - from) * (progress - fromPage)
                                 IntOffset((x - halfWidthPx).roundToInt(), 0)
                             }
                             .width(indicatorWidth)
@@ -1251,7 +1294,9 @@ private fun AuraSquarePane(
                                 }
                                 sortOpen = false
                             },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            // 本校 / 公共广场已提到顶栏，这里不再内嵌范围条。
+                            showScopeRow = false
                         )
                         Box(
                             modifier = Modifier
@@ -1306,6 +1351,20 @@ private fun AuraSquarePane(
                                         .clip(CircleShape)
                                         .background(aura.brandSoft)
                                         .auraSquish(pressedScale = 0.95f) { onOpenDiscoverLabel(label) }
+                                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                                )
+                            }
+                            if (category == "闲置交易") {
+                                Text(
+                                    text = "我的交易 ›",
+                                    color = aura.brandInk,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(aura.card)
+                                        .border(1.dp, aura.border, CircleShape)
+                                        .auraSquish(pressedScale = 0.95f) { onOpenMarketOrders() }
                                         .padding(horizontal = 11.dp, vertical = 5.dp)
                                 )
                             }
@@ -1521,7 +1580,7 @@ private fun AuraSquarePane(
                                         query = ""
                                         sortMode = "recommended"
                                     }
-                                    emptyInCampus -> squareScope = "public"
+                                    emptyInCampus -> publicSquareOpen = true
                                     else -> onRefresh()
                                 }
                             }
@@ -1659,6 +1718,33 @@ private fun AuraSquarePane(
                     fontWeight = FontWeight.Bold
                 )
             }
+        }
+
+        // 公共广场独立页：盖在主界面上，自带顶栏、分类条与独立滚动位置。
+        if (publicSquareOpen) {
+            AuraPublicSquareScreen(
+                me = me,
+                onBack = { publicSquareOpen = false },
+                onSearchFeed = onSearchFeed,
+                onOpenPost = onOpenPost,
+                onOpenPerson = onOpenPerson,
+                onLike = onLike,
+                onShareToChat = onShareToChat,
+                onEdit = onEdit,
+                onDelete = onDelete,
+                onFeedback = onFeedback,
+                onRequestReport = { reportTarget = it },
+                onClickTag = { tag -> onClickTag(tag, "public") },
+                onToggleActivityJoin = onToggleActivityJoin,
+                onCreateActivityGroup = onCreateActivityGroup,
+                onModuleAction = onModuleAction,
+                onContactAuthor = onContactAuthor,
+                onSummarizeCourse = onSummarizeCourse,
+                onAskFoodAi = onAskFoodAi,
+                onToggleFavorite = onToggleFavorite,
+                onCompose = { onCompose("public") },
+                onTip = onTip
+            )
         }
 
         // 举报弹窗：动态卡和精选卡片共用，提交后进人工审核队列。
