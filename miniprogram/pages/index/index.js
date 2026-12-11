@@ -115,5 +115,9 @@ Page({
 
   goCanteen() {
     wx.navigateTo({ url: '/pages/canteen/canteen' })
+  },
+
+  goBottle() {
+    wx.navigateTo({ url: '/pages/bottle/bottle' })
   }
 })

@@ -100,6 +100,10 @@ Page({
     wx.navigateTo({ url: '/pages/canteen/canteen' })
   },
 
+  openBottle() {
+    wx.navigateTo({ url: '/pages/bottle/bottle' })
+  },
+
   openMyHome() {
     const me = this.data.me || {}
     if (!me.uid) return

@@ -24,6 +24,14 @@
     <text class="canteen-arrow">›</text>
   </view>
 
+  <view class="bottle-entry" wx:if="{{category === '匿名'}}" bindtap="goBottle">
+    <view class="bottle-sky">
+      <text class="bottle-title">树洞漂流瓶</text>
+      <text class="bottle-sub">把说不出口的话扔进海里，等一个陌生人捡到</text>
+      <text class="bottle-go">去海边 ›</text>
+    </view>
+  </view>
+
   <view wx:if="{{posts.length === 0 && !loading}}" class="empty">
     {{error || '这里还没有内容，点右下角发第一条'}}
   </view>

@@ -1,0 +1,51 @@
+<view class="page">
+  <block wx:if="{{bottle}}">
+    <view class="origin card">
+      <view class="origin-head">
+        <text class="alias">{{bottle.myAlias || '我'}}</text>
+        <text class="mood">{{bottle.mood}}</text>
+        <text class="campus" wx:if="{{bottle.campus}}">{{bottle.campus}}</text>
+      </view>
+      <text class="origin-text">{{bottle.text}}</text>
+    </view>
+
+    <view class="state card" wx:if="{{bottle.status !== 'unlocked'}}">
+      <text class="state-title">
+        <text wx:if="{{bottle.mine}}">等有人捡到这个瓶子</text>
+        <text wx:else>你捡到了这个瓶子</text>
+      </text>
+      <text class="state-sub">我{{bottle.myUnlocked ? '已解锁' : '还没解锁'}} · 对方{{bottle.peerUnlocked ? '已解锁' : '还没解锁'}}</text>
+      <view class="state-actions">
+        <view class="s-btn primary" wx:if="{{!bottle.myUnlocked}}" bindtap="unlock">解锁身份</view>
+        <view class="s-btn done" wx:else>等待对方</view>
+        <view class="s-btn danger" bindtap="discard">丢弃</view>
+      </view>
+    </view>
+
+    <view class="state card done-card" wx:else>
+      <text class="state-title">已经互相解锁</text>
+      <text class="state-sub">继续聊会进到一个单独的单聊里</text>
+      <view class="state-actions">
+        <view class="s-btn primary" bindtap="openChat">去聊天</view>
+      </view>
+    </view>
+
+    <view class="thread">
+      <view wx:for="{{messages}}" wx:key="id" class="msg {{item.fromMe ? 'me' : ''}}">
+        <text class="msg-alias">{{item.fromMe ? '我' : item.alias}}</text>
+        <view class="bubble">{{item.text}}</view>
+        <text class="stamp">{{item.timeText}}</text>
+      </view>
+      <view wx:if="{{!messages.length}}" class="thread-empty">还没有对话，先回一句吧</view>
+    </view>
+
+    <view class="composer">
+      <input class="input" value="{{draft}}" placeholder="回一句，别暴露真实身份" placeholder-class="ph"
+             confirm-type="send" bindinput="onDraft" bindconfirm="reply" adjust-position />
+      <view class="send {{draft ? 'on' : ''}}" bindtap="reply">发送</view>
+    </view>
+  </block>
+
+  <view wx:elif="{{error}}" class="empty">{{error}}</view>
+  <view wx:if="{{loading}}" class="loading">加载中…</view>
+</view>

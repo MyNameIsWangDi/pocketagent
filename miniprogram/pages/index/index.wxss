@@ -64,6 +64,45 @@
   color: #C3C8D2;
 }
 
+.bottle-entry {
+  margin: 4rpx 24rpx 20rpx;
+  border-radius: 28rpx;
+  background: linear-gradient(160deg, #16385C, #0F2036);
+  overflow: hidden;
+}
+
+.bottle-sky {
+  padding: 28rpx 26rpx;
+}
+
+.bottle-title {
+  display: block;
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #EAF2FF;
+}
+
+.bottle-sub {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 23rpx;
+  color: rgba(234, 242, 255, 0.62);
+  line-height: 1.5;
+}
+
+.bottle-go {
+  display: inline-block;
+  margin-top: 18rpx;
+  padding: 0 22rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  border-radius: 28rpx;
+  background: rgba(63, 140, 255, 0.22);
+  color: #9FD0FF;
+  font-size: 23rpx;
+  font-weight: 600;
+}
+
 .bell-dot {
   position: absolute;
   top: -6rpx;

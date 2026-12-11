@@ -1,0 +1,45 @@
+<view class="page">
+  <view class="sea">
+    <view class="wave"></view>
+    <text class="sea-title">把心事扔进海里</text>
+    <text class="sea-sub">没人知道你是谁，捡到的人也不知道</text>
+    <view class="sea-actions">
+      <view class="sea-btn primary {{picking ? 'dim' : ''}}" bindtap="pick">{{picking ? '海面很静…' : '捞一个瓶子'}}</view>
+      <view class="sea-btn" bindtap="throwBottle">扔一个瓶子</view>
+    </view>
+  </view>
+
+  <view class="tabs">
+    <view class="tab {{tab === 'ocean' ? 'on' : ''}}" data-tab="ocean" bindtap="switchTab">我的树洞</view>
+    <view class="tab {{tab === 'mine' ? 'on' : ''}}" data-tab="mine" bindtap="switchTab">相关瓶子 {{mine.length}}</view>
+  </view>
+
+  <block wx:if="{{tab === 'ocean'}}">
+    <view class="tips card">
+      <text class="tips-title">规则说明</text>
+      <text class="tips-line">· 每人同时只能持有一个未回复的瓶子</text>
+      <text class="tips-line">· 双方都选择「解锁」后，会开一个匿名聊天</text>
+      <text class="tips-line">· 不想聊了可以随时丢弃，对方看不到你的身份</text>
+    </view>
+    <view class="go-feed" bindtap="goIndex">想去广场逛逛？</view>
+  </block>
+
+  <block wx:else>
+    <view wx:if="{{!mine.length && !loading}}" class="empty">
+      <text class="empty-title">还没有瓶子</text>
+      <text class="empty-sub">先扔一个，或者去捞一个</text>
+    </view>
+
+    <view wx:for="{{mine}}" wx:key="id" class="item card" data-id="{{item.id}}" bindtap="openBottle">
+      <view class="item-top">
+        <text class="alias">{{item.who}}</text>
+        <text class="status {{item.status === 'floating' ? 'float' : (item.unlocked ? 'done' : '')}}">{{item.statusText}}</text>
+        <text class="time">{{item.timeText}}</text>
+      </view>
+      <text class="mood">{{item.mood}}</text>
+      <text class="preview">{{item.preview}}</text>
+    </view>
+  </block>
+
+  <view wx:if="{{loading}}" class="loading">加载中…</view>
+</view>

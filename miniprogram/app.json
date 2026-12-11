@@ -18,7 +18,9 @@
     "pages/canteen/canteen",
     "pages/canteendetail/canteendetail",
     "pages/dish/dish",
-    "pages/dishcreate/dishcreate"
+    "pages/dishcreate/dishcreate",
+    "pages/bottle/bottle",
+    "pages/bottledetail/bottledetail"
   ],
   "window": {
     "backgroundTextStyle": "dark",
