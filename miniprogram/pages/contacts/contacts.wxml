@@ -24,6 +24,8 @@
     <view class="tab {{tab === 'group' ? 'on' : ''}}" data-tab="group" bindtap="switchTab">群聊 {{groups.length}}</view>
   </view>
 
+  <skeleton wx:if="{{loading && !friends.length && !groups.length}}" kind="list" count="4" />
+
   <view wx:if="{{tab === 'friend'}}">
     <view wx:if="{{friends.length === 0 && !loading}}" class="empty">{{error || '还没有好友，去“新的朋友”搜一个'}}</view>
     <view wx:for="{{friends}}" wx:key="uid" class="item">

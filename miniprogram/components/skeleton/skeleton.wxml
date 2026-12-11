@@ -1,0 +1,10 @@
+<view class="sk {{theme}}">
+  <view wx:for="{{items}}" wx:key="*this" class="sk-row {{kind}}">
+    <view wx:if="{{kind !== 'text'}}" class="sk-av shimmer"></view>
+    <view class="sk-body">
+      <view class="sk-line shimmer" style="width: {{kind === 'feed' ? 42 : 58}}%"></view>
+      <view class="sk-line thin shimmer" style="width: {{kind === 'feed' ? 78 : 88}}%"></view>
+      <view wx:if="{{kind === 'feed'}}" class="sk-block shimmer"></view>
+    </view>
+  </view>
+</view>

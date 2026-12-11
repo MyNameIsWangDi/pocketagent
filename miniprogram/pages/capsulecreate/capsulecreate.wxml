@@ -1,0 +1,48 @@
+<view class="page">
+  <view class="card block">
+    <text class="label">标题（可空）</text>
+    <input class="title-input" value="{{title}}" maxlength="40" placeholder="比如：明年这个时候的我" placeholder-class="ph" bindinput="onTitle" />
+
+    <text class="label">内容</text>
+    <textarea class="text-input" value="{{text}}" maxlength="1000" auto-height placeholder="写下此刻的想法，到期那天才能再看一遍" placeholder-class="ph" bindinput="onText" />
+    <text class="counter">{{text.length}}/1000</text>
+  </view>
+
+  <view class="card block">
+    <text class="label">多久后开启</text>
+    <view class="chips">
+      <view
+        wx:for="{{presets}}"
+        wx:key="days"
+        class="chip {{days === item.days ? 'on' : ''}}"
+        data-days="{{item.days}}"
+        bindtap="pickDays"
+      >{{item.label}}</view>
+    </view>
+  </view>
+
+  <view class="card block">
+    <text class="label">寄给谁</text>
+    <scroll-view scroll-x class="picker">
+      <view class="peek">
+        <view class="person {{toUid === '' ? 'on' : ''}}" data-uid="" bindtap="pickFriend">
+          <view class="person-av self">我</view>
+          <text class="person-name">未来的自己</text>
+        </view>
+        <view
+          wx:for="{{friends}}"
+          wx:key="uid"
+          class="person {{toUid === item.uid ? 'on' : ''}}"
+          data-uid="{{item.uid}}"
+          bindtap="pickFriend"
+        >
+          <view class="person-av" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})">{{item.avatarText}}</view>
+          <text class="person-name ellipsis">{{item.name}}</text>
+        </view>
+      </view>
+    </scroll-view>
+    <text class="tip">寄给好友时，对方到期才能看到；对方也能看到是谁寄的</text>
+  </view>
+
+  <view class="btn-primary {{text ? '' : 'disabled'}}" bindtap="submit">{{submitting ? '封存中…' : '封存这封信'}}</view>
+</view>

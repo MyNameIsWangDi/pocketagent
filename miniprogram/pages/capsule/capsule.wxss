@@ -1,0 +1,146 @@
+.page {
+  padding: 20rpx 24rpx 60rpx;
+}
+
+.hero {
+  padding: 34rpx 30rpx;
+  border-radius: 30rpx;
+  background: linear-gradient(150deg, #2B3A67, #17203A);
+  color: #EAF0FF;
+}
+
+.hero-title {
+  display: block;
+  font-size: 38rpx;
+  font-weight: 700;
+  letter-spacing: 2rpx;
+}
+
+.hero-sub {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 23rpx;
+  line-height: 1.6;
+  color: rgba(234, 240, 255, 0.66);
+}
+
+.hero-btn {
+  display: inline-block;
+  margin-top: 24rpx;
+  padding: 0 30rpx;
+  height: 66rpx;
+  line-height: 66rpx;
+  border-radius: 33rpx;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.tabs {
+  display: flex;
+  gap: 12rpx;
+  margin: 24rpx 0 18rpx;
+}
+
+.tab {
+  padding: 0 24rpx;
+  height: 60rpx;
+  line-height: 60rpx;
+  border-radius: 30rpx;
+  font-size: 24rpx;
+  color: #646B76;
+  background: #fff;
+}
+
+.tab.on {
+  color: #fff;
+  background: #111418;
+}
+
+.item {
+  padding: 26rpx;
+  margin-bottom: 18rpx;
+  border-radius: 28rpx;
+  background: #fff;
+  box-shadow: 0 8rpx 28rpx rgba(17, 20, 24, 0.04);
+}
+
+.item.ready {
+  box-shadow: 0 10rpx 30rpx rgba(0, 184, 124, 0.14);
+}
+
+.item-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  max-width: 380rpx;
+}
+
+.badge {
+  padding: 0 14rpx;
+  height: 38rpx;
+  line-height: 38rpx;
+  border-radius: 10rpx;
+  font-size: 20rpx;
+}
+
+.badge.waiting {
+  color: #646B76;
+  background: #F0F3F9;
+}
+
+.badge.ready {
+  color: #007A52;
+  background: rgba(0, 184, 124, 0.12);
+}
+
+.badge.opened {
+  color: #6D5DFB;
+  background: rgba(109, 93, 251, 0.1);
+}
+
+.who {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #9AA1AC;
+}
+
+.content {
+  display: block;
+  margin-top: 14rpx;
+  font-size: 26rpx;
+  line-height: 1.68;
+  color: #2A2F36;
+  word-break: break-word;
+}
+
+.sealed {
+  display: block;
+  margin-top: 14rpx;
+  padding: 22rpx;
+  border-radius: 18rpx;
+  font-size: 23rpx;
+  color: #9AA1AC;
+  background: repeating-linear-gradient(135deg, #F5F7FB, #F5F7FB 12rpx, #EEF2F8 12rpx, #EEF2F8 24rpx);
+}
+
+.foot {
+  margin-top: 16rpx;
+}
+
+.date {
+  font-size: 20rpx;
+  color: #B4BAC4;
+}
+
+.unlock {
+  font-size: 21rpx;
+  color: #6D5DFB;
+  font-weight: 600;
+}
+
+.item.opened .unlock {
+  color: #9AA1AC;
+  font-weight: 400;
+}

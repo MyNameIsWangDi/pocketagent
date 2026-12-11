@@ -1,4 +1,6 @@
 <view class="page">
+  <skeleton wx:if="{{loading && !canteen}}" kind="feed" count="2" />
+
   <block wx:if="{{canteen}}">
     <view class="hero card">
       <view class="hero-avatar">{{canteen.initial}}</view>
@@ -19,6 +21,8 @@
       <view wx:for="{{sorts}}" wx:key="key" class="sort {{sort === item.key ? 'on' : ''}}"
             data-sort="{{item.key}}" bindtap="pickSort">{{item.label}}</view>
     </view>
+
+    <skeleton wx:if="{{loading && !dishes.length}}" kind="list" count="4" />
 
     <view wx:if="{{!dishes.length && !loading}}" class="empty">
       <text class="empty-title">这层还没有菜</text>

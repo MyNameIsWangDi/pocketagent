@@ -58,3 +58,55 @@
   color: #646B76;
   max-width: 480rpx;
 }
+
+.conv.pinned {
+  background: #F7FAFF;
+  border-left: 6rpx solid #00B87C;
+  padding-left: 20rpx;
+}
+
+.pin {
+  margin-left: 10rpx;
+  padding: 0 10rpx;
+  height: 30rpx;
+  line-height: 30rpx;
+  border-radius: 8rpx;
+  font-size: 19rpx;
+  color: #007A52;
+  background: rgba(0, 184, 124, 0.12);
+}
+
+.last.quiet {
+  color: #A7ADB8;
+}
+
+.mute {
+  margin-left: 12rpx;
+  width: 34rpx;
+  height: 34rpx;
+  line-height: 34rpx;
+  border-radius: 10rpx;
+  text-align: center;
+  font-size: 19rpx;
+  color: #9AA1AC;
+  background: #F0F3F9;
+}
+
+.bar {
+  padding: 16rpx 26rpx;
+  font-size: 22rpx;
+  color: #646B76;
+  background: #F7F9FD;
+}
+
+.bar-act {
+  color: #007A52;
+  font-weight: 600;
+}
+
+.hint {
+  padding: 30rpx 0 50rpx;
+  text-align: center;
+  font-size: 21rpx;
+  color: #B4BAC4;
+}

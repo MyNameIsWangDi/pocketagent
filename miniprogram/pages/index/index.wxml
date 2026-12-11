@@ -32,6 +32,8 @@
     </view>
   </view>
 
+  <skeleton wx:if="{{posts.length === 0 && loading}}" kind="feed" count="3" />
+
   <view wx:if="{{posts.length === 0 && !loading}}" class="empty">
     {{error || '这里还没有内容，点右下角发第一条'}}
   </view>

@@ -1,4 +1,6 @@
 <view class="page">
+  <skeleton wx:if="{{loading && !posts.length}}" kind="feed" count="2" />
+
   <view class="empty" wx:if="{{!loading && !posts.length}}">
     <text class="empty-title">{{error ? '加载失败' : '还没有收藏'}}</text>
     <text class="empty-sub">{{error ? error : '在动态详情点“收藏”，就会出现在这里'}}</text>

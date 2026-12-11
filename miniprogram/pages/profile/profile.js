@@ -104,6 +104,10 @@ Page({
     wx.navigateTo({ url: '/pages/bottle/bottle' })
   },
 
+  openCapsule() {
+    wx.navigateTo({ url: '/pages/capsule/capsule' })
+  },
+
   openMyHome() {
     const me = this.data.me || {}
     if (!me.uid) return

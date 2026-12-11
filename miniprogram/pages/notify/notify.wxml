@@ -4,6 +4,8 @@
     <text class="bar-action {{unread ? '' : 'off'}}" bindtap="readAll">全部已读</text>
   </view>
 
+  <skeleton wx:if="{{loading && !items.length}}" kind="list" count="5" />
+
   <view class="empty" wx:if="{{!loading && !items.length}}">
     <text class="empty-title">{{error ? '加载失败' : '还没有通知'}}</text>
     <text class="empty-sub">{{error ? error : '有人点赞、评论或关注你时会出现在这里'}}</text>

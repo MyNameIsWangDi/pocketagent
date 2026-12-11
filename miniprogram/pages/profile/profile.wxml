@@ -48,6 +48,9 @@
     <view class="row line" bindtap="openBottle">
       <text>树洞漂流瓶</text><text class="arrow">›</text>
     </view>
+    <view class="row line" bindtap="openCapsule">
+      <text>时光胶囊</text><text class="arrow">›</text>
+    </view>
     <view class="row line" bindtap="openNotify">
       <text>消息通知</text><text class="arrow">›</text>
     </view>

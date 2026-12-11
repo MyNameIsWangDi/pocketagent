@@ -10,6 +10,8 @@
     <view class="tab {{tab === 'search' ? 'on' : ''}}" data-tab="search" bindtap="switchTab">搜索结果</view>
   </view>
 
+  <skeleton wx:if="{{loading && !requests.length && !results.length}}" kind="list" count="4" />
+
   <block wx:if="{{tab === 'new'}}">
     <view wx:if="{{!requests.length && !loading}}" class="empty">
       <text class="empty-title">没有待处理的好友申请</text>

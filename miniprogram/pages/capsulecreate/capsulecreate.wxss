@@ -1,0 +1,121 @@
+.page {
+  padding: 20rpx 24rpx 160rpx;
+}
+
+.block {
+  padding: 26rpx;
+  margin-bottom: 18rpx;
+}
+
+.label {
+  display: block;
+  font-size: 23rpx;
+  color: #9AA1AC;
+  margin-bottom: 14rpx;
+}
+
+.title-input {
+  height: 80rpx;
+  padding: 0 22rpx;
+  margin-bottom: 26rpx;
+  border-radius: 20rpx;
+  background: #F5F7FB;
+  font-size: 28rpx;
+}
+
+.text-input {
+  width: 100%;
+  min-height: 260rpx;
+  padding: 22rpx;
+  border-radius: 20rpx;
+  background: #F5F7FB;
+  font-size: 27rpx;
+  line-height: 1.7;
+}
+
+.counter {
+  display: block;
+  margin-top: 10rpx;
+  text-align: right;
+  font-size: 20rpx;
+  color: #B4BAC4;
+}
+
+.ph {
+  color: #B4BAC4;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+}
+
+.chip {
+  padding: 0 26rpx;
+  height: 66rpx;
+  line-height: 66rpx;
+  border-radius: 33rpx;
+  font-size: 25rpx;
+  color: #646B76;
+  background: #F5F7FB;
+}
+
+.chip.on {
+  color: #fff;
+  background: #111418;
+  font-weight: 600;
+}
+
+.picker {
+  width: 100%;
+  white-space: nowrap;
+}
+
+.peek {
+  display: inline-flex;
+  gap: 22rpx;
+  padding: 6rpx 2rpx;
+}
+
+.person {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  width: 120rpx;
+}
+
+.person-av {
+  width: 88rpx;
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: 30rpx;
+  text-align: center;
+  color: #fff;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.person-av.self {
+  background: linear-gradient(135deg, #00B87C, #0E9F6E);
+}
+
+.person.on .person-av {
+  box-shadow: 0 0 0 5rpx #00B87C;
+}
+
+.person-name {
+  margin-top: 10rpx;
+  width: 120rpx;
+  text-align: center;
+  font-size: 21rpx;
+  color: #646B76;
+}
+
+.tip {
+  display: block;
+  margin-top: 16rpx;
+  font-size: 20rpx;
+  color: #B4BAC4;
+  line-height: 1.5;
+}

@@ -20,7 +20,9 @@
     "pages/dish/dish",
     "pages/dishcreate/dishcreate",
     "pages/bottle/bottle",
-    "pages/bottledetail/bottledetail"
+    "pages/bottledetail/bottledetail",
+    "pages/capsule/capsule",
+    "pages/capsulecreate/capsulecreate"
   ],
   "window": {
     "backgroundTextStyle": "dark",

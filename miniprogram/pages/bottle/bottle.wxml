@@ -14,6 +14,8 @@
     <view class="tab {{tab === 'mine' ? 'on' : ''}}" data-tab="mine" bindtap="switchTab">相关瓶子 {{mine.length}}</view>
   </view>
 
+  <skeleton wx:if="{{listLoading && !mine.length}}" kind="list" theme="dark" count="3" />
+
   <block wx:if="{{tab === 'ocean'}}">
     <view class="tips card">
       <text class="tips-title">规则说明</text>

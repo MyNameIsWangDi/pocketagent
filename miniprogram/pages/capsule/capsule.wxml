@@ -1,0 +1,39 @@
+<view class="page">
+  <view class="hero">
+    <text class="hero-title">时光胶囊</text>
+    <text class="hero-sub">写一段话埋在时间里，到期那天才能拆开。也可以寄给朋友。</text>
+    <view class="hero-btn" bindtap="goCreate">写一封</view>
+  </view>
+
+  <view class="tabs">
+    <view
+      wx:for="{{filters}}"
+      wx:key="key"
+      class="tab {{filter === item.key ? 'on' : ''}}"
+      data-key="{{item.key}}"
+      bindtap="pickFilter"
+    >{{item.label}}</view>
+  </view>
+
+  <skeleton wx:if="{{loading && !all.length}}" kind="list" count="3" />
+
+  <view wx:if="{{!loading && !capsules.length}}" class="empty">{{error || emptyText}}</view>
+
+  <view wx:for="{{capsules}}" wx:key="id" class="item {{item.status}}" data-id="{{item.id}}" bindtap="openCapsule">
+    <view class="row between">
+      <text class="item-title ellipsis">{{item.title || '无题'}}</text>
+      <text class="badge {{item.status}}">
+        <text wx:if="{{item.status === 'waiting'}}">等待中</text>
+        <text wx:elif="{{item.status === 'ready'}}">可开启</text>
+        <text wx:else>已开启</text>
+      </text>
+    </view>
+    <text class="who">{{item.whoText}}</text>
+    <text wx:if="{{item.reveal}}" class="content">{{item.text}}</text>
+    <text wx:else class="sealed">内容已封存，到期才能看到</text>
+    <view class="row between foot">
+      <text class="date">封存于 {{item.createdText}}</text>
+      <text class="unlock">{{item.leftText}}</text>
+    </view>
+  </view>
+</view>

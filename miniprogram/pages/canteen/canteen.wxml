@@ -46,6 +46,8 @@
     </scroll-view>
 
     <view class="section-title">食堂</view>
+    <skeleton wx:if="{{loading && !canteens.length && !hot.length}}" kind="list" count="3" />
+
     <view wx:if="{{!canteens.length && !loading}}" class="empty">
       <text class="empty-title">你学校还没有食堂</text>
       <text class="empty-sub">点右上「＋ 食堂」加第一个</text>

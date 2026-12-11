@@ -4,5 +4,7 @@
   "navigationBarTextStyle": "white",
   "backgroundColor": "#0E1A2B",
   "enablePullDownRefresh": true,
-  "usingComponents": {}
+  "usingComponents": {
+    "skeleton": "/components/skeleton/skeleton"
+  }
 }

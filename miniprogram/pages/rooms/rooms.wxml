@@ -4,6 +4,8 @@
     <view class="tab {{tab === 'code' ? 'on' : ''}}" data-tab="code" bindtap="switchTab">群号加入</view>
   </view>
 
+  <skeleton wx:if="{{loading && !rooms.length}}" kind="list" count="4" />
+
   <block wx:if="{{tab === 'discover'}}">
     <view class="search card">
       <input class="search-input" value="{{keyword}}" placeholder="搜群名 / 群介绍" placeholder-class="ph"

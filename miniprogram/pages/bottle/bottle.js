@@ -10,6 +10,7 @@ Page({
     moods: MOODS,
     picked: null,
     loading: false,
+    listLoading: false,
     picking: false,
     error: ''
   },
@@ -28,12 +29,13 @@ Page({
   },
 
   loadMine() {
+    if (!this.data.mine.length) this.setData({ listLoading: true })
     return api.request('bottle.mine')
       .then(res => {
         const list = (res.bottles || []).map(b => this.decorate(b))
-        this.setData({ mine: list, error: '' })
+        this.setData({ mine: list, listLoading: false, error: '' })
       })
-      .catch(err => this.setData({ error: err.message }))
+      .catch(err => this.setData({ listLoading: false, error: err.message }))
   },
 
   decorate(b) {

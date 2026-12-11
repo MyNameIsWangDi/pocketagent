@@ -3,6 +3,7 @@
   "enablePullDownRefresh": true,
   "backgroundTextStyle": "dark",
   "usingComponents": {
-    "post-card": "/components/post-card/index"
+    "post-card": "/components/post-card/index",
+    "skeleton": "/components/skeleton/skeleton"
   }
 }
