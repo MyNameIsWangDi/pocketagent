@@ -390,16 +390,18 @@ internal fun AuraSquareCategoryRow(
             }
         }
     }
+    // 胶囊宽度：微圆角矩形，和参考图一致（不是全圆角）。
+    val chipShape = RoundedCornerShape(9.dp)
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 左侧横向轻分类标签：未选中为清爽纯文字，选中仅用柔和底色，告别满屏边框胶囊。
+        // 左侧横向轻分类标签：未选中浅灰底深色字，选中实心深底白字，可横滑。
         Box(modifier = Modifier.weight(1f)) {
             Row(
                 modifier = Modifier.horizontalScroll(categoryScroll),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 categories.forEach { cat ->
@@ -409,8 +411,8 @@ internal fun AuraSquareCategoryRow(
                         animationSpec = PocketMotion.move(),
                         label = "squareCategorySelected"
                     )
-                    val bgColor = lerp(Color.Transparent, aura.brandSoft, selectedAmount)
-                    val labelColor = lerp(aura.sub, aura.brandInk, selectedAmount)
+                    val bgColor = lerp(aura.soft, aura.text, selectedAmount)
+                    val labelColor = lerp(aura.text, aura.card, selectedAmount)
                     Box(
                         modifier = Modifier
                             .onGloballyPositioned { coordinates ->
@@ -420,17 +422,17 @@ internal fun AuraSquareCategoryRow(
                                     chipWidth[index] = coordinates.size.width.toFloat()
                                 }
                             }
-                            .clip(CircleShape)
+                            .clip(chipShape)
                             .background(bgColor)
                             .auraSquish(pressedScale = 0.95f) { onSelectCategory(cat) }
-                            .padding(horizontal = 11.dp, vertical = 7.dp),
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = cat,
                             color = labelColor,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 14.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1
                         )
                     }
@@ -441,8 +443,8 @@ internal fun AuraSquareCategoryRow(
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .width(28.dp)
-                        .height(30.dp)
+                        .width(32.dp)
+                        .height(38.dp)
                         .background(
                             Brush.horizontalGradient(
                                 listOf(Color.Transparent, aura.bg)
@@ -461,10 +463,10 @@ internal fun AuraSquareCategoryRow(
             )
             Row(
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .clip(chipShape)
                     .background(aura.soft)
                     .auraSquish(pressedScale = 0.95f, onClick = onOpenSort)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -477,8 +479,8 @@ internal fun AuraSquareCategoryRow(
                 Text(
                     text = sortOptions.firstOrNull { it.first == sortMode }?.second ?: "推荐",
                     color = aura.text,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
                 )
                 Icon(
                     Icons.Outlined.ArrowDropDown,
