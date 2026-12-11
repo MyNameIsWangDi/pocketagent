@@ -24,20 +24,22 @@ Page({
   load() {
     if (!this.data.conversations.length) this.setData({ loading: true })
     return api.request('chat.list')
-      .then(res => res.conversations || [])
-      .then(list => this.apply(list))
+      .then(res => ({ list: res.conversations || [] }))
+      .then(res => this.apply(res.list))
       .catch(err => this.setData({ loading: false, error: err.message }))
   },
 
   apply(raw) {
-    const pins = store.pinned()
-    const mutes = store.muted()
+    const localPins = store.pinned()
+    const localMutes = store.muted()
     let pinnedCount = 0
     let mutedCount = 0
+
     const list = raw.map(c => {
       const av = avatarOf(c.avatarSeed || c.id, c.name || '群聊')
-      const pinned = !!pins[c.id]
-      const muted = !!mutes[c.id]
+      // 服务端有 pinned/muted 就用服务端的，老数据回落到本地缓存
+      const pinned = typeof c.pinned === 'boolean' ? c.pinned : !!localPins[c.id]
+      const muted = typeof c.muted === 'boolean' ? c.muted : !!localMutes[c.id]
       if (pinned) pinnedCount++
       if (muted) mutedCount++
       return Object.assign({}, c, {
@@ -48,6 +50,7 @@ Page({
         avatarUrl: c.avatarUrl || '',
         pinned: pinned,
         muted: muted,
+        mention: !!c.hasMention,
         unread: muted ? 0 : (c.unread || 0)
       })
     })
@@ -57,7 +60,7 @@ Page({
       return (b.lastAt || 0) - (a.lastAt || 0)
     })
 
-    const total = list.reduce((sum, c) => sum + (c.unread || 0), 0)
+    const localTotal = list.reduce((sum, c) => sum + (c.unread || 0), 0)
     this.setData({
       conversations: list,
       loading: false,
@@ -65,7 +68,7 @@ Page({
       pinnedCount: pinnedCount,
       mutedCount: mutedCount
     })
-    getApp().setUnread(total)
+    getApp().setUnread(localTotal)
   },
 
   openChat(e) {
@@ -78,28 +81,39 @@ Page({
   },
 
   onLongPress(e) {
-    const { id, name } = e.currentTarget.dataset
+    const { id } = e.currentTarget.dataset
     if (!id) return
-    const isPinned = store.isPinned(id)
-    const isMuted = store.isMuted(id)
+    const item = this.data.conversations.find(c => c.id === id) || {}
     const actions = [
-      isPinned ? '取消置顶' : '置顶该会话',
-      isMuted ? '关闭免打扰' : '开启免打扰'
+      item.pinned ? '取消置顶' : '置顶该会话',
+      item.muted ? '关闭免打扰' : '开启免打扰'
     ]
     wx.showActionSheet({
       itemList: actions,
       success: r => {
-        if (r.tapIndex === 0) {
-          const on = store.togglePin(id)
-          wx.showToast({ title: on ? '已置顶' : '已取消置顶', icon: 'none' })
-          this.load()
-        } else if (r.tapIndex === 1) {
-          const on = store.toggleMute(id)
-          wx.showToast({ title: on ? '已免打扰' : '恢复提醒', icon: 'none' })
-          this.load()
-        }
+        if (r.tapIndex === 0) this.toggle(id, 'pinned', item.pinned)
+        else if (r.tapIndex === 1) this.toggle(id, 'muted', item.muted)
       }
     })
+  },
+
+  toggle(id, flag, current) {
+    api.request('chat.flag', { convId: id, flag: flag })
+      .then(res => {
+        const on = typeof res.value === 'boolean' ? res.value : !current
+        if (flag === 'pinned') {
+          wx.showToast({ title: on ? '已置顶' : '已取消置顶', icon: 'none' })
+        } else {
+          wx.showToast({ title: on ? '已免打扰' : '恢复提醒', icon: 'none' })
+        }
+        this.load()
+      })
+      .catch(err => {
+        // 服务端没开这个功能时退回本地设置，至少当前设备生效
+        const on = flag === 'pinned' ? store.togglePin(id) : store.toggleMute(id)
+        wx.showToast({ title: on ? '已设为本地' : '已取消', icon: 'none' })
+        this.load()
+      })
   },
 
   clearAll() {
@@ -110,7 +124,13 @@ Page({
       success: r => {
         if (!r.confirm) return
         store.clearAll()
-        this.load()
+        const list = this.data.conversations.filter(c => c.pinned || c.muted)
+        const tasks = []
+        list.forEach(c => {
+          if (c.pinned) tasks.push(api.request('chat.flag', { convId: c.id, flag: 'pinned' }).catch(() => {}))
+          if (c.muted) tasks.push(api.request('chat.flag', { convId: c.id, flag: 'muted' }).catch(() => {}))
+        })
+        Promise.all(tasks).then(() => this.load())
       }
     })
   }

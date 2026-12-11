@@ -15,17 +15,19 @@
     <view wx:for="{{messages}}" wx:key="id" id="m{{item.id}}" class="msg {{item.fromMe ? 'me' : ''}}"
           data-index="{{index}}" bindlongpress="onLongPress">
       <view wx:if="{{!item.fromMe && item.showName}}" class="sender">{{item.senderName}}</view>
-      <view wx:if="{{item.kind === 'image' && item.imageUrl}}" class="bubble image-bubble">
+      <view wx:if="{{item.kind === 'image' && item.imageUrl && !item.recalled}}" class="bubble image-bubble">
         <image class="bubble-img" src="{{item.imageUrl}}" mode="widthFix" bindtap="previewImage"
                data-url="{{item.imageUrl}}" />
       </view>
-      <view wx:elif="{{item.kind === 'image'}}" class="bubble image-loading">图片加载中…</view>
+      <view wx:elif="{{item.kind === 'image' && !item.recalled}}" class="bubble image-loading">图片加载中…</view>
       <view wx:else class="bubble {{item.recalled ? 'recalled' : ''}}">
-        <view wx:if="{{item.replyTo}}" class="quote">
+        <view wx:if="{{item.replyTo && !item.recalled}}" class="quote">
           <text class="quote-name">{{item.replyTo.senderName}}</text>
           <text class="quote-text">{{item.replyTo.text}}</text>
         </view>
-        <text>{{item.text}}</text>
+        <text wx:if="{{!item.segs.length}}">{{item.text}}</text>
+        <text wx:else><text wx:for="{{item.segs}}" wx:for-item="seg" wx:key="index"
+                           class="{{seg.at ? 'at' : ''}}">{{seg.t}}</text></text>
       </view>
       <view class="stamp">{{item.timeText}}</view>
     </view>
@@ -41,8 +43,31 @@
       </view>
       <text class="reply-close" bindtap="cancelReply">取消</text>
     </view>
+
+    <view class="mention-bar" wx:if="{{pickingMention}}">
+      <scroll-view scroll-x class="mention-scroll">
+        <view class="mention-item" wx:for="{{members}}" wx:key="uid"
+              data-uid="{{item.uid}}" data-name="{{item.name}}" bindtap="pickMention">
+          <view class="mention-av">{{item.initial}}</view>
+          <text class="mention-name ellipsis">{{item.name}}</text>
+        </view>
+      </scroll-view>
+    </view>
+
+    <view class="emoji-panel" wx:if="{{showEmoji}}">
+      <view class="emoji-grid">
+        <text class="emoji" wx:for="{{emojis}}" wx:key="*this" data-emoji="{{item}}" bindtap="pickEmoji">{{item}}</text>
+      </view>
+      <view class="emoji-foot">
+        <text class="emoji-del" bindtap="delDraft">⌫ 删除</text>
+        <text class="emoji-close" bindtap="toggleEmoji">收起</text>
+      </view>
+    </view>
+
     <view class="composer">
       <view class="plus" bindtap="sendImage">＋</view>
+      <view class="tool" wx:if="{{type === 'group'}}" bindtap="toggleMention">@</view>
+      <view class="tool" bindtap="toggleEmoji">☺</view>
       <input class="input" value="{{draft}}" placeholder="发消息…" placeholder-class="ph"
              confirm-type="send" bindinput="onDraft" bindconfirm="send" adjust-position />
       <view class="send {{draft ? 'on' : ''}}" bindtap="send">发送</view>

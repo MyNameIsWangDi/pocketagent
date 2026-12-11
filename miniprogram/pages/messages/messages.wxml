@@ -35,6 +35,7 @@
           <text class="name ellipsis">{{item.name}}</text>
           <text wx:if="{{item.type === 'group'}}" class="tag">群</text>
           <text wx:if="{{item.pinned}}" class="pin">置顶</text>
+          <text wx:if="{{item.mention}}" class="at-badge">@我</text>
         </view>
         <text class="time">{{item.timeText}}</text>
       </view>

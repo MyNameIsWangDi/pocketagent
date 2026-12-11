@@ -80,6 +80,17 @@
   color: #A7ADB8;
 }
 
+.at-badge {
+  margin-left: 10rpx;
+  padding: 0 10rpx;
+  height: 30rpx;
+  line-height: 30rpx;
+  border-radius: 8rpx;
+  font-size: 19rpx;
+  color: #fff;
+  background: #F25C54;
+}
+
 .mute {
   margin-left: 12rpx;
   width: 34rpx;

@@ -2,6 +2,35 @@ const api = require('../../utils/api')
 const { chatTime } = require('../../utils/format')
 
 const POLL_MS = 3500
+const RECALL_WINDOW = 2 * 60 * 60 * 1000
+
+const EMOJIS = [
+  '😀', '😄', '😁', '😆', '😅', '🤣', '😊', '😇', '🙂', '🙃',
+  '😉', '😌', '😍', '🥰', '😘', '😗', '😙', '😚', '😋', '😛',
+  '😜', '🤪', '😝', '🤗', '🤭', '🤫', '🤔', '🤐', '🤨', '😐',
+  '😑', '😶', '😏', '😒', '🙄', '😬', '😮‍💨', '🤥', '😴', '😪',
+  '😔', '😕', '🙁', '😣', '😖', '😫', '😩', '🥺', '😢', '😭',
+  '😤', '😠', '😡', '🤬', '😱', '😨', '😰', '😥', '😓', '🤗',
+  '👍', '👎', '👏', '🙏', '💪', '🤝', '✌️', '🤞', '👌', '🤙',
+  '❤️', '🧡', '💛', '💚', '💙', '💜', '🤍', '💔', '💯', '🔥',
+  '🎉', '🎊', '✨', '🌙', '☀️', '🌊', '🍚', '🍜', '🍗', '🧋',
+  '🐳', '🐱', '🐶', '🌱', '🍀', '🚀', '📚', '💤', '✅', '❓'
+]
+
+function splitMentions(text) {
+  const segs = []
+  const raw = String(text || '')
+  const re = /@[^\s@]+/g
+  let last = 0
+  let m
+  while ((m = re.exec(raw)) !== null) {
+    if (m.index > last) segs.push({ t: raw.slice(last, m.index), at: false })
+    segs.push({ t: m[0], at: true })
+    last = m.index + m[0].length
+  }
+  if (last < raw.length) segs.push({ t: raw.slice(last), at: false })
+  return segs
+}
 
 Page({
   data: {
@@ -12,7 +41,12 @@ Page({
     draft: '',
     reply: null,
     hasMore: false,
-    anchor: ''
+    anchor: '',
+    emojis: EMOJIS,
+    showEmoji: false,
+    pickingMention: false,
+    members: [],
+    mentions: []
   },
 
   onLoad(query) {
@@ -99,10 +133,18 @@ Page({
   },
 
   decorate(m) {
+    const recalled = !!m.recalled
+    const text = recalled
+      ? (m.fromMe ? '你撤回了一条消息' : '对方撤回了一条消息')
+      : (m.text || '')
+    const segs = recalled ? [] : splitMentions(m.text)
     return Object.assign({}, m, {
       timeText: chatTime(m.createdAt),
-      text: m.recalled ? '对方撤回了一条消息' : (m.text || ''),
-      showName: !m.fromMe
+      text: text,
+      segs: segs,
+      recalled: recalled,
+      showName: !m.fromMe,
+      canRecall: !!m.fromMe && !recalled && Date.now() - m.createdAt < RECALL_WINDOW
     })
   },
 
@@ -128,9 +170,21 @@ Page({
         if (!incoming.length) return
         const known = {}
         list.forEach(m => { known[m.id] = true })
-        const merged = list.concat(incoming.filter(m => !known[m.id]))
+        const fresh = incoming.filter(m => !known[m.id])
+        // 服务端把撤回消息也当成一条记录，本地已存在的要就地更新
+        const patch = {}
+        const next = list.map((m, i) => {
+          const updated = incoming.find(x => x.id === m.id)
+          if (!updated) return m
+          if (updated.recalled === m.recalled) return m
+          patch['messages[' + i + ']'] = updated
+          return m
+        })
+        if (Object.keys(patch).length) this.setData(patch)
+        if (!fresh.length) return
+        const merged = next.concat(fresh)
         this.setData({ messages: merged })
-        this.resolveImages(incoming)
+        this.resolveImages(fresh)
         this.scrollToBottom()
         this.markRead()
       })
@@ -156,7 +210,8 @@ Page({
     if (!text) return
     const payload = { convId: this.data.convId, kind: 'text', text: text }
     if (this.data.reply) payload.replyToId = this.data.reply.id
-    this.setData({ draft: '', reply: null })
+    if (this.data.mentions.length) payload.mentions = this.data.mentions
+    this.setData({ draft: '', reply: null, mentions: [], showEmoji: false, pickingMention: false })
     api.request('chat.send', payload)
       .then(() => this.poll())
       .catch(err => {
@@ -169,11 +224,20 @@ Page({
     const index = Number(e.currentTarget.dataset.index)
     const msg = this.data.messages[index]
     if (!msg || msg.recalled) return
-    const items = msg.kind === 'text' ? ['回复', '复制'] : ['回复']
+    const items = []
+    if (msg.kind === 'text') items.push('复制')
+    items.push('回复')
+    if (msg.canRecall) items.push('撤回')
+
     wx.showActionSheet({
       itemList: items,
       success: r => {
-        if (r.tapIndex === 0) {
+        const pick = items[r.tapIndex]
+        if (pick === '复制') {
+          wx.setClipboardData({ data: msg.text || '' })
+          return
+        }
+        if (pick === '回复') {
           this.setData({
             reply: {
               id: msg.id,
@@ -183,15 +247,89 @@ Page({
           })
           return
         }
-        if (items[r.tapIndex] === '复制') {
-          wx.setClipboardData({ data: msg.text || '' })
-        }
+        if (pick === '撤回') this.confirmRecall(msg)
+      }
+    })
+  },
+
+  confirmRecall(msg) {
+    wx.showModal({
+      title: '撤回这条消息？',
+      content: '撤回后双方都看不到内容',
+      confirmText: '撤回',
+      confirmColor: '#F25C54',
+      success: r => {
+        if (!r.confirm) return
+        api.request('chat.recall', { convId: this.data.convId, messageId: msg.id })
+          .then(() => {
+            const index = this.data.messages.findIndex(m => m.id === msg.id)
+            if (index >= 0) {
+              const patched = this.decorate(Object.assign({}, this.data.messages[index], {
+                recalled: true,
+                text: '',
+                replyTo: null
+              }))
+              this.setData({ ['messages[' + index + ']']: patched })
+            }
+            wx.showToast({ title: '已撤回', icon: 'none' })
+          })
+          .catch(api.toastError)
       }
     })
   },
 
   cancelReply() {
     this.setData({ reply: null })
+  },
+
+  toggleEmoji() {
+    const open = !this.data.showEmoji
+    this.setData({ showEmoji: open, pickingMention: false })
+  },
+
+  pickEmoji(e) {
+    const emoji = e.currentTarget.dataset.emoji
+    this.setData({ draft: (this.data.draft || '') + emoji })
+  },
+
+  delDraft() {
+    const draft = this.data.draft || ''
+    this.setData({ draft: draft.slice(0, -1) })
+  },
+
+  toggleMention() {
+    if (this.data.type !== 'group') return
+    const open = !this.data.pickingMention
+    this.setData({ pickingMention: open, showEmoji: false })
+    if (open && !this.data.members.length) this.loadMembers()
+  },
+
+  loadMembers() {
+    api.request('group.members', { convId: this.data.convId })
+      .then(res => {
+        const list = (res.members || [])
+          .filter(m => m && m.uid && !m.isBot)
+          .slice(0, 60)
+          .map(m => ({
+            uid: m.uid,
+            name: m.remark || m.nickName || '同学',
+            initial: String(m.remark || m.nickName || '同').slice(0, 1)
+          }))
+        this.setData({ members: list })
+      })
+      .catch(api.toastError)
+  },
+
+  pickMention(e) {
+    const uid = e.currentTarget.dataset.uid
+    const name = e.currentTarget.dataset.name
+    const mentions = this.data.mentions.slice()
+    if (mentions.indexOf(uid) < 0) mentions.push(uid)
+    this.setData({
+      draft: (this.data.draft || '') + '@' + name + ' ',
+      mentions: mentions,
+      pickingMention: false
+    })
   },
 
   sendImage() {
