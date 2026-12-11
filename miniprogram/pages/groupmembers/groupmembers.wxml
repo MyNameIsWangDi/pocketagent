@@ -1,0 +1,39 @@
+<view class="page">
+  <view class="search card">
+    <text class="search-icon">🔍</text>
+    <input class="search-input" value="{{keyword}}" placeholder="搜成员昵称、院系、校区"
+           placeholder-class="ph" confirm-type="search" bindinput="onKeyword" />
+    <text class="clear" wx:if="{{keyword}}" bindtap="clearKeyword">×</text>
+  </view>
+
+  <view class="count">{{keyword ? '找到 ' + list.length + ' 人' : '共 ' + all.length + ' 人'}}</view>
+
+  <skeleton wx:if="{{loading && !all.length}}" kind="list" count="6" />
+
+  <view class="empty" wx:if="{{!loading && !list.length}}">
+    <text class="empty-title">{{error ? '加载失败' : (keyword ? '没找到这个人' : '群里还没有成员')}}</text>
+    <text class="empty-sub">{{error ? error : (keyword ? '换个关键词试试' : '')}}</text>
+  </view>
+
+  <view class="list card" wx:if="{{list.length}}">
+    <view class="row" wx:for="{{list}}" wx:key="uid"
+          data-uid="{{item.uid}}" data-name="{{item.name}}"
+          bindtap="openUser" bindlongpress="manageMember">
+      <view class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})">
+        <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
+        <text wx:else>{{item.avatarText}}</text>
+      </view>
+      <view class="grow body">
+        <view class="row">
+          <text class="name ellipsis">{{item.name}}</text>
+          <text class="badge owner" wx:if="{{item.isOwner}}">群主</text>
+          <text class="badge me" wx:if="{{item.isMe}}">我</text>
+        </view>
+        <text class="sub ellipsis">{{item.signature || (item.department ? item.department + (item.grade ? ' · ' + item.grade : '') : '这个同学还没写签名')}}</text>
+      </view>
+      <text class="msg" catchtap="openChat" data-uid="{{item.uid}}" wx:if="{{!item.isMe}}">私聊</text>
+    </view>
+  </view>
+
+  <view class="tip" wx:if="{{isOwner && list.length}}">长按成员可以转让群主或移出群聊</view>
+</view>

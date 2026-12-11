@@ -39,6 +39,10 @@
   background: linear-gradient(135deg, #6D5DFB, #4A3FD8);
 }
 
+.entry-icon.amber {
+  background: linear-gradient(135deg, #F5A623, #E08A0B);
+}
+
 .entry .grow {
   margin-left: 20rpx;
   min-width: 0;

@@ -9,6 +9,14 @@
       <view class="badge" wx:if="{{pending}}">{{pending}}</view>
       <text class="arrow">›</text>
     </view>
+    <view class="entry" bindtap="goNearby">
+      <view class="entry-icon amber">◎</view>
+      <view class="grow">
+        <view class="entry-title">附近的人</view>
+        <view class="entry-sub">看看同校谁也在附近</view>
+      </view>
+      <text class="arrow">›</text>
+    </view>
     <view class="entry" bindtap="goRooms">
       <view class="entry-icon purple">#</view>
       <view class="grow">

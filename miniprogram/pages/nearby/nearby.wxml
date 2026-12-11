@@ -1,0 +1,42 @@
+<view class="page">
+  <view class="hero card">
+    <view class="grow">
+      <text class="hero-title">附近的人</text>
+      <text class="hero-sub">只显示最近 24 小时更新过位置的同学，距离按最近一次定位估算</text>
+    </view>
+    <view class="locate {{locating ? 'on' : ''}}" bindtap="refresh">{{locating ? '定位中' : '刷新'}}</view>
+  </view>
+
+  <view class="denied card" wx:if="{{denied}}">
+    <text class="denied-title">还没拿到定位权限</text>
+    <text class="denied-sub">附近的人需要你的位置才能算距离，位置只用于匹配，不会显示给其他人</text>
+    <view class="denied-btn" bindtap="openSetting">去开启权限</view>
+  </view>
+
+  <skeleton wx:if="{{(loading || locating) && !users.length}}" kind="list" count="5" />
+
+  <view class="empty" wx:if="{{!loading && !locating && !users.length}}">
+    <text class="empty-title">{{error ? '加载失败' : '附近还没有人'}}</text>
+    <text class="empty-sub">{{error ? error : hint}}</text>
+  </view>
+
+  <view class="list card" wx:if="{{users.length}}">
+    <view class="row" wx:for="{{users}}" wx:key="uid"
+          data-uid="{{item.uid}}" data-name="{{item.name}}" bindtap="openUser">
+      <view class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})">
+        <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
+        <text wx:else>{{item.avatarText}}</text>
+      </view>
+      <view class="grow body">
+        <view class="line1">
+          <text class="name ellipsis">{{item.name}}</text>
+          <text class="dist">{{item.distanceLabel}}</text>
+        </view>
+        <text class="sub ellipsis">{{item.signature || '还没有签名'}}</text>
+      </view>
+      <text class="msg" catchtap="openChat" data-uid="{{item.uid}}">私聊</text>
+    </view>
+  </view>
+
+  <view class="tip" wx:if="{{users.length}}">距离为估算值，仅供参考</view>
+</view>

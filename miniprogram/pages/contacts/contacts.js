@@ -59,6 +59,10 @@ Page({
     wx.navigateTo({ url: '/pages/rooms/rooms' })
   },
 
+  goNearby() {
+    wx.navigateTo({ url: '/pages/nearby/nearby' })
+  },
+
   createGroup() {
     wx.navigateTo({ url: '/pages/groupcreate/groupcreate' })
   },

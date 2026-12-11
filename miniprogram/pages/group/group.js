@@ -159,6 +159,13 @@ Page({
     })
   },
 
+  openMembers() {
+    wx.navigateTo({
+      url: '/pages/groupmembers/groupmembers?id=' + this.data.convId +
+        '&name=' + encodeURIComponent((this.data.conv && this.data.conv.name) || '')
+    })
+  },
+
   rename() {
     wx.showModal({
       title: '修改群名称',

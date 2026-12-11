@@ -1,0 +1,149 @@
+.page {
+  min-height: 100vh;
+  padding: 20rpx 24rpx 60rpx;
+  box-sizing: border-box;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 8rpx 20rpx;
+}
+
+.search-icon {
+  font-size: 26rpx;
+}
+
+.search-input {
+  flex: 1;
+  height: 68rpx;
+  font-size: 27rpx;
+  color: var(--text);
+}
+
+.ph {
+  color: #A8AEB8;
+}
+
+.clear {
+  width: 44rpx;
+  text-align: center;
+  font-size: 32rpx;
+  color: #B4BAC4;
+}
+
+.count {
+  margin: 18rpx 8rpx 14rpx;
+  font-size: 24rpx;
+  color: var(--sub);
+}
+
+.list {
+  padding: 4rpx 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 22rpx 24rpx;
+  border-bottom: 1rpx solid rgba(17, 20, 24, 0.06);
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.avatar {
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 26rpx;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 30rpx;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.avatar-img {
+  width: 84rpx;
+  height: 84rpx;
+}
+
+.body {
+  min-width: 0;
+}
+
+.name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--text);
+  max-width: 300rpx;
+}
+
+.badge {
+  margin-left: 10rpx;
+  padding: 0 10rpx;
+  height: 32rpx;
+  line-height: 32rpx;
+  border-radius: 8rpx;
+  font-size: 19rpx;
+}
+
+.badge.owner {
+  color: #B7791F;
+  background: rgba(245, 166, 35, 0.16);
+}
+
+.badge.me {
+  color: var(--brand-ink);
+  background: rgba(0, 184, 124, 0.14);
+}
+
+.sub {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 23rpx;
+  color: var(--sub);
+  max-width: 420rpx;
+}
+
+.msg {
+  flex-shrink: 0;
+  padding: 8rpx 20rpx;
+  border-radius: 22rpx;
+  font-size: 23rpx;
+  color: var(--brand-ink);
+  background: rgba(0, 184, 124, 0.1);
+}
+
+.empty {
+  padding: 140rpx 40rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.empty-title {
+  font-size: 30rpx;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.empty-sub {
+  margin-top: 14rpx;
+  font-size: 25rpx;
+  color: var(--sub);
+  text-align: center;
+}
+
+.tip {
+  padding: 24rpx 0 10rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: var(--sub);
+}

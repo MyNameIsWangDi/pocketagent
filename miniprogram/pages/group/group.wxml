@@ -53,7 +53,10 @@
     <view class="card block">
       <view class="members-head">
         <text class="section">群成员 {{members.length}}</text>
-        <text class="action" bindtap="invite">邀请好友</text>
+        <view class="head-ops">
+          <text class="action" bindtap="openMembers">全部成员</text>
+          <text class="action" bindtap="invite">邀请好友</text>
+        </view>
       </view>
       <view class="members">
         <view wx:for="{{members}}" wx:key="uid" class="member"

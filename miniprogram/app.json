@@ -28,8 +28,16 @@
     "pages/groupessence/groupessence",
     "pages/topics/topics",
     "pages/topic/topic",
-    "pages/liked/liked"
+    "pages/liked/liked",
+    "pages/groupmembers/groupmembers",
+    "pages/nearby/nearby"
   ],
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于计算你和同学之间的大致距离"
+    }
+  },
+  "requiredPrivateInfos": ["getLocation"],
   "window": {
     "backgroundTextStyle": "dark",
     "navigationBarBackgroundColor": "#F0F3F9",
