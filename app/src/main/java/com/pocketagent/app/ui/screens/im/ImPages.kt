@@ -7697,6 +7697,131 @@ private fun SettingsHubGroup(title: String, entries: List<SettingsHubEntry>) {
     }
 }
 
+/** 关于 PocketAgent：版本信息、检查更新与协议入口。 */
+@Composable
+private fun AboutPocketAgentPanel(
+    version: String,
+    checkingUpdate: Boolean,
+    onCheckUpdate: () -> Unit,
+    onBack: () -> Unit,
+    onOpenFeedback: () -> Unit,
+    onOpenTerms: () -> Unit,
+    onOpenPrivacy: () -> Unit
+) {
+    ImPageScaffold(title = "关于 PocketAgent", onBack = onBack) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(ImColors.surface)
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(ImColors.green, ImColors.aiAccent)
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "PocketAgent",
+                    color = ImColors.text,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "口袋里的 AI 智能体 · 校园社交与工具",
+                    color = ImColors.textMuted,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "版本 v$version · 构建 ${com.pocketagent.app.BuildConfig.VERSION_CODE}",
+                    color = ImColors.textMuted,
+                    fontSize = 11.sp
+                )
+            }
+
+            SettingsHubGroup(
+                "版本与更新",
+                listOf(
+                    SettingsHubEntry(
+                        icon = Icons.Outlined.SystemUpdateAlt,
+                        title = "检查更新",
+                        subtitle = if (checkingUpdate) {
+                            "正在连接更新服务器…"
+                        } else {
+                            "当前版本 v$version，点击检查新版本"
+                        },
+                        value = if (checkingUpdate) "检查中…" else null,
+                        tint = ImColors.green
+                    ) { onCheckUpdate() },
+                    SettingsHubEntry(
+                        icon = Icons.Outlined.Info,
+                        title = "运行环境",
+                        subtitle = "Android ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}",
+                        tint = Color(0xFF0EA5E9)
+                    )
+                )
+            )
+
+            SettingsHubGroup(
+                "服务与协议",
+                listOf(
+                    SettingsHubEntry(
+                        icon = Icons.Outlined.HelpOutline,
+                        title = "意见反馈",
+                        subtitle = "问题上报或功能建议",
+                        tint = Color(0xFF06B6D4)
+                    ) { onOpenFeedback() },
+                    SettingsHubEntry(
+                        icon = Icons.Outlined.Description,
+                        title = "用户服务协议",
+                        tint = Color(0xFF64748B)
+                    ) { onOpenTerms() },
+                    SettingsHubEntry(
+                        icon = Icons.Outlined.PrivacyTip,
+                        title = "隐私政策",
+                        tint = Color(0xFF64748B)
+                    ) { onOpenPrivacy() }
+                )
+            )
+
+            Text(
+                text = "PocketAgent 仍在持续迭代，欢迎通过意见反馈告诉我们你的想法。",
+                color = ImColors.textMuted.copy(alpha = 0.72f),
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp, vertical = 18.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun SettingsSwitchRow(
     title: String,
@@ -7862,7 +7987,9 @@ private enum class SettingsPanel {
     FONT_SIZE,
     NOTIFICATIONS,
     CHAT_AI,
-    STORAGE
+    STORAGE,
+    PERMISSIONS,
+    ABOUT
 }
 
 @Composable
@@ -8058,8 +8185,8 @@ internal fun SettingsPage(
         })
         add(SettingsSearchEntry("用户服务协议", "查看用户服务协议") { legalDialogType = "terms" })
         add(SettingsSearchEntry("隐私政策", "查看隐私政策") { legalDialogType = "privacy" })
-        add(SettingsSearchEntry("检查更新", "检查是否有新的 PocketAgent 版本") { checkForUpdate() })
-        add(SettingsSearchEntry("系统权限", "通知、相机、存储等系统授权") { openSystemSettings() })
+        add(SettingsSearchEntry("关于 PocketAgent", "版本信息、检查更新与协议") { settingsPanel = SettingsPanel.ABOUT })
+        add(SettingsSearchEntry("系统权限", "通知、相机、存储等系统授权") { settingsPanel = SettingsPanel.PERMISSIONS })
         add(SettingsSearchEntry("手机远程连接", "用电脑网页控制这台手机") { onOpenRemoteControl() })
     }
     val normalizedQuery = settingsQuery.trim()
@@ -8224,9 +8351,9 @@ internal fun SettingsPage(
                                 SettingsHubEntry(
                                     icon = Icons.Outlined.Settings,
                                     title = "系统权限",
-                                    subtitle = "通知、相机、存储等系统授权",
+                                    subtitle = "通知、相机、相册、位置等授权状态",
                                     tint = Color(0xFF64748B)
-                                ) { openSystemSettings() }
+                                ) { settingsPanel = SettingsPanel.PERMISSIONS }
                             )
                         )
                     }
@@ -8255,9 +8382,9 @@ internal fun SettingsPage(
                                 SettingsHubEntry(
                                     icon = Icons.Outlined.Info,
                                     title = "关于 PocketAgent",
-                                    subtitle = "当前版本 v$version · 点击检查更新",
+                                    subtitle = "版本信息、检查更新与协议",
                                     tint = ImColors.green
-                                ) { checkForUpdate() },
+                                ) { settingsPanel = SettingsPanel.ABOUT },
                                 SettingsHubEntry(
                                     icon = Icons.Outlined.HelpOutline,
                                     title = "意见反馈",
@@ -8650,6 +8777,22 @@ internal fun SettingsPage(
                     )
                 }
             }
+            SettingsPanel.PERMISSIONS -> SystemPermissionsPage(
+                onBack = { settingsPanel = null }
+            )
+            SettingsPanel.ABOUT -> AboutPocketAgentPanel(
+                version = version,
+                checkingUpdate = checkingUpdate,
+                onCheckUpdate = checkForUpdate,
+                onBack = { settingsPanel = null },
+                onOpenFeedback = {
+                    feedbackText = ""
+                    feedbackContact = ""
+                    showFeedbackDialog = true
+                },
+                onOpenTerms = { legalDialogType = "terms" },
+                onOpenPrivacy = { legalDialogType = "privacy" }
+            )
         }
     }
 
