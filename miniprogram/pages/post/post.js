@@ -217,5 +217,14 @@ Page({
     })
   },
 
-  noop() {}
+  noop() {},
+
+  onShareAppMessage() {
+    const post = this.data.post || {}
+    const raw = String(post.text || '').replace(/\s+/g, ' ').slice(0, 40)
+    return {
+      title: raw || 'PocketAgent · 校园动态',
+      path: '/pages/post/post?id=' + this.data.id
+    }
+  }
 })

@@ -45,6 +45,17 @@ Page({
     this.reload().then(() => wx.stopPullDownRefresh())
   },
 
+  onShareAppMessage() {
+    return {
+      title: 'PocketAgent · 校园广场',
+      path: '/pages/index/index'
+    }
+  },
+
+  onShareTimeline() {
+    return { title: 'PocketAgent · 校园广场' }
+  },
+
   onReachBottom() {
     if (this.data.hasMore && !this.data.loading) this.loadMore()
   },

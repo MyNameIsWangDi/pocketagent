@@ -25,7 +25,13 @@
           data-index="{{index}}" bindlongpress="onLongPress">
       <view wx:if="{{!item.fromMe && item.showName}}" class="sender">{{item.senderName}}</view>
 
-      <view wx:if="{{item.kind === 'image' && item.imageUrl && !item.recalled}}" class="bubble image-bubble">
+      <view wx:if="{{item.kind === 'video' && item.imageUrl && !item.recalled}}" class="bubble video-bubble">
+        <video class="bubble-video" src="{{item.imageUrl}}" object-fit="cover"
+               show-center-play-btn enable-progress-gesture></video>
+      </view>
+      <view wx:elif="{{item.kind === 'video' && !item.recalled}}" class="bubble image-loading">视频加载中…</view>
+
+      <view wx:elif="{{item.kind === 'image' && item.imageUrl && !item.recalled}}" class="bubble image-bubble">
         <image class="bubble-img" src="{{item.imageUrl}}" mode="widthFix" bindtap="previewImage"
                data-url="{{item.imageUrl}}" />
       </view>
@@ -59,6 +65,14 @@
         <text wx:if="{{!item.segs.length}}">{{item.text}}</text>
         <text wx:else><text wx:for="{{item.segs}}" wx:for-item="seg" wx:key="index"
                            class="{{seg.at ? 'at' : ''}}">{{seg.t}}</text></text>
+      </view>
+
+      <view class="chips" wx:if="{{item.reactions.length}}">
+        <view class="chip-item {{r.mine ? 'mine' : ''}}" wx:for="{{item.reactions}}" wx:for-item="r" wx:key="emoji"
+              data-id="{{item.id}}" data-emoji="{{r.emoji}}" bindtap="toggleReaction">
+          <text class="chip-emoji">{{r.emoji}}</text>
+          <text class="chip-count" wx:if="{{r.count > 1}}">{{r.count}}</text>
+        </view>
       </view>
 
       <view class="stamp">{{item.timeText}}</view>
@@ -113,6 +127,15 @@
                confirm-type="send" bindinput="onDraft" bindconfirm="send" adjust-position />
         <view class="send {{draft ? 'on' : ''}}" bindtap="send">发送</view>
       </block>
+    </view>
+  </view>
+
+  <view class="react-mask" wx:if="{{reactFor}}" catchtap="closeReaction" catchtouchmove="noop"></view>
+  <view class="react-sheet" wx:if="{{reactFor}}">
+    <text class="react-title">选个表情回应</text>
+    <view class="react-row">
+      <view class="react-pick" wx:for="{{reactEmojis}}" wx:key="*this"
+            data-emoji="{{item}}" bindtap="pickReaction">{{item}}</view>
     </view>
   </view>
 </view>

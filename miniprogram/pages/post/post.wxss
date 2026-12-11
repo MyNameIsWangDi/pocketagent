@@ -5,7 +5,24 @@
 .actions {
   display: flex;
   justify-content: flex-end;
+  gap: 16rpx;
   padding: 0 34rpx 18rpx;
+}
+
+button.act {
+  margin: 0;
+  line-height: 58rpx;
+  border: none;
+  font-weight: 400;
+}
+
+button.act::after {
+  border: none;
+}
+
+.share-act {
+  color: #6D5DFB;
+  background: rgba(109, 93, 251, 0.1);
 }
 
 .act {

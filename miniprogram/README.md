@@ -25,7 +25,7 @@
 | 动态详情 | `pages/post` | 全文、图片预览、收藏、评论楼中楼（父评论 + 回复折叠「查看 N 条回复」）、评论点赞、长按删自己的评论、点评论回复、点赞 |
 | 发布 | `pages/publish` | 文字 + 最多 9 图（先 `media.prepare` 再 PUT 上传）+ 分类 + 匿名 |
 | 消息 | `pages/messages` | 会话列表、未读数、底部 tab 红点 |
-| 聊天 | `pages/chat` | 取历史、3.5 秒轮询、发文字、发图片、已读上报 |
+| 聊天 | `pages/chat` | 取历史、3.5 秒轮询、发文字/图片/视频/语音/文件、长按复制·回复·表情回应·置顶·精华·撤回、已读上报 |
 | 通讯录 | `pages/contacts` | 新的朋友 / 发现群聊入口，好友列表、群聊列表 |
 | 我的 | `pages/profile` | 资料卡、我的主页/收藏/通知入口、改签名、退出登录 |
 | 消息通知 | `pages/notify` | 全部 / 评论 / 点赞 / @我 四个分类筛选，头像角标区分类型，单条点击已读、一键全部已读 |
@@ -60,7 +60,9 @@
 
 - 树洞漂流瓶、时光胶囊已做；拍卖、远控只在 App 端
 - 会话置顶/免打扰走服务端 `chat.flag`（`pinned` / `muted`），多端同步；`utils/store.js` 只在接口失败时兜底本地
-- 语音、文件消息已接（`wx.getRecorderManager` 录音上传、`chooseMessageFile` 选文件、`downloadFile + openDocument` 打开）；还没做视频消息与语音转文字
+- 语音、视频、文件消息都已接（`wx.getRecorderManager` 录音上传、`chooseMedia` 选视频 ≤60 秒/≤80MB、`chooseMessageFile` 选文件、`downloadFile + openDocument` 打开）
+- 消息支持表情回应（长按 → 表情回应 → 选 8 个快捷表情，`chat.react`）；已发消息的气泡下方展示反应条，点自己的反应可取消
+- 广场和帖子支持转发到聊天/朋友圈（`onShareAppMessage`）
 - 食堂菜品不能编辑/删除（只能举报，累计 3 次自动转待审）
 - 修改资料已支持头像/昵称/签名/校区/院系/年级/MBTI/兴趣/交友手册；还没做封面图与学校绑定入口
 - 聊天页已支持撤回（2 小时内）、复制、引用回复、表情面板、群内 @ 提醒、聊天记录搜索、消息反应；群置顶消息与群精华已接（群主可操作）
@@ -72,7 +74,8 @@
 - 小程序 `wx.request` 里 `PUT` 上传走的是 `media.prepare` 返回的 `uploadUrl`，query 里已带 token，不需要再加 header。
 - 列表页统一用 `components/skeleton` 兜底首屏加载（`kind=feed|list`、`theme=dark` 用于树洞深色页），只在「首次加载且列表为空」时显示，刷新时不闪。
 - 撤回后服务端返回 `recalled:true` 且 `text` 被清空，前端要把「自己撤回」和「对方撤回」区分显示；轮询里也要就地更新已存在的消息，否则撤回状态不会刷新。
-- 语音和文件也是私密媒体：播放前要 `media.url` 换签名地址；文件要先 `downloadFile` 到本地再 `openDocument`，且下载域名必须在小程序后台白名单里。
+- 语音、图片、视频都是私密媒体：播放/显示前要 `media.url` 换签名地址；文件要先 `downloadFile` 到本地再 `openDocument`，且下载域名必须在小程序后台白名单里。
+- 消息表情回应存在消息 payload 的 `reactions`（emoji → uid 数组），轮询里要比较 `reactionKey` 才知有没有变化，只比 `recalled` 不会更新反应。
 - 录音临时文件不一定带扩展名，`uploadFile(path, kind, mime, ext)` 第四个参数可以强制指定扩展名（语音传 `mp3`），否则服务端会存成奇怪后缀。
 
 后续按「App 加了什么，小程序跟上」的规则补。

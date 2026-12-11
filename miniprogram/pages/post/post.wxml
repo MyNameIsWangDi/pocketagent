@@ -3,6 +3,7 @@
     <post-card post="{{post}}" bind:open="noop" bind:like="toggleLike" bind:comment="noop" bind:user="openUser" />
 
     <view class="actions">
+      <button class="act share-act" open-type="share">↗ 分享</button>
       <view class="act {{favorited ? 'on' : ''}}" bindtap="toggleFavorite">
         <text class="act-icon">{{favorited ? '★' : '☆'}}</text>
         <text>{{favorited ? '已收藏' : '收藏'}}</text>

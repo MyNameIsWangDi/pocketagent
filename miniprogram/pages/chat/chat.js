@@ -4,6 +4,33 @@ const { chatTime } = require('../../utils/format')
 const POLL_MS = 3500
 const RECALL_WINDOW = 2 * 60 * 60 * 1000
 
+// 长按消息弹出的快捷表情
+const REACT_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🎉', '🔥', '👏']
+
+function buildReactions(map, myUid) {
+  const out = []
+  const raw = map || {}
+  Object.keys(raw).forEach(emoji => {
+    const uids = raw[emoji] || []
+    if (!uids.length) return
+    out.push({
+      emoji: emoji,
+      count: uids.length,
+      mine: !!(myUid && uids.indexOf(myUid) >= 0)
+    })
+  })
+  return out.slice(0, 6)
+}
+
+function reactionKey(map) {
+  const raw = map || {}
+  return Object.keys(raw)
+    .filter(k => (raw[k] || []).length)
+    .sort()
+    .map(k => k + ':' + (raw[k] || []).length)
+    .join('|')
+}
+
 const EMOJIS = [
   '😀', '😄', '😁', '😆', '😅', '🤣', '😊', '😇', '🙂', '🙃',
   '😉', '😌', '😍', '🥰', '😘', '😗', '😙', '😚', '😋', '😛',
@@ -66,7 +93,9 @@ Page({
     recordSeconds: 0,
     playingId: '',
     pinned: null,
-    isOwner: false
+    isOwner: false,
+    reactFor: '',
+    reactEmojis: REACT_EMOJIS
   },
 
   onLoad(query) {
@@ -137,9 +166,11 @@ Page({
     })
   },
 
-  // 聊天图片是私密媒体，直链会 403，必须用 media.url 换带签名的临时地址。
+  // 聊天图片/视频是私密媒体，直链会 403，必须用 media.url 换带签名的临时地址。
   resolveImages(list) {
-    const todo = (list || []).filter(m => m.kind === 'image' && m.imageUrl && !m.mediaResolved)
+    const todo = (list || []).filter(m =>
+      (m.kind === 'image' || m.kind === 'video') && m.imageUrl && !m.mediaResolved
+    )
     todo.slice(0, 20).forEach(m => {
       const raw = m.imageUrl
       const cached = this.mediaCache[raw]
@@ -209,12 +240,14 @@ Page({
   },
 
   decorate(m) {
+    if (!this.myUid) this.myUid = (api.cachedProfile() || {}).uid || ''
     const recalled = !!m.recalled
     const text = recalled
       ? (m.fromMe ? '你撤回了一条消息' : '对方撤回了一条消息')
       : (m.text || '')
     const segs = recalled ? [] : splitMentions(m.text)
     const voiceSeconds = Math.max(1, m.voiceSeconds || 1)
+    const raw = m.reactions || {}
     return Object.assign({}, m, {
       timeText: chatTime(m.createdAt),
       text: text,
@@ -225,7 +258,9 @@ Page({
       voiceSeconds: voiceSeconds,
       voiceWidth: Math.min(360, 150 + voiceSeconds * 14),
       sizeText: formatSize(m.fileSize),
-      extLabel: extOf(m.text)
+      extLabel: extOf(m.text),
+      reactions: recalled ? [] : buildReactions(raw, this.myUid),
+      reactionKey: reactionKey(raw)
     })
   },
 
@@ -252,14 +287,16 @@ Page({
         const known = {}
         list.forEach(m => { known[m.id] = true })
         const fresh = incoming.filter(m => !known[m.id])
-        // 服务端把撤回消息也当成一条记录，本地已存在的要就地更新
+        // 服务端把撤回消息也当成一条记录，本地已存在的要就地更新（撤回状态、表情回应）
         const patch = {}
         const next = list.map((m, i) => {
           const updated = incoming.find(x => x.id === m.id)
           if (!updated) return m
-          if (updated.recalled === m.recalled) return m
+          const changed = updated.recalled !== m.recalled ||
+            updated.reactionKey !== m.reactionKey
+          if (!changed) return m
           patch['messages[' + i + ']'] = updated
-          return m
+          return updated
         })
         if (Object.keys(patch).length) this.setData(patch)
         if (!fresh.length) return
@@ -308,6 +345,7 @@ Page({
     const actions = []
     if (msg.kind === 'text') actions.push({ label: '复制', act: 'copy' })
     actions.push({ label: '回复', act: 'reply' })
+    actions.push({ label: '表情回应', act: 'react' })
     if (this.data.isOwner) {
       const isPinned = this.data.pinned && this.data.pinned.id === msg.id
       actions.push({ label: isPinned ? '取消置顶' : '置顶该消息', act: 'pin' })
@@ -328,7 +366,11 @@ Page({
             reply: {
               id: msg.id,
               name: msg.fromMe ? '我' : (msg.senderName || '对方'),
-              text: msg.kind === 'image' ? '[图片]' : (msg.kind === 'voice' ? '[语音]' : (msg.text || ''))
+              text: msg.kind === 'image' ? '[图片]'
+                : msg.kind === 'video' ? '[视频]'
+                : msg.kind === 'voice' ? '[语音]'
+                : msg.kind === 'file' ? '[' + (msg.text || '文件') + ']'
+                : (msg.text || '')
             }
           })
           return
@@ -336,7 +378,46 @@ Page({
         if (act === 'pin') this.togglePin(msg)
         if (act === 'essence') this.addEssence(msg)
         if (act === 'recall') this.confirmRecall(msg)
+        if (act === 'react') this.setData({ reactFor: msg.id })
       }
+    })
+  },
+
+  closeReaction() {
+    this.setData({ reactFor: '' })
+  },
+
+  // 点已有表情 = 再点一次取消，点快捷表情 = 加上
+  toggleReaction(e) {
+    const { id, emoji } = e.currentTarget.dataset
+    if (!id || !emoji) return
+    this.sendReaction(id, emoji)
+  },
+
+  pickReaction(e) {
+    const emoji = e.currentTarget.dataset.emoji
+    const id = this.data.reactFor
+    if (!id || !emoji) return
+    this.setData({ reactFor: '' })
+    this.sendReaction(id, emoji)
+  },
+
+  sendReaction(messageId, emoji) {
+    api.request('chat.react', {
+      convId: this.data.convId,
+      messageId: messageId,
+      emoji: emoji
+    })
+      .then(res => this.applyReactions(messageId, res.reactions))
+      .catch(api.toastError)
+  },
+
+  applyReactions(messageId, map) {
+    const index = this.data.messages.findIndex(m => m.id === messageId)
+    if (index < 0) return
+    this.setData({
+      ['messages[' + index + '].reactions']: buildReactions(map, this.myUid),
+      ['messages[' + index + '].reactionKey']: reactionKey(map)
     })
   },
 
@@ -472,10 +553,53 @@ Page({
 
   openMediaMenu() {
     wx.showActionSheet({
-      itemList: ['相册选图', '发文件'],
+      itemList: ['相册选图', '拍视频/选视频', '发文件'],
       success: r => {
         if (r.tapIndex === 0) this.sendImage()
-        else if (r.tapIndex === 1) this.pickFile()
+        else if (r.tapIndex === 1) this.sendVideo()
+        else if (r.tapIndex === 2) this.pickFile()
+      }
+    })
+  },
+
+  sendVideo() {
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['video'],
+      sourceType: ['album', 'camera'],
+      maxDuration: 60,
+      camera: 'back',
+      success: res => {
+        const file = res.tempFiles[0] || {}
+        const size = file.size || 0
+        if (size > 80 * 1024 * 1024) {
+          wx.showToast({ title: '视频请控制在 80MB 内', icon: 'none' })
+          return
+        }
+        const seconds = Math.max(1, Math.round(file.duration || 0))
+        wx.showLoading({ title: '发送中' })
+        api.uploadFile(file.tempFilePath, 'video', 'video/mp4', 'mp4')
+          .then(fileId => {
+            const payload = {
+              convId: this.data.convId,
+              kind: 'video',
+              imageUrl: fileId,
+              mime: 'video/mp4',
+              fileSize: size,
+              voiceSeconds: seconds
+            }
+            if (this.data.reply) payload.replyToId = this.data.reply.id
+            return api.request('chat.send', payload)
+          })
+          .then(() => {
+            wx.hideLoading()
+            this.setData({ reply: null })
+            this.poll()
+          })
+          .catch(err => {
+            wx.hideLoading()
+            api.toastError(err)
+          })
       }
     })
   },
@@ -673,5 +797,7 @@ Page({
 
   previewImage(e) {
     wx.previewImage({ urls: [e.currentTarget.dataset.url] })
-  }
+  },
+
+  noop() {}
 })
