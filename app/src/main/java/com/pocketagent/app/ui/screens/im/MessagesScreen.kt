@@ -58,6 +58,7 @@ import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
@@ -158,6 +159,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -181,6 +184,7 @@ import com.pocketagent.app.data.social.SocialProfile
 import com.pocketagent.app.data.social.SocialSearchUser
 import com.pocketagent.app.data.social.SocialStory
 import com.pocketagent.app.ui.aura.AuraHomeScaffold
+import com.pocketagent.app.ui.screens.forum.ForumRouteHost
 import com.pocketagent.app.ui.components.ImAvatar
 import com.pocketagent.app.ui.components.AuraTip
 import com.pocketagent.app.ui.theme.LocalUiStyle
@@ -192,15 +196,14 @@ import com.pocketagent.app.ui.components.LikeHeartBurstButton
 import com.pocketagent.app.ui.components.bouncyClickable
 import com.pocketagent.app.ui.components.imBadgeText
 import com.pocketagent.app.ui.components.imListTime
-import com.pocketagent.app.ui.screens.qq.QqSocialScreen
 import java.util.Locale/** * 社交模块首页，视觉按微信那套来：微信 / 通讯录 / 发现 / 我 四栏， * 会话列表是唯一主界面，未读只出现在头像右上角。 * * 数据全部来自 CloudBase 云函数 social（好友、单聊、群聊、广场动态）， * 未读数由服务端按会话汇总，客户端轮询后弹本地通知。 */
 @Composable
 fun MessagesScreen(
     onOpenChat: (String) -> Unit,
-    onOpenChatQq: (String) -> Unit = { id -> onOpenChat(id) },
     onOpenChatWithPrefill: (String, String) -> Unit = { id, _ -> onOpenChat(id) },
     onOpenMessage: (String, String, Long) -> Unit = { id, _, _ -> onOpenChat(id) },
     onOpenAiChat: () -> Unit = {},
+    onOpenMuseChat: () -> Unit = onOpenAiChat,
     onOpenCompanion: () -> Unit = {},
     onOpenMiniApps: () -> Unit = {},
     onOpenMiniApp: (Long) -> Unit = { onOpenMiniApps() },
@@ -257,10 +260,15 @@ fun MessagesScreen(
     val feedLoadingMore by viewModel.feedLoadingMore.collectAsStateWithLifecycle()
     val feedRefreshing by viewModel.feedRefreshing.collectAsStateWithLifecycle()
     val feedLoaded by viewModel.feedLoaded.collectAsStateWithLifecycle()
+    val marketOrders by viewModel.marketOrders.collectAsStateWithLifecycle()
+    val marketOrdersLoading by viewModel.marketOrdersLoading.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val unreadTotal by viewModel.unreadTotal.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
+    val loadError by viewModel.loadError.collectAsStateWithLifecycle()
     val mediaUploading by viewModel.mediaUploading.collectAsStateWithLifecycle()
+    val identityVerification by viewModel.identityVerification.collectAsStateWithLifecycle()
+    val needIdentity by viewModel.needIdentity.collectAsStateWithLifecycle()
     val chatDrafts by viewModel.chatDrafts.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val needLogin by viewModel.needLogin.collectAsStateWithLifecycle()
@@ -283,7 +291,6 @@ fun MessagesScreen(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var wideChatId by rememberSaveable { mutableStateOf<String?>(null) }
     var wideChatOverlay by rememberSaveable { mutableStateOf(false) }
-    var wideQq by rememberSaveable { mutableStateOf(false) }
     var wideFocusMessageId by remember { mutableStateOf<String?>(null) }
     var wideFocusAt by remember { mutableLongStateOf(0L) }
     var wideInitialInput by remember { mutableStateOf("") }
@@ -340,19 +347,16 @@ fun MessagesScreen(
         pendingDeletePost?.let { hiddenPostIds.remove(it.id) }
         pendingDeletePost = null
     }
-    fun openConversation(convId: String, initialInput: String = "", qq: Boolean = false) {
+    fun openConversation(convId: String, initialInput: String = "") {
         if (convId.isBlank()) return
         wideFocusMessageId = null
         wideFocusAt = 0L
         wideInitialInput = initialInput
-        wideQq = qq
         if (wide) {
             wideChatId = convId
             wideChatOverlay = true
         } else if (initialInput.isNotBlank()) {
             onOpenChatWithPrefill(convId, initialInput)
-        } else if (qq) {
-            onOpenChatQq(convId)
         } else {
             onOpenChat(convId)
         }
@@ -371,6 +375,13 @@ fun MessagesScreen(
     fun openSingleChat(uid: String, initialInput: String = "", fromPostId: String = "") {
         if (uid.isBlank()) return
         viewModel.openChatWith(uid, fromPostId) { convId -> openConversation(convId, initialInput) }
+    }
+    // 服务端用 NEED_IDENTITY 拦截发布时，直接引导到身份认证页。
+    LaunchedEffect(needIdentity) {
+        if (!needIdentity) return@LaunchedEffect
+        viewModel.consumeNeedIdentity()
+        tip("完成身份认证后才能发布信息")
+        if (stack.lastOrNull() != ImRoute.IdentityVerify) push(ImRoute.IdentityVerify)
     }
     // 冷启动兴趣选择：每个账号只主动弹一次，之后可从设置里再次进入。
     LaunchedEffect(me?.uid, me?.interests?.size) {
@@ -434,6 +445,8 @@ fun MessagesScreen(
     }
     fun openDiscoverEntry(label: String) {
         when (label) {
+            "学校论坛" -> push(ImRoute.SchoolForum)
+            "圈子广场" -> push(ImRoute.CircleSquare)
             "AI 极搜" -> push(ImRoute.OmniSearch())
             "课表与空课搭子" -> push(ImRoute.Schedule)
             "空课搭子" -> push(ImRoute.Schedule)
@@ -477,12 +490,24 @@ fun MessagesScreen(
             "连载专栏" -> push(ImRoute.Columns)
             "伙伴串门爪印" -> push(ImRoute.Pawprints)
             "邀请同学" -> push(ImRoute.Invite)
-            // 临时预览入口：头像展开成封面的资料页（确认替换哪个页面后删掉这一行）
-            "资料页演示" -> push(ImRoute.ExpandCoverDemo)
             else -> tip("$label 还在做")
         }
     }
-    val routeContent: @Composable (ImRoute) -> Unit = { route ->
+    val routeContent: @Composable (ImRoute) -> Unit = routeContent@ { route ->
+        // 校园核心页单独成函数，避免整个路由 when 触达 JVM 64KB 方法上限。
+        if (
+            CampusCoreRouteContent(
+                route = route,
+                viewModel = viewModel,
+                friends = friends,
+                push = { push(it) },
+                pop = { pop() },
+                openConversation = { openConversation(it) },
+                openSingleChat = { uid, prefill -> openSingleChat(uid, prefill.orEmpty()) }
+            )
+        ) {
+            return@routeContent
+        }
         when (route) {
             is ImRoute.AddFriend -> AddFriendPage(
                 initial = route.initial,
@@ -571,6 +596,7 @@ fun MessagesScreen(
                 },
                 onBlockUser = { uid -> viewModel.blockUser(uid) },
                 onUnblockUser = { uid -> viewModel.unblockUser(uid) },
+                onDeleteFriend = { uid -> viewModel.removeFriend(uid) },
                 onReportUser = { uid, reason -> viewModel.report("user", uid, reason) },
                 onSetFriendPermission = { uid, chatOnly, hideTimeline ->
                     viewModel.setFriendPermission(uid, chatOnly, hideTimeline)
@@ -606,6 +632,8 @@ fun MessagesScreen(
                 onPinMessage = { messageId -> viewModel.pinGroupMessage(route.convId, messageId) },
                 onUpdateButler = { butler -> viewModel.updateGroupButler(route.convId, butler) },
                 onGenerateDigest = { done -> viewModel.generateGroupDailyDigest(route.convId, done) },
+                onClearLocal = { viewModel.clearLocalMessages(route.convId) },
+                onReportGroup = { reason -> viewModel.report("group", route.convId, reason) },
                 onLeave = {
                     viewModel.leaveGroup(route.convId) {
                         pop()
@@ -615,10 +643,13 @@ fun MessagesScreen(
             )
             is ImRoute.Topic -> TopicDetailPage(
                 tag = route.tag,
+                scope = route.scope,
                 me = me,
                 followedTopics = followedTopics,
                 onBack = { pop() },
-                onLoadTopic = { tag, sort, done -> viewModel.loadTopic(tag, sort, done) },
+                onLoadTopic = { tag, sort, scope, done ->
+                    viewModel.loadTopic(tag, sort, scope, done)
+                },
                 onComposeWithTag = { t -> push(ImRoute.Composer("发帖", "参与 #$t 话题…", initialTag = t)) },
                 onOpenGroup = { convId, joined ->
                     if (joined) openConversation(convId)
@@ -630,7 +661,7 @@ fun MessagesScreen(
                         push(ImRoute.Person(author, friends.any { f -> f.uid == author.uid }))
                     }
                 },
-                onClickTag = { t -> if (t != route.tag) push(ImRoute.Topic(t)) },
+                onClickTag = { t -> if (t != route.tag) push(ImRoute.Topic(t, route.scope)) },
                 onModuleAction = { post, mod, op ->
                     viewModel.postModuleAction(post.id, mod, op) { convId ->
                         if (convId.isNotBlank()) openConversation(convId)
@@ -696,7 +727,13 @@ fun MessagesScreen(
                     tab = 2
                     squareJumpTop += 1
                     viewModel.refreshFeed(force = true)
-                    tip(if (draft.product != null) "商品已发到广场" else "已发到广场")
+                    tip(
+                        when {
+                            draft.product != null -> "商品已发到本校广场"
+                            draft.visibility == "public" -> "已发到公共广场"
+                            else -> "已发到本校广场"
+                        }
+                    )
                 },
                 onUpdated = {
                     pop()
@@ -742,66 +779,25 @@ fun MessagesScreen(
                 onSendVerify = { email, done -> viewModel.sendSchoolVerifyCode(email, done) },
                 onConfirmVerify = { code, done -> viewModel.confirmSchoolVerifyCode(code, done) }
             )
-            // 临时预览入口：头像展开成封面的资料页（确认替换哪个页面后删掉这一支）
-            ImRoute.ExpandCoverDemo -> ExpandCoverProfileDemoPage(onBack = { pop() })
-            ImRoute.MuseChat -> MuseChatPage(onBack = { pop() })
-            ImRoute.Schedule -> CampusSchedulePage(
-                schedule = schedule,
+            ImRoute.IdentityVerify -> IdentityVerifyPage(
+                me = me,
+                verification = identityVerification,
+                uploading = mediaUploading > 0,
                 onBack = { pop() },
-                onLoad = { viewModel.loadSchedule() },
-                onSave = { updated -> viewModel.saveSchedule(updated) },
-                onFindBuddies = { day, slot, done -> viewModel.findFreeBuddies(day, slot, done) },
-                onAiPlan = { done -> viewModel.planScheduleWithAi(done) },
-                onPostFreeBuddy = { text ->
-                    push(
-                        ImRoute.Composer(
-                            title = "发空课约人",
-                            hint = "约同学一起自习或运动…",
-                            initialTag = "约饭",
-                            initialText = text
-                        )
-                    )
-                },
-                onChatBuddy = { buddy, prefill -> openSingleChat(buddy.uid, prefill) }
-            )
-            ImRoute.Reputation -> CampusReputationPage(
-                summary = reputation,
-                onBack = { pop() },
-                onLoad = { viewModel.loadReputation() },
-                onOpenPerson = { user ->
-                    push(ImRoute.Person(user, friends.any { it.uid == user.uid }))
-                }
-            )
-            ImRoute.Bottle -> CampusBottlePage(
-                bottles = bottles,
-                onBack = { pop() },
-                onLoad = { viewModel.loadBottles() },
-                onThrow = { text, mood, card, done -> viewModel.throwBottle(text, mood, card, done) },
-                onPick = { done -> viewModel.pickBottle(done) },
-                onReply = { bid, text, done -> viewModel.replyBottle(bid, text, done) },
-                onUnlock = { bid, done -> viewModel.unlockBottle(bid, done) },
-                onDiscard = { bid, done -> viewModel.discardBottle(bid, done) },
-                onOpenChat = { convId ->
-                    pop()
-                    openConversation(convId)
-                },
-                onAiGenerateCard = { prompt, done -> viewModel.generatePostCard(prompt, done) }
-            )
-            ImRoute.StudyRoom -> CampusStudyRoomPage(
-                status = studyStatus,
-                onBack = { pop() },
-                onLoad = { viewModel.loadStudyStatus() },
-                onStart = { zone, goal, min -> viewModel.startStudy(zone, goal, min) },
-                onFinish = { completedMin -> viewModel.finishStudy(completedMin) },
-                onShareCard = { card, summaryText ->
-                    push(
-                        ImRoute.Composer(
-                            title = "晒专注战报",
-                            hint = "记录今天的自习打卡心得…",
-                            initialTag = "专注自习",
-                            initialText = summaryText,
-                            initialCard = card
-                        )
+                onLoad = { viewModel.loadIdentityVerification() },
+                onOpenSchool = { push(ImRoute.SchoolBind) },
+                onPickPhoto = { uri, done -> viewModel.uploadIdentityPhoto(uri, done) },
+                onSubmit = { realName, gender, studentNo, department, campusRole, enrollYear, note, photoFileId, done ->
+                    viewModel.submitIdentityVerification(
+                        realName = realName,
+                        gender = gender,
+                        studentNo = studentNo,
+                        department = department,
+                        campusRole = campusRole,
+                        enrollYear = enrollYear,
+                        note = note,
+                        photoFileId = photoFileId,
+                        onDone = done
                     )
                 }
             )
@@ -1123,7 +1119,18 @@ fun MessagesScreen(
             ImRoute.MyQr -> MyQrPage(me = me, onBack = { pop() })
             is ImRoute.Person -> {
                 val latestFriend = friends.firstOrNull { it.uid == route.profile.uid }
-                val shownProfile = latestFriend ?: route.profile
+                // 列表里的作者资料是快照；进入主页时重新拉一次，头像/昵称/签名才会跟着更新。
+                var liveProfile by remember(route.profile.uid) {
+                    mutableStateOf<com.pocketagent.app.data.social.SocialProfile?>(null)
+                }
+                LaunchedEffect(route.profile.uid) {
+                    if (route.profile.uid.isNotBlank() && route.profile.uid != me?.uid) {
+                        viewModel.refreshUserProfile(route.profile.uid) { fresh ->
+                            if (fresh != null) liveProfile = fresh
+                        }
+                    }
+                }
+                val shownProfile = liveProfile ?: latestFriend ?: route.profile
             LaunchedEffect(shownProfile.uid) {
                 if (shownProfile.uid.isNotBlank() && shownProfile.uid != me?.uid) {
                     viewModel.recordVisit(shownProfile.uid)
@@ -1187,7 +1194,11 @@ fun MessagesScreen(
                 },
                 onSetPermission = { chatOnly, hideTimeline ->
                     viewModel.setFriendPermission(shownProfile.uid, chatOnly, hideTimeline)
-                }
+                },
+                onEditProfile = { push(ImRoute.EditProfile) },
+                onOpenMyPosts = { push(ImRoute.MyPosts) },
+                onOpenMyFavorites = { push(ImRoute.Favorites) },
+                onOpenSettings = { push(ImRoute.Settings) }
                 )
             }
             ImRoute.Interests -> InterestOnboardingPage(
@@ -1249,8 +1260,8 @@ fun MessagesScreen(
                 onBack = { pop() },
                 onOpenRemoteControl = { push(ImRoute.RemoteControl) },
                 onOpenInterests = { push(ImRoute.Interests) },
-                onOpenQqHome = { push(ImRoute.QqHome) },
                 onOpenPrivacy = { push(ImRoute.Privacy) },
+                onOpenIdentity = { push(ImRoute.IdentityVerify) },
                 onOpenModeration = { push(ImRoute.Moderation) },
                 onOpenMyReports = { push(ImRoute.MyReports) },
                 onOpenBlacklist = {
@@ -1305,6 +1316,19 @@ fun MessagesScreen(
                 onEdit = { push(ImRoute.Composer("编辑帖子", "修改这条动态…", it)) },
                 onDelete = { confirmDeletePost = it }
             )
+            ImRoute.MarketOrders -> {
+                LaunchedEffect(Unit) { viewModel.loadMarketOrders() }
+                MarketOrdersPage(
+                    me = me,
+                    orders = marketOrders,
+                    loading = marketOrdersLoading,
+                    onBack = { pop() },
+                    onRefresh = { viewModel.loadMarketOrders() },
+                    onUpdate = { orderId, op, reason, detail ->
+                        viewModel.updateMarketOrder(orderId, op, reason, detail)
+                    }
+                )
+            }
             ImRoute.Drafts -> DraftsRouteContent(
                 drafts = drafts,
                 onBack = { pop() },
@@ -1485,26 +1509,6 @@ fun MessagesScreen(
                 onRefresh = { query -> viewModel.loadCourseBooks(query) },
                 onOpenPost = { push(ImRoute.PostDetail(it)) }
             )
-            ImRoute.QqHome -> QqSocialScreen(
-                viewModel = viewModel,
-                onOpenChat = { id -> openConversation(id, qq = true) },
-                onOpenPerson = { profile, friend -> push(ImRoute.Person(profile, friend)) },
-                onOpenPost = { push(ImRoute.PostDetail(it)) },
-                onOpenCompose = { push(ImRoute.Composer()) },
-                onOpenAddFriend = { push(ImRoute.AddFriend()) },
-                onOpenRequests = { push(ImRoute.Requests) },
-                onOpenCreateGroup = { push(ImRoute.CreateGroup) },
-                onOpenGroupList = { push(ImRoute.GroupList) },
-                onOpenScan = { push(ImRoute.Scan) },
-                onOpenNearby = { push(ImRoute.Nearby) },
-                onOpenNotifications = { push(ImRoute.Notifications) },
-                onOpenFavorites = { push(ImRoute.Favorites) },
-                onOpenEditProfile = { push(ImRoute.EditProfile) },
-                onOpenSettings = { push(ImRoute.Settings) },
-                onOpenCompanion = onOpenCompanion,
-                onOpenSearch = { push(ImRoute.OmniSearch()) },
-                onOpenTopic = { push(ImRoute.Topic(it)) }
-            )
             ImRoute.ChatDetailSpec -> ChatDetailSpecScreen(onBack = { pop() })
             is ImRoute.GroupEssence -> {
                 val conv = conversations.firstOrNull { it.id == route.convId }
@@ -1524,7 +1528,28 @@ fun MessagesScreen(
                     }
                 )
             }
+            // 这两页由 forumRouteContent 在外层接管，这里只保证 when 穷举。
+            ImRoute.SchoolForum, ImRoute.CircleSquare -> Unit
+            else -> Unit
         }
+    }
+    // 论坛两页放到独立 Host，避免 routeContent 的 when 超过 JVM 方法体上限。
+    val forumRouteContent: @Composable (ImRoute) -> Unit = { route ->
+        ForumRouteHost(
+            route = route,
+            me = me,
+            posts = posts.filterNot { it.id in hiddenPostIds },
+            friendUids = friends.map { it.uid }.toSet(),
+            notifyUnread = notifyUnread,
+            loading = loading || feedRefreshing,
+            clubs = clubs,
+            viewModel = viewModel,
+            onBack = { pop() },
+            onOpenRoute = { push(it) },
+            onOpenConversation = { openConversation(it) },
+            onExit = { stack = emptyList() },
+            fallback = { routeContent(route) }
+        )
     }
     val rootStateHolder = rememberSaveableStateHolder()
     val rootContent: @Composable () -> Unit = {
@@ -1554,6 +1579,8 @@ fun MessagesScreen(
                 visitors = visitors,
                 accounts = accounts,
                 loading = loading,
+                loadError = loadError,
+                onRetryLoad = { viewModel.retryBootstrap() },
                 chatDrafts = chatDrafts,
                 selectedChatId = if (wide) wideChatId else null,
                 feedHasMore = feedHasMore,
@@ -1563,6 +1590,7 @@ fun MessagesScreen(
                 onOpenChat = { id -> openConversation(id) },
                 onOpenSingleChat = { uid, prefill -> openSingleChat(uid, prefill) },
                 onOpenAiChat = onOpenAiChat,
+                onOpenMuseChat = onOpenMuseChat,
                 onOpenCompanion = onOpenCompanion,
                 onOpenBots = {
                     viewModel.loadBots()
@@ -1692,8 +1720,9 @@ fun MessagesScreen(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
+                                .heightIn(min = 36.dp)
                                 .clickable(onClick = ::undoDeletePost)
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -1724,7 +1753,7 @@ fun MessagesScreen(
             },
             label = "imRouteSlide"
         ) { target ->
-            if (target != null) routeContent(target) else rootContent()
+            if (target != null) forumRouteContent(target) else rootContent()
         }
     } else {
         Row(modifier = Modifier.fillMaxSize()) {
@@ -1763,10 +1792,9 @@ fun MessagesScreen(
                             onOpenMiniAppById = onOpenMiniApp,
                             focusMessageId = wideFocusMessageId,
                             focusCreatedAt = wideFocusAt,
-                            initialInput = wideInitialInput,
-                            qqStyle = wideQq
+                            initialInput = wideInitialInput
                         )
-                        target != null -> routeContent(target)
+                        target != null -> forumRouteContent(target)
                         tab == 0 && wideChatId != null -> ChatThreadScreen(
                             conversationId = wideChatId.orEmpty(),
                             onBack = { wideChatId = null },
@@ -1777,8 +1805,7 @@ fun MessagesScreen(
                             onOpenMiniAppById = onOpenMiniApp,
                             focusMessageId = wideFocusMessageId,
                             focusCreatedAt = wideFocusAt,
-                            initialInput = wideInitialInput,
-                            qqStyle = wideQq
+                            initialInput = wideInitialInput
                         )
                         else -> WideEmptyPane(tab)
                     }
@@ -1859,7 +1886,7 @@ private fun WideEmptyPane(tab: Int) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = Color(0xFFD6D6D6),
+                tint = ImColors.textMuted.copy(alpha = 0.35f),
                 modifier = Modifier.size(76.dp)
             )
             Spacer(Modifier.height(14.dp))
@@ -1876,26 +1903,31 @@ internal fun ImTopBar(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     tint: Color? = null,
-    trailing: @Composable () -> Unit = {}) {
-    Column(modifier = Modifier.imGlassSurface(tint)) {
+    /** 紧凑版：高度与内边距收窄，给正文腾地方（帖子详情这类沉浸内容页用）。 */
+    compact: Boolean = false,
+    /** true 时用纯色背景（跟正文同色），不再走半透明玻璃渐变。 */
+    solid: Boolean = false,
+    trailing: @Composable () -> Unit = {}
+) {
+    Column(modifier = if (solid) Modifier.background(tint ?: ImColors.surface) else Modifier.imGlassSurface(tint)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .heightIn(min = if (compact) 40.dp else 48.dp)
+                .padding(horizontal = 4.dp, vertical = if (compact) 0.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onBack != null) {
                 IconButton(
                     onClick = onBack,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(if (compact) 40.dp else 48.dp)
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "返回",
                         tint = ImColors.text,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(if (compact) 20.dp else 22.dp)
                     )
                 }
             }
@@ -1908,7 +1940,7 @@ internal fun ImTopBar(
                 Text(
                     text = title,
                     color = ImColors.text,
-                    fontSize = 17.sp,
+                    fontSize = if (compact) 16.sp else 17.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1935,7 +1967,7 @@ internal fun ImTopBar(
     }}
 @Composable
 internal fun TopBarIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
         Icon(
             imageVector = icon,
             contentDescription = label,
@@ -1979,32 +2011,39 @@ private fun ChatsPane(
                 it.lastText.contains(query, ignoreCase = true)
         }
     }
-    // 本地缓存先出结果，服务端再补充很久以前的记录。
-    val localHits = remember(keyword, cachedMessages, conversations) {
-        if (keyword.isBlank()) return@remember emptyList()
-        val convMap = conversations.associateBy { it.id }
-        cachedMessages.flatMap { (convId, list) ->
-            val conv = convMap[convId] ?: return@flatMap emptyList()
-            list.asReversed().asSequence()
-                .filter { !it.recalled && it.text.contains(keyword, ignoreCase = true) }
-                .take(10)
-                .map { message ->
-                    SocialMessageHit(
-                        convId = convId,
-                        convName = conv.name,
-                        convType = conv.type,
-                        avatarSeed = conv.avatarSeed,
-                        avatarText = conv.avatarText,
-                        peerUid = conv.peerUid,
-                        messageId = message.id,
-                        fromMe = message.fromMe,
-                        senderName = message.senderName,
-                        kind = message.kind,
-                        text = message.text,
-                        createdAt = message.createdAt
-                    )
-                }
-                .toList()
+    // 本地缓存先出结果，服务端再补充很久以前的记录。扫描放到后台线程，
+    // 避免聊天记录较多时每输入一个字符都卡住主线程。
+    var localHits by remember { mutableStateOf<List<SocialMessageHit>>(emptyList()) }
+    LaunchedEffect(keyword, cachedMessages, conversations) {
+        if (keyword.isBlank()) {
+            localHits = emptyList()
+            return@LaunchedEffect
+        }
+        localHits = withContext(Dispatchers.Default) {
+            val convMap = conversations.associateBy { it.id }
+            cachedMessages.flatMap { (convId, list) ->
+                val conv = convMap[convId] ?: return@flatMap emptyList()
+                list.asReversed().asSequence()
+                    .filter { !it.recalled && it.text.contains(keyword, ignoreCase = true) }
+                    .take(10)
+                    .map { message ->
+                        SocialMessageHit(
+                            convId = convId,
+                            convName = conv.name,
+                            convType = conv.type,
+                            avatarSeed = conv.avatarSeed,
+                            avatarText = conv.avatarText,
+                            peerUid = conv.peerUid,
+                            messageId = message.id,
+                            fromMe = message.fromMe,
+                            senderName = message.senderName,
+                            kind = message.kind,
+                            text = message.text,
+                            createdAt = message.createdAt
+                        )
+                    }
+                    .toList()
+            }
         }
     }
     var serverHits by remember { mutableStateOf<List<SocialMessageHit>>(emptyList()) }
@@ -2078,7 +2117,7 @@ private fun ChatsPane(
                     color = ImColors.green
                 )
             }
-            filtered.isEmpty() && historyHits.isEmpty() && !showPinnedOmniBot -> ImEmptyState(
+            filtered.isEmpty() && historyHits.isEmpty() && !historySearching && !showPinnedOmniBot -> ImEmptyState(
                 title = "还没有匹配聊天",
                 subtitle = "可以点击上方用 AI 极搜查公开群与动态",
                 action = "AI 极搜" to { onOpenOmniSearch(query.trim()) }
@@ -2185,7 +2224,12 @@ private fun ChatsPane(
                                 fontWeight = FontWeight.Medium
                             )
                             Spacer(Modifier.width(2.dp))
-                            Text("›", color = ImColors.aiAccent, fontSize = 18.sp)
+                            Icon(
+                                Icons.Outlined.ChevronRight,
+                                contentDescription = null,
+                                tint = ImColors.aiAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                         ImDivider(start = 72)
                     }
@@ -2412,7 +2456,7 @@ private fun ImSearchField(
             if (value.isNotEmpty()) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .clickable { onValueChange("") },
                     contentAlignment = Alignment.Center
@@ -2420,7 +2464,7 @@ private fun ImSearchField(
                     Icon(
                         Icons.Outlined.Close,
                         contentDescription = "清空",
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(16.dp),
                         tint = ImColors.textMuted
                     )
                 }
@@ -2447,7 +2491,7 @@ private fun ConversationRow(
                     .fillMaxWidth()
                     .background(
                         when {
-                            selected -> Color(0xFFD9D9D9)
+                            selected -> ImColors.press
                             conversation.pinned -> ImColors.press
                             else -> ImColors.surface
                         }
@@ -2499,7 +2543,7 @@ private fun ConversationRow(
                             Spacer(Modifier.width(5.dp))
                             Text(
                                 text = "🔥${conversation.streakDays}",
-                                color = Color(0xFFF5822B),
+                                color = ImColors.iconOrange,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -2617,10 +2661,20 @@ private fun ConversationRow(
             modifier = Modifier.padding(start = 76.dp)
         )
     }}// ------------------------------------------------------------------ 通讯录
+private data class EntrySpec(
+    val label: String,
+    val icon: ImageVector,
+    val tint: Color
+)
+
 @Composable
 private fun DiscoverPane(onOpenFeed: () -> Unit, onOpen: (String) -> Unit) {
     val sections = remember {
         listOf(
+            "🏫 学校论坛" to listOf(
+                EntrySpec("学校论坛", Icons.Outlined.Forum, ImColors.iconBlue),
+                EntrySpec("圈子广场", Icons.Outlined.Groups, ImColors.iconPurple)
+            ),
             "✨ AI 智能工坊" to listOf(
                 EntrySpec("AI 极搜", Icons.Outlined.Search, ImColors.iconBlue),
                 EntrySpec("每日情报早报", Icons.Outlined.Newspaper, ImColors.iconBlue),
@@ -2712,7 +2766,7 @@ private fun DiscoverPane(onOpenFeed: () -> Unit, onOpen: (String) -> Unit) {
                                 ) {
                                     Icon(
                                         imageVector = spec.icon,
-                                        contentDescription = spec.label,
+                                        contentDescription = null,
                                         tint = Color.White,
                                         modifier = Modifier.size(21.dp)
                                     )
@@ -2793,19 +2847,25 @@ private fun MePane(
                         text = me?.nickName?.ifBlank { "未命名" } ?: "正在登录…",
                         color = ImColors.text,
                         fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "账号 ID：${me?.uid.orEmpty().ifBlank { "-" }}",
                         color = ImColors.textSub,
-                        fontSize = 14.sp
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = "PocketAgent v" + com.pocketagent.app.BuildConfig.VERSION_NAME,
                         color = ImColors.textMuted,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (!me?.signature.isNullOrBlank()) {
                         Spacer(Modifier.height(4.dp))
@@ -2820,7 +2880,7 @@ private fun MePane(
                 }
                 IconButton(
                     onClick = onOpenMyQr,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         Icons.Outlined.QrCodeScanner,
@@ -2830,7 +2890,12 @@ private fun MePane(
                     )
                 }
                 Spacer(Modifier.width(6.dp))
-                Text("›", color = ImColors.textMuted, fontSize = 18.sp)
+                Icon(
+                    Icons.Outlined.ChevronRight,
+                    contentDescription = null,
+                    tint = ImColors.textMuted,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -3038,7 +3103,12 @@ private fun ProfileRow(
             Text(text = value, color = ImColors.textMuted, fontSize = 14.sp)
             Spacer(Modifier.width(6.dp))
         }
-        Text("›", color = ImColors.textMuted, fontSize = 18.sp)
+        Icon(
+            Icons.Outlined.ChevronRight,
+            contentDescription = null,
+            tint = ImColors.textMuted,
+            modifier = Modifier.size(18.dp)
+        )
     }}
 @Composable
 internal fun ImEmptyState(title: String, subtitle: String, action: Pair<String, () -> Unit>) {
@@ -3099,8 +3169,23 @@ private fun PostDetailRouteContent(
     onAiSheet: (String, String) -> Unit
 ) {
     val post = (posts + favoritePosts).firstOrNull { it.id == routePost.id } ?: routePost
+    // 热门话题：按当前已加载动态里的话题标签出现次数排行，取前 8。
+    val hotTopics = remember(posts, post.id) {
+        val ranked = posts.asSequence()
+            .flatMap { it.tags.asSequence() }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .take(8)
+            .map { it.key to it.value }
+        ranked.ifEmpty { post.tags.take(8).map { it to 0 } }
+    }
     PostDetailPage(
         post = post,
+        hotTopics = hotTopics,
         me = me,
         onBack = onBack,
         onLike = { viewModel.toggleLike(post) },
@@ -3145,6 +3230,9 @@ private fun PostDetailRouteContent(
             viewModel.comment(post.id, text, replyToId, anonymous, done)
         },
         onDeleteComment = { commentId, done -> viewModel.deleteComment(post.id, commentId, done) },
+        onLikeComment = { commentId, onResult, onFailure ->
+            viewModel.toggleCommentLike(post.id, commentId, onResult, onFailure)
+        },
         onReportComment = { commentId, reason -> viewModel.report("comment", commentId, reason) },
         onReport = { reason -> viewModel.report("post", post.id, reason) },
         onContactSeller = { prefill ->
@@ -3155,6 +3243,8 @@ private fun PostDetailRouteContent(
         onToggleProductSold = {
             post.product?.let { viewModel.setPostProductSold(post.id, !it.sold) }
         },
+        onRecordTrade = { note -> viewModel.createMarketOrder(post.id, note) },
+        onOpenMarketOrders = { onPush(ImRoute.MarketOrders) },
         onShareToChat = { onShare(post) },
         onAuditSafety = { done -> viewModel.auditPostSafetyWithAi(post, done) },
         onOpenQuiz = { seed -> onPush(ImRoute.AiQuiz(seed)) }
@@ -3182,6 +3272,7 @@ private fun ComposerRouteContent(
         initialCard = route.initialCard,
         draftId = route.draftId,
         initialDraft = route.initialDraft,
+        initialVisibility = route.initialVisibility,
         uploading = mediaUploading > 0,
         onBack = onBack,
         onOpenSchool = onOpenSchool,
@@ -3206,4 +3297,90 @@ private fun ComposerRouteContent(
             }
         }
     )
+}
+
+/**
+ * 校园核心路由：食堂、课表、信誉、漂流瓶、自习室。
+ * 单独拆出以控制 [MessagesScreen] 路由 when 生成方法的字节码体积。
+ *
+ * @return true 表示该 route 已被处理；false 交给主路由继续匹配。
+ */
+@Composable
+private fun CampusCoreRouteContent(
+    route: ImRoute,
+    viewModel: SocialViewModel,
+    friends: List<SocialProfile>,
+    push: (ImRoute) -> Unit,
+    pop: () -> Unit,
+    openConversation: (String) -> Unit,
+    openSingleChat: (String, String?) -> Unit
+): Boolean {
+    val schedule by viewModel.schedule.collectAsStateWithLifecycle()
+    val bottles by viewModel.bottles.collectAsStateWithLifecycle()
+    val reputation by viewModel.reputation.collectAsStateWithLifecycle()
+    val studyStatus by viewModel.studyStatus.collectAsStateWithLifecycle()
+    when (route) {
+        ImRoute.Schedule -> CampusSchedulePage(
+            schedule = schedule,
+            onBack = { pop() },
+            onLoad = { viewModel.loadSchedule() },
+            onSave = { updated -> viewModel.saveSchedule(updated) },
+            onFindBuddies = { day, slot, done -> viewModel.findFreeBuddies(day, slot, done) },
+            onAiPlan = { done -> viewModel.planScheduleWithAi(done) },
+            onPostFreeBuddy = { text ->
+                push(
+                    ImRoute.Composer(
+                        title = "发空课约人",
+                        hint = "约同学一起自习或运动…",
+                        initialTag = "约饭",
+                        initialText = text
+                    )
+                )
+            },
+            onChatBuddy = { buddy, prefill -> openSingleChat(buddy.uid, prefill) }
+        )
+        ImRoute.Reputation -> CampusReputationPage(
+            summary = reputation,
+            onBack = { pop() },
+            onLoad = { viewModel.loadReputation() },
+            onOpenPerson = { user ->
+                push(ImRoute.Person(user, friends.any { it.uid == user.uid }))
+            }
+        )
+        ImRoute.Bottle -> CampusBottlePage(
+            bottles = bottles,
+            onBack = { pop() },
+            onLoad = { viewModel.loadBottles() },
+            onThrow = { text, mood, card, done -> viewModel.throwBottle(text, mood, card, done) },
+            onPick = { done -> viewModel.pickBottle(done) },
+            onReply = { bid, text, done -> viewModel.replyBottle(bid, text, done) },
+            onUnlock = { bid, done -> viewModel.unlockBottle(bid, done) },
+            onDiscard = { bid, done -> viewModel.discardBottle(bid, done) },
+            onOpenChat = { convId ->
+                pop()
+                openConversation(convId)
+            },
+            onAiGenerateCard = { prompt, done -> viewModel.generatePostCard(prompt, done) }
+        )
+        ImRoute.StudyRoom -> CampusStudyRoomPage(
+            status = studyStatus,
+            onBack = { pop() },
+            onLoad = { viewModel.loadStudyStatus() },
+            onStart = { zone, goal, min -> viewModel.startStudy(zone, goal, min) },
+            onFinish = { completedMin -> viewModel.finishStudy(completedMin) },
+            onShareCard = { card, summaryText ->
+                push(
+                    ImRoute.Composer(
+                        title = "晒专注战报",
+                        hint = "记录今天的自习打卡心得…",
+                        initialTag = "专注自习",
+                        initialText = summaryText,
+                        initialCard = card
+                    )
+                )
+            }
+        )
+        else -> return false
+    }
+    return true
 }

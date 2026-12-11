@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,11 +36,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
@@ -73,6 +78,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Link
@@ -186,6 +192,8 @@ import com.pocketagent.app.data.social.SocialSearchUser
 import com.pocketagent.app.data.social.SocialTtsHelper
 import com.pocketagent.app.data.social.buildCommentThreads
 import com.pocketagent.app.ui.aura.AuraPostCard
+import com.pocketagent.app.ui.aura.AuraFollowPullRefresh
+import com.pocketagent.app.ui.aura.auraSquish
 import com.pocketagent.app.ui.aura.UiStyleSwitcherCard
 import com.pocketagent.app.ui.aura.AuraGlassSettingsCard
 import com.pocketagent.app.ui.aura.AuraPullStylePicker
@@ -370,6 +378,8 @@ sealed interface ImRoute {
     @Serializable
     data object Favorites : ImRoute
     @Serializable
+    data object MarketOrders : ImRoute
+    @Serializable
     data object Drafts : ImRoute
     @Serializable
     data object Visitors : ImRoute
@@ -398,6 +408,9 @@ internal fun ImPageScaffold(
     onBack: (() -> Unit)?,
     trailing: @Composable () -> Unit = {},
     topBarTint: Color? = null,
+    /** 顶栏紧凑高度 + 纯色底（帖子详情用，和正文同色）。 */
+    compactTopBar: Boolean = false,
+    solidTopBar: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isEditorial = com.pocketagent.app.ui.theme.LocalUiStyle.current.isEditorial
@@ -406,6 +419,7 @@ internal fun ImPageScaffold(
         modifier = Modifier
             .fillMaxSize()
             .background(if (isEditorial) scheme.surfaceContainer else ImColors.bg)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .navigationBarsPadding()
     ) {
         ImTopBar(
@@ -413,7 +427,9 @@ internal fun ImPageScaffold(
             subtitle = subtitle,
             onBack = onBack,
             trailing = trailing,
-            tint = topBarTint ?: if (isEditorial) scheme.surface else null
+            tint = topBarTint ?: if (isEditorial) scheme.surface else null,
+            compact = compactTopBar,
+            solid = solidTopBar
         )
         // 平板/横屏下正文限宽居中，避免输入框和列表被拉成一整行。
         Box(
@@ -4683,6 +4699,96 @@ private fun SocialPostCardPreview(card: CardPayload) {
 
 // ------------------------------------------------------------------ 帖子详情
 
+/** 帖子详情里的「热门话题」：灰底隔断 + 白卡，排行按关联动态数。 */
+@Composable
+private fun DetailsHotTopicsSection(
+    topics: List<Pair<String, Int>>,
+    onOpenTopic: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SquareColors.bg)
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 14.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(SquareColors.surface)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "热门话题",
+                    color = SquareColors.ink,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "大家都在聊",
+                    color = SquareColors.muted,
+                    fontSize = 11.sp
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            topics.forEachIndexed { index, item ->
+                val tag = item.first
+                val count = item.second
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .auraSquish(pressedScale = 0.97f) { onOpenTopic(tag) }
+                        .padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (index < 3) SquareColors.brandSoft else Color.Transparent
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${index + 1}",
+                            color = if (index < 3) SquareColors.brandDeep else SquareColors.muted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "#$tag",
+                        color = SquareColors.ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (count > 0) {
+                        Text(
+                            text = "$count 条",
+                            color = SquareColors.muted,
+                            fontSize = 11.sp
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = "›",
+                        color = SquareColors.muted,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
 private enum class CommentSort { HOT, TIME }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -4714,9 +4820,13 @@ internal fun PostDetailPage(
     onFeedback: (String) -> Unit = {},
     onContactSeller: (String) -> Unit = {},
     onToggleProductSold: () -> Unit = {},
+    onRecordTrade: (note: String) -> Unit = {},
+    onOpenMarketOrders: () -> Unit = {},
     onShareToChat: () -> Unit = {},
     onAuditSafety: ((String) -> Unit) -> Unit = {},
-    onOpenQuiz: (String) -> Unit = {}
+    onOpenQuiz: (String) -> Unit = {},
+    /** 评论区下方的「热门话题」：话题名 to 关联动态数（0 表示只有话题没有统计）。 */
+    hotTopics: List<Pair<String, Int>> = emptyList()
 ) {
     val context = LocalContext.current
     val comments = remember { mutableStateListOf<SocialComment>() }
@@ -4731,10 +4841,15 @@ internal fun PostDetailPage(
     var reportOpen by remember { mutableStateOf(false) }
     var reportCommentTarget by remember { mutableStateOf<SocialComment?>(null) }
     var showSafetyAudit by remember { mutableStateOf(false) }
+    var showTradeDialog by remember(post.id) { mutableStateOf(false) }
+    var tradeNote by remember(post.id) { mutableStateOf("") }
     var auditingSafety by remember { mutableStateOf(false) }
     var safetyReport by remember { mutableStateOf("") }
     var commentsHasMore by remember(post.id) { mutableStateOf(false) }
     var commentsLoadingMore by remember(post.id) { mutableStateOf(false) }
+    // 下拉刷新：重新拉一遍评论（帖子本体由上层列表刷新）。
+    var refreshing by remember(post.id) { mutableStateOf(false) }
+    var refreshTick by remember(post.id) { mutableStateOf(0) }
     var commentSort by remember(post.id) { mutableStateOf(CommentSort.TIME) }
     val commentsListState = rememberLazyListState()
     var favorited by remember(post.id, post.favorited) { mutableStateOf(post.favorited) }
@@ -4820,14 +4935,23 @@ internal fun PostDetailPage(
     }
     val coverTint = rememberPostCoverTint(post.id, post.images.firstOrNull().orEmpty())
 
-    LaunchedEffect(post.id) {
+    LaunchedEffect(post.id, refreshTick) {
         onLoad { list, hasMore ->
             comments.clear()
             comments.addAll(list)
             commentsHasMore = hasMore
+            refreshing = false
             if (list.any { it.mine || (me != null && me.uid.isNotBlank() && it.author.uid == me.uid) }) {
                 hasCommented = true
             }
+        }
+    }
+
+    // 兜底：服务端没回调时别让下拉动画一直转。
+    LaunchedEffect(refreshTick) {
+        if (refreshTick > 0) {
+            kotlinx.coroutines.delay(4000)
+            refreshing = false
         }
     }
 
@@ -4839,7 +4963,10 @@ internal fun PostDetailPage(
         title = "详情",
         subtitle = null,
         onBack = onBack,
-        topBarTint = coverTint,
+        // 顶栏和正文同色（白），高度收窄，视图更沉浸。
+        topBarTint = ImColors.surface,
+        compactTopBar = true,
+        solidTopBar = true,
         trailing = {
             Box {
                 IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
@@ -4960,10 +5087,20 @@ internal fun PostDetailPage(
                     .fillMaxWidth()
                     .background(ImColors.surface)
             ) {
+            AuraFollowPullRefresh(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    refreshing = true
+                    refreshTick++
+                },
+                listState = commentsListState,
+                modifier = Modifier.weight(1f),
+                indicatorBg = ImColors.surface
+            ) {
             LazyColumn(
                 state = commentsListState,
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxSize()
                     .background(ImColors.surface),
                 contentPadding = PaddingValues(bottom = 12.dp)
             ) {
@@ -4973,24 +5110,24 @@ internal fun PostDetailPage(
                             .fillMaxWidth()
                             .background(ImColors.surface)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.Top) {
                                 SquareAvatar(
                                     text = post.author.nickName.ifBlank { "?" },
                                     seed = post.author.avatarSeed,
-                                    size = 46.dp,
+                                    size = 38.dp,
                                     avatarUrl = post.author.avatarUrl,
                                     modifier = Modifier.clickable(
                                         enabled = !post.anonymous && post.author.uid.isNotBlank()
                                     ) { onOpenPerson(post.author) }
                                 )
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(9.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = post.author.nickName.ifBlank { "用户" },
                                             color = SquareColors.sub,
-                                            fontSize = 16.sp,
+                                            fontSize = 14.sp,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -4999,17 +5136,17 @@ internal fun PostDetailPage(
                                         val badge = if (post.anonymous) post.campus
                                         else post.author.campusBadge.ifBlank { post.campus }
                                         if (badge.isNotBlank()) {
-                                            Spacer(Modifier.width(7.dp))
+                                            Spacer(Modifier.width(6.dp))
                                             DetailAuthorBadge(text = badge)
                                         }
                                         if (!mine && !post.anonymous && post.author.uid.isNotBlank()) {
-                                            Spacer(Modifier.width(8.dp))
+                                            Spacer(Modifier.width(6.dp))
                                             Box(
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .border(0.5.dp, SquareColors.line, RoundedCornerShape(16.dp))
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .border(0.5.dp, SquareColors.line, RoundedCornerShape(14.dp))
                                                     .clickable { tryContactAuthor("") }
-                                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp)
                                             ) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Icon(
@@ -5017,13 +5154,13 @@ internal fun PostDetailPage(
                                                         else Icons.Outlined.ChatBubbleOutline,
                                                         contentDescription = null,
                                                         tint = SquareColors.sub,
-                                                        modifier = Modifier.size(13.dp)
+                                                        modifier = Modifier.size(11.dp)
                                                     )
-                                                    Spacer(Modifier.width(4.dp))
+                                                    Spacer(Modifier.width(3.dp))
                                                     Text(
                                                         text = "私聊",
                                                         color = SquareColors.sub,
-                                                        fontSize = 12.sp
+                                                        fontSize = 11.sp
                                                     )
                                                 }
                                             }
@@ -5040,27 +5177,27 @@ internal fun PostDetailPage(
                                                         else -> "仅评论后私聊"
                                                     },
                                                     color = if (chatLocked) SquareColors.orangeDeep else SquareColors.muted,
-                                                    fontSize = 11.sp
+                                                    fontSize = 10.sp
                                                 )
                                             }
                                             if (post.updatedAt > 0) {
-                                                if (post.commentToChat) Spacer(Modifier.width(8.dp))
+                                                if (post.commentToChat) Spacer(Modifier.width(6.dp))
                                                 Text(
                                                     text = "已编辑",
                                                     color = SquareColors.muted,
-                                                    fontSize = 11.sp
+                                                    fontSize = 10.sp
                                                 )
                                             }
                                         }
                                     }
                                 }
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (mine) {
                                         Text(
                                             text = "编辑",
                                             color = SquareColors.sub,
-                                            fontSize = 13.sp,
+                                            fontSize = 12.sp,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .clickable(onClick = onEdit)
@@ -5070,7 +5207,7 @@ internal fun PostDetailPage(
                                         Text(
                                             text = "更多",
                                             color = SquareColors.sub,
-                                            fontSize = 13.sp,
+                                            fontSize = 12.sp,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .clickable { menuOpen = true }
@@ -5080,7 +5217,7 @@ internal fun PostDetailPage(
                                         Text(
                                             text = "拉黑",
                                             color = SquareColors.sub,
-                                            fontSize = 13.sp,
+                                            fontSize = 12.sp,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .clickable {
@@ -5092,7 +5229,7 @@ internal fun PostDetailPage(
                                         Text(
                                             text = "举报",
                                             color = SquareColors.sub,
-                                            fontSize = 13.sp,
+                                            fontSize = 12.sp,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .clickable { reportOpen = true }
@@ -5114,7 +5251,7 @@ internal fun PostDetailPage(
                                         .padding(horizontal = 10.dp, vertical = 7.dp)
                                 )
                             }
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(11.dp))
                             val rawText = post.text.trim()
                             val textLines = rawText.lines().map { it.trim() }.filter { it.isNotBlank() }
                             val structuredTitle = post.product?.title
@@ -5132,22 +5269,22 @@ internal fun PostDetailPage(
                                 Text(
                                     text = title,
                                     color = SquareColors.ink,
-                                    fontSize = 19.sp,
-                                    lineHeight = 26.sp,
+                                    fontSize = 17.sp,
+                                    lineHeight = 23.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             if (body.isNotBlank()) {
-                                if (!title.isNullOrBlank()) Spacer(Modifier.height(8.dp))
+                                if (!title.isNullOrBlank()) Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = body,
                                     color = SquareColors.ink,
-                                    fontSize = 16.sp,
-                                    lineHeight = 24.sp,
+                                    fontSize = 15.sp,
+                                    lineHeight = 22.sp,
                                     letterSpacing = 0.1.sp
                                 )
                             }
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(8.dp))
                             SocialPostContent(
                                 post = post,
                                 showText = false,
@@ -5162,10 +5299,10 @@ internal fun PostDetailPage(
                                 onAskFoodAi = onAskFoodAi
                             )
                             post.product?.let { product ->
-                                Spacer(Modifier.height(10.dp))
+                                Spacer(Modifier.height(8.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
                                     if (!mine) {
                                         Box(
@@ -5176,13 +5313,13 @@ internal fun PostDetailPage(
                                                 .clickable {
                                                     tryContactAuthor("我对你发布的【${product.title} ${product.priceText}】感兴趣，还在吗？")
                                                 }
-                                                .padding(vertical = 11.dp),
+                                                .padding(vertical = 9.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 if (chatLocked) "🔒 评论后联系卖家" else "联系卖家",
                                                 color = Color.White,
-                                                fontSize = 13.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.ExtraBold
                                             )
                                         }
@@ -5193,13 +5330,13 @@ internal fun PostDetailPage(
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .background(SquareColors.orange)
                                                     .clickable { tryContactAuthor("") { showOfferDialog = true } }
-                                                    .padding(vertical = 11.dp),
+                                                    .padding(vertical = 9.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
                                                     "小刀出价",
                                                     color = Color.White,
-                                                    fontSize = 13.sp,
+                                                    fontSize = 12.sp,
                                                     fontWeight = FontWeight.ExtraBold
                                                 )
                                             }
@@ -5212,13 +5349,13 @@ internal fun PostDetailPage(
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .background(SquareColors.bg)
                                                 .clickable(onClick = onToggleProductSold)
-                                                .padding(vertical = 11.dp),
+                                                .padding(vertical = 9.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 text = if (product.sold) "重新上架" else "标记为已售",
                                                 color = SquareColors.sub,
-                                                fontSize = 13.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
@@ -5230,35 +5367,66 @@ internal fun PostDetailPage(
                                             .background(SquareColors.surface)
                                             .border(1.dp, SquareColors.line, RoundedCornerShape(10.dp))
                                             .clickable(onClick = toggleFavorite)
-                                            .padding(vertical = 11.dp),
+                                            .padding(vertical = 9.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = if (favorited) "已收藏" else "收藏",
                                             color = if (favorited) SquareColors.brandDeep else SquareColors.sub,
-                                            fontSize = 13.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (!mine && !product.sold) {
+                                        Text(
+                                            text = "已线下成交？记录交易",
+                                            color = SquareColors.brandDeep,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    tradeNote = ""
+                                                    showTradeDialog = true
+                                                }
+                                                .padding(vertical = 4.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    Text(
+                                        text = "我的交易 ›",
+                                        color = SquareColors.sub,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable(onClick = onOpenMarketOrders)
+                                            .padding(vertical = 4.dp)
+                                    )
+                                }
                             }
-                            Spacer(Modifier.height(11.dp))
+                            Spacer(Modifier.height(9.dp))
                             FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 if (post.category.isNotBlank()) {
                                     Text(
                                         text = "#${post.category}#",
                                         color = SquareColors.sub,
-                                        fontSize = 14.sp
+                                        fontSize = 12.sp
                                     )
                                 }
                                 post.tags.take(4).forEach { tag ->
                                     Text(
                                         text = "#$tag",
                                         color = SquareColors.sub,
-                                        fontSize = 14.sp,
+                                        fontSize = 12.sp,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
                                             .clickable { onClickTag(tag) }
@@ -5267,10 +5435,10 @@ internal fun PostDetailPage(
                                 Text(
                                     text = squareTime(post.createdAt),
                                     color = SquareColors.muted,
-                                    fontSize = 14.sp
+                                    fontSize = 12.sp
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(6.dp))
                             DetailPostActionRow(
                                 postLiked = post.liked,
                                 favorited = favorited,
@@ -5290,20 +5458,20 @@ internal fun PostDetailPage(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
+                                .padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "共${commentCount}条评论",
                                 color = SquareColors.ink,
-                                fontSize = 17.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            Spacer(Modifier.width(7.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 text = "≡",
                                 color = SquareColors.muted,
-                                fontSize = 17.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(Modifier.weight(1f))
@@ -5315,24 +5483,24 @@ internal fun PostDetailPage(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                                .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SquareAvatar(
                                 text = me?.nickName?.ifBlank { "我" } ?: "我",
                                 seed = me?.avatarSeed ?: 0,
-                                size = 36.dp,
+                                size = 32.dp,
                                 avatarUrl = me?.avatarUrl.orEmpty()
                             )
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(20.dp))
                                     .background(SquareColors.inputFill)
                                     .clickable { inputFocus.requestFocus() }
-                                    .padding(horizontal = 16.dp),
+                                    .padding(horizontal = 14.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 Text(
@@ -5340,23 +5508,23 @@ internal fun PostDetailPage(
                                         "回复 @${it.author.nickName.ifBlank { "好友" }}"
                                     } ?: "说好话的人运气都很好",
                                     color = SquareColors.muted,
-                                    fontSize = 15.sp,
+                                    fontSize = 13.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(if (commentAnonymous) SquareColors.brandSoft else Color.Transparent)
                                     .clickable { commentAnonymous = !commentAnonymous }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .padding(horizontal = 7.dp, vertical = 5.dp)
                             ) {
                                 Text(
                                     text = if (commentAnonymous) "匿名中" else "匿名",
                                     color = if (commentAnonymous) SquareColors.brandDeep else SquareColors.muted,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = if (commentAnonymous) FontWeight.Bold else FontWeight.Normal
                                 )
                             }
@@ -5474,6 +5642,17 @@ internal fun PostDetailPage(
                         }
                     }
                 }
+
+                // 评论区之下：热门话题模块，点话题直接进话题页。
+                if (hotTopics.isNotEmpty()) {
+                    item(key = "hot_topics") {
+                        DetailsHotTopicsSection(
+                            topics = hotTopics,
+                            onOpenTopic = { tag -> onClickTag(tag) }
+                        )
+                    }
+                }
+            }
             }
 
             Column(
@@ -5520,33 +5699,33 @@ internal fun PostDetailPage(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SquareAvatar(
                         text = me?.nickName?.ifBlank { "我" } ?: "我",
                         seed = me?.avatarSeed ?: 0,
-                        size = 36.dp,
+                        size = 32.dp,
                         avatarUrl = me?.avatarUrl.orEmpty()
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(7.dp))
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(21.dp))
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(19.dp))
                             .background(SquareColors.inputFill)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 14.dp, end = 5.dp),
+                                .padding(start = 12.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(42.dp),
+                                    .height(38.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 if (input.isEmpty()) {
@@ -5555,7 +5734,7 @@ internal fun PostDetailPage(
                                             "回复 @${it.author.nickName.ifBlank { "好友" }}"
                                         } ?: if (commentAnonymous) "匿名发表评论" else "友善评论 传递温暖",
                                         color = SquareColors.muted,
-                                        fontSize = 14.sp,
+                                        fontSize = 13.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -5564,7 +5743,7 @@ internal fun PostDetailPage(
                                     value = input,
                                     onValueChange = { input = it },
                                     singleLine = true,
-                                    textStyle = TextStyle(color = SquareColors.ink, fontSize = 14.sp),
+                                    textStyle = TextStyle(color = SquareColors.ink, fontSize = 13.sp),
                                     cursorBrush = SolidColor(SquareColors.brand),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -5573,7 +5752,7 @@ internal fun PostDetailPage(
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(28.dp)
                                     .clip(CircleShape)
                                     .background(if (input.isBlank()) SquareColors.surface else SquareColors.brand)
                                     .clickable(enabled = input.isNotBlank()) {
@@ -5613,7 +5792,7 @@ internal fun PostDetailPage(
                                     Icons.AutoMirrored.Filled.Send,
                                     contentDescription = "发送",
                                     tint = if (input.isBlank()) SquareColors.muted else Color.White,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
@@ -5704,6 +5883,35 @@ internal fun PostDetailPage(
         )
     }
 
+    if (showTradeDialog) {
+        ImFormDialog(
+            title = "记录这笔交易",
+            subtitle = "记录后双方可在「我的交易」确认完成；有纠纷可发起申诉。",
+            onDismiss = { showTradeDialog = false },
+            primaryText = "确认记录",
+            onPrimary = {
+                showTradeDialog = false
+                onRecordTrade(tradeNote.trim())
+            }
+        ) {
+            Text(
+                text = post.product?.let { "${it.title} ${it.priceText}" } ?: post.text.take(30),
+                color = ImColors.textSub,
+                fontSize = 13.sp
+            )
+            Spacer(Modifier.height(14.dp))
+            ImTextField(
+                value = tradeNote,
+                onValueChange = { tradeNote = it.take(300) },
+                label = "交易备注（选填）",
+                placeholder = "例如：今晚 7 点三食堂门口面交",
+                singleLine = false,
+                minLines = 3,
+                maxLines = 5
+            )
+        }
+    }
+
     if (reportOpen) {
         val reasons = listOf("垃圾广告", "色情低俗", "人身攻击", "诈骗信息", "其他")
         ImChoiceDialog(
@@ -5738,14 +5946,14 @@ private fun DetailAuthorBadge(text: String) {
     Text(
         text = text,
         color = SquareColors.sub,
-        fontSize = 11.sp,
+        fontSize = 10.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
-            .widthIn(max = 96.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .border(0.5.dp, SquareColors.line, RoundedCornerShape(12.dp))
-            .padding(horizontal = 7.dp, vertical = 2.dp)
+            .widthIn(max = 84.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .border(0.5.dp, SquareColors.line, RoundedCornerShape(10.dp))
+            .padding(horizontal = 6.dp, vertical = 1.dp)
     )
 }
 
@@ -5756,9 +5964,9 @@ private fun DetailCommentSort(
 ) {
     Row(
         modifier = Modifier
-            .width(152.dp)
-            .height(36.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .width(136.dp)
+            .height(32.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(SquareColors.inputFill)
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -5772,7 +5980,7 @@ private fun DetailCommentSort(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(15.dp))
+                    .clip(RoundedCornerShape(13.dp))
                     .background(if (selected) SquareColors.surface else Color.Transparent)
                     .clickable { onSort(value) },
                 contentAlignment = Alignment.Center
@@ -5780,7 +5988,7 @@ private fun DetailCommentSort(
                 Text(
                     text = label,
                     color = if (selected) SquareColors.ink else SquareColors.sub,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 )
             }
@@ -5801,7 +6009,7 @@ private fun DetailPostActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -5848,20 +6056,20 @@ private fun DetailPostAction(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = if (active) SquareColors.brandDeep else SquareColors.sub,
-            modifier = Modifier.size(28.dp)
+            modifier = Modifier.size(22.dp)
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = label,
             color = if (active) SquareColors.brandDeep else SquareColors.sub,
-            fontSize = 13.sp,
+            fontSize = 11.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -5878,7 +6086,7 @@ private fun DetailBottomAction(
 ) {
     Column(
         modifier = Modifier
-            .width(38.dp)
+            .width(34.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 2.dp),
@@ -5888,7 +6096,7 @@ private fun DetailBottomAction(
             imageVector = icon,
             contentDescription = label,
             tint = if (active) SquareColors.brandDeep else SquareColors.sub,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(18.dp)
         )
         Spacer(Modifier.height(1.dp))
         Text(
@@ -5920,7 +6128,7 @@ private fun CommentRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
-                start = if (isReply) 58.dp else 16.dp,
+                start = if (isReply) 50.dp else 16.dp,
                 end = 16.dp
             )
             .clip(RoundedCornerShape(10.dp))
@@ -5928,17 +6136,17 @@ private fun CommentRow(
             .clickable(onClick = onReply)
             .padding(
                 horizontal = 4.dp,
-                vertical = 10.dp
+                vertical = 8.dp
             ),
         verticalAlignment = Alignment.Top
     ) {
         SquareAvatar(
             text = comment.author.nickName.ifBlank { "?" },
             seed = comment.author.avatarSeed,
-            size = if (isReply) 32.dp else 38.dp,
+            size = if (isReply) 28.dp else 34.dp,
             avatarUrl = comment.author.avatarUrl
         )
-        Spacer(Modifier.width(9.dp))
+        Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -5946,7 +6154,7 @@ private fun CommentRow(
                         Text(
                             text = comment.author.nickName.ifBlank { "好友" },
                             color = SquareColors.sub,
-                            fontSize = 15.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -5959,41 +6167,41 @@ private fun CommentRow(
                             else -> ""
                         }
                         if (badge.isNotBlank()) {
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             DetailAuthorBadge(text = badge)
                         }
                         if (isPostAuthor) {
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             DetailAuthorBadge(text = "作者")
                         }
                         if (comment.accepted) {
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 text = "最佳回答",
                                 color = SquareColors.brandDeep,
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(5.dp))
                                     .background(SquareColors.brandSoft)
-                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(1.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = imListTime(comment.createdAt),
                             color = SquareColors.muted,
-                            fontSize = 13.sp,
+                            fontSize = 11.sp,
                             maxLines = 1
                         )
                         if (comment.replyToName.isNotBlank() && isReply) {
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 text = "回复 @${comment.replyToName}",
                                 color = SquareColors.muted,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -6006,10 +6214,10 @@ private fun CommentRow(
                         contentDescription = "评论操作",
                         tint = SquareColors.muted,
                         modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(7.dp))
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(6.dp))
                             .clickable { menuOpen = true }
-                            .padding(5.dp)
+                            .padding(4.dp)
                     )
                     ImDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (canAccept && !isReply) {
@@ -6042,14 +6250,14 @@ private fun CommentRow(
                     }
                 }
             }
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = comment.text,
                 color = SquareColors.ink,
-                fontSize = 15.sp,
-                lineHeight = 22.sp
+                fontSize = 14.sp,
+                lineHeight = 20.sp
             )
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -6062,24 +6270,24 @@ private fun CommentRow(
                         imageVector = Icons.Outlined.ThumbUp,
                         contentDescription = if (comment.liked) "取消点赞" else "点赞",
                         tint = if (comment.liked) SquareColors.brandDeep else SquareColors.sub,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                     if (comment.likeCount > 0) {
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = "${comment.likeCount}",
                             color = if (comment.liked) SquareColors.brandDeep else SquareColors.sub,
-                            fontSize = 12.sp
+                            fontSize = 11.sp
                         )
                     }
                 }
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(12.dp))
                 Icon(
                     imageVector = Icons.Outlined.ChatBubbleOutline,
                     contentDescription = "回复",
                     tint = SquareColors.sub,
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(18.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .clickable(onClick = onReply)
                         .padding(1.dp)
@@ -7704,6 +7912,7 @@ private fun AboutPocketAgentPanel(
     checkingUpdate: Boolean,
     onCheckUpdate: () -> Unit,
     onBack: () -> Unit,
+    onOpenUpdateHistory: () -> Unit,
     onOpenFeedback: () -> Unit,
     onOpenTerms: () -> Unit,
     onOpenPrivacy: () -> Unit
@@ -7778,6 +7987,12 @@ private fun AboutPocketAgentPanel(
                         tint = ImColors.green
                     ) { onCheckUpdate() },
                     SettingsHubEntry(
+                        icon = Icons.Outlined.History,
+                        title = "更新历史",
+                        subtitle = "查看每个版本新增和修复了什么",
+                        tint = Color(0xFF0EA5E9)
+                    ) { onOpenUpdateHistory() },
+                    SettingsHubEntry(
                         icon = Icons.Outlined.Info,
                         title = "运行环境",
                         subtitle = "Android ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}",
@@ -7818,6 +8033,95 @@ private fun AboutPocketAgentPanel(
                     .fillMaxWidth()
                     .padding(horizontal = 28.dp, vertical = 18.dp)
             )
+        }
+    }
+}
+
+/**
+ * 关于 → 更新历史：按版本倒序展示更新内容。
+ * 数据优先来自更新清单里的 history 字段，断网时用内置记录兜底。
+ */
+@Composable
+private fun UpdateHistoryPanel(
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val entries = remember {
+        com.pocketagent.app.data.update.AppUpdateHistory.load(context)
+    }
+    ImPageScaffold(title = "更新历史", onBack = onBack) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 28.dp)
+        ) {
+            Text(
+                text = "PocketAgent 的每次更新都会记录在这里，方便你回顾新增功能与修复内容。",
+                color = ImColors.textMuted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
+            )
+            entries.forEach { entry ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(ImColors.surface)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(ImColors.green.copy(alpha = 0.14f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "v${entry.versionName}",
+                                color = ImColors.greenText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (entry.date.isNotBlank()) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = entry.date,
+                                color = ImColors.textMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    if (entry.notes.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        entry.notes.forEach { note ->
+                            Row(
+                                modifier = Modifier.padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 7.dp)
+                                        .size(4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(ImColors.greenText)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = note,
+                                    color = ImColors.textSub,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -7989,7 +8293,8 @@ private enum class SettingsPanel {
     CHAT_AI,
     STORAGE,
     PERMISSIONS,
-    ABOUT
+    ABOUT,
+    UPDATE_HISTORY
 }
 
 @Composable
@@ -8186,6 +8491,7 @@ internal fun SettingsPage(
         add(SettingsSearchEntry("用户服务协议", "查看用户服务协议") { legalDialogType = "terms" })
         add(SettingsSearchEntry("隐私政策", "查看隐私政策") { legalDialogType = "privacy" })
         add(SettingsSearchEntry("关于 PocketAgent", "版本信息、检查更新与协议") { settingsPanel = SettingsPanel.ABOUT })
+        add(SettingsSearchEntry("更新历史", "查看每个版本新增和修复了什么") { settingsPanel = SettingsPanel.UPDATE_HISTORY })
         add(SettingsSearchEntry("系统权限", "通知、相机、存储等系统授权") { settingsPanel = SettingsPanel.PERMISSIONS })
         add(SettingsSearchEntry("手机远程连接", "用电脑网页控制这台手机") { onOpenRemoteControl() })
     }
@@ -8785,6 +9091,7 @@ internal fun SettingsPage(
                 checkingUpdate = checkingUpdate,
                 onCheckUpdate = checkForUpdate,
                 onBack = { settingsPanel = null },
+                onOpenUpdateHistory = { settingsPanel = SettingsPanel.UPDATE_HISTORY },
                 onOpenFeedback = {
                     feedbackText = ""
                     feedbackContact = ""
@@ -8792,6 +9099,9 @@ internal fun SettingsPage(
                 },
                 onOpenTerms = { legalDialogType = "terms" },
                 onOpenPrivacy = { legalDialogType = "privacy" }
+            )
+            SettingsPanel.UPDATE_HISTORY -> UpdateHistoryPanel(
+                onBack = { settingsPanel = SettingsPanel.ABOUT }
             )
         }
     }
