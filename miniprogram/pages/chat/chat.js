@@ -64,7 +64,9 @@ Page({
     voiceMode: false,
     recording: false,
     recordSeconds: 0,
-    playingId: ''
+    playingId: '',
+    pinned: null,
+    isOwner: false
   },
 
   onLoad(query) {
@@ -74,7 +76,54 @@ Page({
     this.mediaCache = {}
     if (!api.ensureLogin() || !query.id) return
     this.loadLatest()
+    this.loadConvMeta()
     this.startPolling()
+  },
+
+  loadConvMeta() {
+    const me = api.cachedProfile() || {}
+    api.request('chat.list')
+      .then(res => {
+        const conv = (res.conversations || []).find(c => c.id === this.data.convId)
+        if (!conv) return
+        this.setData({
+          pinned: conv.pinnedMessage || null,
+          isOwner: !!(conv.owner && conv.owner === me.uid) && conv.type === 'group'
+        })
+      })
+      .catch(() => {})
+  },
+
+  openPinned() {
+    const pinned = this.data.pinned
+    if (!pinned) return
+    const exists = this.data.messages.some(m => m.id === pinned.id)
+    if (exists) {
+      this.setData({ anchor: 'm' + pinned.id })
+      return
+    }
+    wx.showModal({
+      title: pinned.senderName || '置顶消息',
+      content: pinned.text || '（这条消息已不在当前会话里）',
+      showCancel: false,
+      confirmText: '知道了'
+    })
+  },
+
+  unpin() {
+    wx.showModal({
+      title: '取消置顶',
+      content: '把这条消息从群置顶里去掉？',
+      success: r => {
+        if (!r.confirm) return
+        api.request('group.pinMessage', { convId: this.data.convId, messageId: '' })
+          .then(() => {
+            this.setData({ pinned: null })
+            wx.showToast({ title: '已取消', icon: 'none' })
+          })
+          .catch(api.toastError)
+      }
+    })
   },
 
   openGroup() {
@@ -256,32 +305,62 @@ Page({
     const index = Number(e.currentTarget.dataset.index)
     const msg = this.data.messages[index]
     if (!msg || msg.recalled) return
-    const items = []
-    if (msg.kind === 'text') items.push('复制')
-    items.push('回复')
-    if (msg.canRecall) items.push('撤回')
+    const actions = []
+    if (msg.kind === 'text') actions.push({ label: '复制', act: 'copy' })
+    actions.push({ label: '回复', act: 'reply' })
+    if (this.data.isOwner) {
+      const isPinned = this.data.pinned && this.data.pinned.id === msg.id
+      actions.push({ label: isPinned ? '取消置顶' : '置顶该消息', act: 'pin' })
+      actions.push({ label: '加入群精华', act: 'essence' })
+    }
+    if (msg.canRecall) actions.push({ label: '撤回', act: 'recall' })
 
     wx.showActionSheet({
-      itemList: items,
+      itemList: actions.map(a => a.label),
       success: r => {
-        const pick = items[r.tapIndex]
-        if (pick === '复制') {
+        const act = (actions[r.tapIndex] || {}).act
+        if (act === 'copy') {
           wx.setClipboardData({ data: msg.text || '' })
           return
         }
-        if (pick === '回复') {
+        if (act === 'reply') {
           this.setData({
             reply: {
               id: msg.id,
               name: msg.fromMe ? '我' : (msg.senderName || '对方'),
-              text: msg.kind === 'image' ? '[图片]' : (msg.text || '')
+              text: msg.kind === 'image' ? '[图片]' : (msg.kind === 'voice' ? '[语音]' : (msg.text || ''))
             }
           })
           return
         }
-        if (pick === '撤回') this.confirmRecall(msg)
+        if (act === 'pin') this.togglePin(msg)
+        if (act === 'essence') this.addEssence(msg)
+        if (act === 'recall') this.confirmRecall(msg)
       }
     })
+  },
+
+  togglePin(msg) {
+    const isPinned = this.data.pinned && this.data.pinned.id === msg.id
+    api.request('group.pinMessage', {
+      convId: this.data.convId,
+      messageId: isPinned ? '' : msg.id
+    })
+      .then(res => {
+        this.setData({ pinned: res.pinnedMessage || null })
+        wx.showToast({ title: isPinned ? '已取消置顶' : '已置顶', icon: 'none' })
+      })
+      .catch(api.toastError)
+  },
+
+  addEssence(msg) {
+    api.request('group.essence', {
+      convId: this.data.convId,
+      op: 'add',
+      messageId: msg.id
+    })
+      .then(() => wx.showToast({ title: '已加入群精华', icon: 'none' }))
+      .catch(api.toastError)
   },
 
   confirmRecall(msg) {

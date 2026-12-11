@@ -34,6 +34,39 @@
   flex-shrink: 0;
 }
 
+.pin-bar {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 14rpx 24rpx;
+  background: #FFF8E8;
+  border-bottom: 1rpx solid rgba(245, 166, 35, 0.18);
+}
+
+.pin-tag {
+  padding: 0 12rpx;
+  height: 34rpx;
+  line-height: 34rpx;
+  border-radius: 8rpx;
+  font-size: 19rpx;
+  color: #8A5A00;
+  background: rgba(245, 166, 35, 0.22);
+  flex-shrink: 0;
+}
+
+.pin-text {
+  flex: 1;
+  font-size: 23rpx;
+  color: #6B5326;
+}
+
+.pin-x {
+  width: 44rpx;
+  text-align: center;
+  font-size: 30rpx;
+  color: #B08A4A;
+}
+
 .image-loading {
   font-size: 24rpx;
   color: #9AA1AC;

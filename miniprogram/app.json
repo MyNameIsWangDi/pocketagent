@@ -24,7 +24,8 @@
     "pages/capsule/capsule",
     "pages/capsulecreate/capsulecreate",
     "pages/chatsearch/chatsearch",
-    "pages/profileedit/profileedit"
+    "pages/profileedit/profileedit",
+    "pages/groupessence/groupessence"
   ],
   "window": {
     "backgroundTextStyle": "dark",

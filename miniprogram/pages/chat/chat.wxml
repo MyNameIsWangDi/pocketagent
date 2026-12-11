@@ -7,6 +7,12 @@
     </view>
   </view>
 
+  <view class="pin-bar" wx:if="{{pinned}}" bindtap="openPinned" bindlongpress="unpin">
+    <text class="pin-tag">置顶</text>
+    <text class="pin-text ellipsis">{{pinned.senderName}}：{{pinned.text}}</text>
+    <text class="pin-x" wx:if="{{isOwner}}" catchtap="unpin">×</text>
+  </view>
+
   <scroll-view
     class="list"
     scroll-y

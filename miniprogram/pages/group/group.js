@@ -117,6 +117,48 @@ Page({
       })
   },
 
+  editSlowMode() {
+    if (!this.data.isOwner) return
+    const options = ['关闭', '5 秒', '10 秒', '30 秒', '60 秒']
+    const values = [0, 5, 10, 30, 60]
+    wx.showActionSheet({
+      itemList: options,
+      success: r => {
+        api.request('group.slowMode', { convId: this.data.convId, seconds: values[r.tapIndex] })
+          .then(res => {
+            wx.showToast({ title: res.seconds ? '已设为 ' + res.seconds + ' 秒' : '已关闭慢速模式', icon: 'none' })
+            this.load()
+          })
+          .catch(api.toastError)
+      }
+    })
+  },
+
+  clearPinned() {
+    const pinned = this.data.conv && this.data.conv.pinnedMessage
+    if (!pinned) return
+    wx.showModal({
+      title: '取消置顶',
+      content: '把「' + (pinned.text || '这条消息') + '」从群置顶里去掉？',
+      success: r => {
+        if (!r.confirm) return
+        api.request('group.pinMessage', { convId: this.data.convId, messageId: '' })
+          .then(() => {
+            wx.showToast({ title: '已取消置顶', icon: 'none' })
+            this.load()
+          })
+          .catch(api.toastError)
+      }
+    })
+  },
+
+  openEssence() {
+    wx.navigateTo({
+      url: '/pages/groupessence/groupessence?id=' + this.data.convId +
+        '&owner=' + (this.data.isOwner ? '1' : '0')
+    })
+  },
+
   rename() {
     wx.showModal({
       title: '修改群名称',

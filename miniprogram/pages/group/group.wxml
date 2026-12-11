@@ -36,6 +36,17 @@
       <view class="row">
         <text class="label">慢速模式</text>
         <text class="value">{{conv.slowModeSeconds ? conv.slowModeSeconds + ' 秒' : '关闭'}}</text>
+        <text class="edit" wx:if="{{isOwner}}" catchtap="editSlowMode">调整</text>
+      </view>
+      <view class="row">
+        <text class="label">置顶消息</text>
+        <text class="value ellipsis">{{conv.pinnedMessage ? conv.pinnedMessage.text : '暂无'}}</text>
+        <text class="edit" wx:if="{{isOwner && conv.pinnedMessage}}" catchtap="clearPinned">取消</text>
+      </view>
+      <view class="row" bindtap="openEssence">
+        <text class="label">群精华</text>
+        <text class="value">收藏群里的好内容</text>
+        <text class="edit">查看 ›</text>
       </view>
     </view>
 
