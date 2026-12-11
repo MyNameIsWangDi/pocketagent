@@ -1,7 +1,85 @@
+.page {
+  padding: 18rpx 0 60rpx;
+}
+
+.entries {
+  margin: 0 24rpx 6rpx;
+  padding: 4rpx 22rpx;
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid rgba(17, 20, 24, 0.06);
+}
+
+.entry:last-child {
+  border-bottom: none;
+}
+
+.entry-icon {
+  width: 76rpx;
+  height: 76rpx;
+  border-radius: 22rpx;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 36rpx;
+  font-weight: 700;
+}
+
+.entry-icon.green {
+  background: linear-gradient(135deg, #00B87C, #0E9F6E);
+}
+
+.entry-icon.purple {
+  background: linear-gradient(135deg, #6D5DFB, #4A3FD8);
+}
+
+.entry .grow {
+  margin-left: 20rpx;
+  min-width: 0;
+}
+
+.entry-title {
+  font-size: 29rpx;
+  font-weight: 600;
+  color: #111418;
+}
+
+.entry-sub {
+  margin-top: 6rpx;
+  font-size: 23rpx;
+  color: #646B76;
+}
+
+.badge {
+  min-width: 36rpx;
+  height: 36rpx;
+  padding: 0 8rpx;
+  box-sizing: border-box;
+  border-radius: 18rpx;
+  background: #F25C54;
+  color: #fff;
+  font-size: 21rpx;
+  line-height: 36rpx;
+  text-align: center;
+  font-weight: 600;
+}
+
+.arrow {
+  margin-left: 10rpx;
+  font-size: 32rpx;
+  color: #C3C8D2;
+}
+
 .tabs {
   display: flex;
   gap: 16rpx;
-  padding: 18rpx 24rpx 22rpx;
+  padding: 22rpx 24rpx;
 }
 
 .tab {
@@ -28,6 +106,25 @@
   margin-bottom: 2rpx;
 }
 
+.avatar {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.avatar-img {
+  width: 88rpx;
+  height: 88rpx;
+}
+
 .info {
   margin-left: 20rpx;
 }
@@ -45,6 +142,7 @@
 }
 
 .chat-btn {
+  margin-left: auto;
   padding: 0 24rpx;
   height: 60rpx;
   line-height: 60rpx;
@@ -52,4 +150,19 @@
   font-size: 24rpx;
   color: #007A52;
   background: rgba(0, 184, 124, 0.1);
+  flex-shrink: 0;
+}
+
+.empty {
+  padding: 120rpx 40rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: #646B76;
+}
+
+.loading {
+  padding: 30rpx;
+  text-align: center;
+  font-size: 25rpx;
+  color: #646B76;
 }

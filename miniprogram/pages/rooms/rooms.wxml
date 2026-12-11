@@ -1,0 +1,45 @@
+<view class="page">
+  <view class="tabs">
+    <view class="tab {{tab === 'discover' ? 'on' : ''}}" data-tab="discover" bindtap="switchTab">找群</view>
+    <view class="tab {{tab === 'code' ? 'on' : ''}}" data-tab="code" bindtap="switchTab">群号加入</view>
+  </view>
+
+  <block wx:if="{{tab === 'discover'}}">
+    <view class="search card">
+      <input class="search-input" value="{{keyword}}" placeholder="搜群名 / 群介绍" placeholder-class="ph"
+             confirm-type="search" bindinput="onKeyword" bindconfirm="search" />
+      <view class="search-btn" bindtap="search">搜索</view>
+    </view>
+
+    <view wx:if="{{!rooms.length && !loading}}" class="empty">
+      <text class="empty-title">没有公开的群</text>
+      <text class="empty-sub">群主把群设为「可被发现」后才会出现在这里</text>
+    </view>
+
+    <view wx:for="{{rooms}}" wx:key="id" class="item card">
+      <view class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})"
+            data-id="{{item.id}}" data-name="{{item.name}}" bindtap="openRoom">
+        <text>{{item.avatarText}}</text>
+      </view>
+      <view class="grow info">
+        <view class="name">{{item.name}}</view>
+        <view class="sub ellipsis">{{item.description || '还没有群介绍'}}</view>
+        <view class="meta">{{item.memberCount}} 人<text wx:if="{{item.tags.length}}"> · {{item.tags}}</text></view>
+      </view>
+      <view class="op" wx:if="{{item.joined}}" data-id="{{item.id}}" data-name="{{item.name}}" catchtap="openRoom">进群</view>
+      <view class="op primary" wx:else data-id="{{item.id}}" data-name="{{item.name}}" catchtap="joinRoom">加入</view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view class="code card">
+      <view class="code-title">输入群号或邀请码</view>
+      <input class="code-input" value="{{code}}" placeholder="例如 88231 或 A7K2QX" placeholder-class="ph"
+             confirm-type="go" bindinput="onCode" bindconfirm="joinByCode" />
+      <view class="code-btn" bindtap="joinByCode">加入群聊</view>
+      <view class="code-hint">群号可以在群资料页复制，加入后会自动同步群消息</view>
+    </view>
+  </block>
+
+  <view wx:if="{{loading}}" class="loading">加载中…</view>
+</view>

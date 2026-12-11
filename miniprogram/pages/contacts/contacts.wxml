@@ -1,18 +1,39 @@
 <view class="page">
+  <view class="entries card">
+    <view class="entry" bindtap="goPeople">
+      <view class="entry-icon green">＋</view>
+      <view class="grow">
+        <view class="entry-title">新的朋友</view>
+        <view class="entry-sub">搜索同学、处理好友申请</view>
+      </view>
+      <view class="badge" wx:if="{{pending}}">{{pending}}</view>
+      <text class="arrow">›</text>
+    </view>
+    <view class="entry" bindtap="goRooms">
+      <view class="entry-icon purple">#</view>
+      <view class="grow">
+        <view class="entry-title">发现群聊</view>
+        <view class="entry-sub">按兴趣找群，或者用群号加入</view>
+      </view>
+      <text class="arrow">›</text>
+    </view>
+  </view>
+
   <view class="tabs">
     <view class="tab {{tab === 'friend' ? 'on' : ''}}" data-tab="friend" bindtap="switchTab">好友 {{friends.length}}</view>
     <view class="tab {{tab === 'group' ? 'on' : ''}}" data-tab="group" bindtap="switchTab">群聊 {{groups.length}}</view>
   </view>
 
   <view wx:if="{{tab === 'friend'}}">
-    <view wx:if="{{friends.length === 0 && !loading}}" class="empty">{{error || '还没有好友'}}</view>
+    <view wx:if="{{friends.length === 0 && !loading}}" class="empty">{{error || '还没有好友，去“新的朋友”搜一个'}}</view>
     <view wx:for="{{friends}}" wx:key="uid" class="item">
-      <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
-      <view wx:else class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})">
-        {{item.avatarText}}
+      <view class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})"
+            data-uid="{{item.uid}}" data-name="{{item.nickName}}" data-seed="{{item.uid}}" bindtap="openFriend">
+        <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
+        <text wx:else>{{item.avatarText}}</text>
       </view>
-      <view class="grow info">
-        <view class="name">{{item.nickName}}</view>
+      <view class="grow info" data-uid="{{item.uid}}" data-name="{{item.nickName}}" data-seed="{{item.uid}}" bindtap="openFriend">
+        <view class="name">{{item.remark || item.nickName}}</view>
         <view class="sub ellipsis">{{item.signature || item.department || '这个同学很神秘'}}</view>
       </view>
       <view class="chat-btn" catchtap="chatWith" data-uid="{{item.uid}}">发消息</view>
@@ -21,15 +42,16 @@
 
   <view wx:else>
     <view wx:if="{{groups.length === 0 && !loading}}" class="empty">还没有加入群聊</view>
-    <view wx:for="{{groups}}" wx:key="id" class="item" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="openChat">
-      <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
-      <view wx:else class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})">
-        {{item.avatarText}}
+    <view wx:for="{{groups}}" wx:key="id" class="item">
+      <view class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})"
+            data-id="{{item.id}}" data-name="{{item.name}}" bindtap="openChat">
+        <text>{{item.avatarText}}</text>
       </view>
-      <view class="grow info">
+      <view class="grow info" data-id="{{item.id}}" bindtap="openGroup">
         <view class="name">{{item.name}}</view>
         <view class="sub">{{item.memberCount}} 人 · {{item.lastText || '暂无消息'}}</view>
       </view>
+      <view class="chat-btn" catchtap="openGroup" data-id="{{item.id}}">资料</view>
     </view>
   </view>
 

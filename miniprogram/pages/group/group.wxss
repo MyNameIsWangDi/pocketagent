@@ -1,0 +1,197 @@
+.page {
+  min-height: 100vh;
+  padding: 20rpx 24rpx 60rpx;
+  box-sizing: border-box;
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  padding: 28rpx 24rpx;
+  margin-bottom: 18rpx;
+}
+
+.avatar {
+  width: 108rpx;
+  height: 108rpx;
+  border-radius: 28rpx;
+  background: linear-gradient(135deg, #6D5DFB, #4A3FD8);
+  color: #fff;
+  font-size: 44rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.hero-text {
+  margin-left: 22rpx;
+  min-width: 0;
+}
+
+.name {
+  display: block;
+  font-size: 34rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.sub {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: var(--sub);
+}
+
+.block {
+  padding: 8rpx 24rpx;
+  margin-bottom: 18rpx;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid rgba(17, 20, 24, 0.06);
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.label {
+  width: 140rpx;
+  flex-shrink: 0;
+  font-size: 26rpx;
+  color: var(--sub);
+}
+
+.value {
+  flex: 1;
+  font-size: 27rpx;
+  color: var(--text);
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.mono {
+  font-family: Menlo, Consolas, monospace;
+  font-size: 24rpx;
+}
+
+.copy {
+  margin-left: 14rpx;
+  padding: 0 18rpx;
+  height: 44rpx;
+  line-height: 44rpx;
+  border-radius: 22rpx;
+  background: rgba(0, 184, 124, 0.12);
+  color: var(--brand-ink);
+  font-size: 22rpx;
+  flex-shrink: 0;
+}
+
+.members-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 0 6rpx;
+}
+
+.section {
+  font-size: 26rpx;
+  color: var(--sub);
+}
+
+.action {
+  font-size: 24rpx;
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.members {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 10rpx 0 14rpx;
+}
+
+.member {
+  width: 20%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12rpx 0;
+}
+
+.m-avatar {
+  width: 82rpx;
+  height: 82rpx;
+  border-radius: 24rpx;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.m-avatar-img {
+  width: 82rpx;
+  height: 82rpx;
+}
+
+.m-name {
+  margin-top: 8rpx;
+  font-size: 20rpx;
+  color: var(--sub);
+  max-width: 120rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.owner {
+  margin-left: 4rpx;
+  color: #F5A623;
+}
+
+.foot {
+  padding: 10rpx 0 20rpx;
+}
+
+.btn {
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: 44rpx;
+  text-align: center;
+  font-size: 29rpx;
+  font-weight: 600;
+  margin-bottom: 16rpx;
+}
+
+.btn.primary {
+  background: var(--brand);
+  color: #fff;
+}
+
+.btn.danger {
+  background: #fff;
+  color: #F25C54;
+}
+
+.empty {
+  padding: 160rpx 30rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: var(--sub);
+}
+
+.loading {
+  padding: 30rpx;
+  text-align: center;
+  font-size: 25rpx;
+  color: var(--sub);
+}

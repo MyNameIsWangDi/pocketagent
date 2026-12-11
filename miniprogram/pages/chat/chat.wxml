@@ -1,4 +1,9 @@
 <view class="chat">
+  <view class="chat-head" wx:if="{{type === 'group'}}">
+    <text class="head-title ellipsis">{{title}}</text>
+    <text class="head-link" bindtap="openGroup">群资料</text>
+  </view>
+
   <scroll-view
     class="list"
     scroll-y
@@ -13,6 +18,7 @@
         <image class="bubble-img" src="{{item.imageUrl}}" mode="widthFix" bindtap="previewImage"
                data-url="{{item.imageUrl}}" />
       </view>
+      <view wx:elif="{{item.kind === 'image'}}" class="bubble image-loading">图片加载中…</view>
       <view wx:else class="bubble {{item.recalled ? 'recalled' : ''}}">{{item.text}}</view>
       <view class="stamp">{{item.timeText}}</view>
     </view>

@@ -7,6 +7,7 @@ Page({
   data: {
     convId: '',
     title: '',
+    type: 'single',
     messages: [],
     draft: '',
     hasMore: false,
@@ -16,10 +17,44 @@ Page({
   onLoad(query) {
     const title = decodeURIComponent(query.name || '聊天')
     wx.setNavigationBarTitle({ title: title })
-    this.setData({ convId: query.id || '', title: title })
+    this.setData({ convId: query.id || '', title: title, type: query.type || 'single' })
+    this.mediaCache = {}
     if (!api.ensureLogin() || !query.id) return
     this.loadLatest()
     this.startPolling()
+  },
+
+  openGroup() {
+    wx.navigateTo({ url: '/pages/group/group?id=' + this.data.convId })
+  },
+
+  // 聊天图片是私密媒体，直链会 403，必须用 media.url 换带签名的临时地址。
+  resolveImages(list) {
+    const todo = (list || []).filter(m => m.kind === 'image' && m.imageUrl && !m.mediaResolved)
+    todo.slice(0, 20).forEach(m => {
+      const raw = m.imageUrl
+      const cached = this.mediaCache[raw]
+      if (cached) {
+        this.patchMedia(m.id, cached)
+        return
+      }
+      api.request('media.url', { fileId: raw })
+        .then(res => {
+          const url = (res && res.url) || raw
+          this.mediaCache[raw] = url
+          this.patchMedia(m.id, url)
+        })
+        .catch(() => this.patchMedia(m.id, raw))
+    })
+  },
+
+  patchMedia(id, url) {
+    const index = this.data.messages.findIndex(m => m.id === id)
+    if (index < 0) return
+    this.setData({
+      ['messages[' + index + '].imageUrl']: url,
+      ['messages[' + index + '].mediaResolved']: true
+    })
   },
 
   onShow() {
@@ -39,6 +74,7 @@ Page({
       .then(res => {
         const list = (res.messages || []).map(m => this.decorate(m))
         this.setData({ messages: list, hasMore: !!res.hasMore })
+        this.resolveImages(list)
         this.scrollToBottom()
         this.markRead()
       })
@@ -56,6 +92,7 @@ Page({
       .then(res => {
         const older = (res.messages || []).map(m => this.decorate(m))
         this.setData({ messages: older.concat(list), hasMore: !!res.hasMore })
+        this.resolveImages(older)
       })
       .catch(api.toastError)
   },
@@ -92,6 +129,7 @@ Page({
         list.forEach(m => { known[m.id] = true })
         const merged = list.concat(incoming.filter(m => !known[m.id]))
         this.setData({ messages: merged })
+        this.resolveImages(incoming)
         this.scrollToBottom()
         this.markRead()
       })

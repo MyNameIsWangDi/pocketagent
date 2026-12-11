@@ -9,6 +9,13 @@ Page({
     from: '#00B87C',
     to: '#0E9F6E',
     avatarUrl: '',
+    signature: '',
+    campus: '',
+    department: '',
+    schoolName: '',
+    badges: [],
+    friend: false,
+    friendState: '',
     posts: [],
     loading: false,
     error: '',
@@ -34,38 +41,66 @@ Page({
 
   onShow() {
     if (!api.ensureLogin()) return
-    this.load()
+    this.loadProfile()
+    this.loadPosts()
   },
 
   onPullDownRefresh() {
-    this.load().then(() => wx.stopPullDownRefresh())
+    Promise.all([this.loadProfile(), this.loadPosts()]).then(() => wx.stopPullDownRefresh())
   },
 
-  load() {
+  loadProfile() {
+    if (!this.data.uid) return Promise.resolve()
+    return api.request('user.profile', { uid: this.data.uid })
+      .then(res => {
+        const p = res.profile || {}
+        const av = avatarOf(p.avatarSeed || p.uid, p.nickName || '同学')
+        const patch = {
+          name: p.nickName || this.data.name,
+          avatarUrl: p.avatarUrl || '',
+          signature: p.signature || '',
+          campus: p.campus || '',
+          department: p.department || '',
+          schoolName: p.schoolName || '',
+          badges: p.badges || [],
+          friend: !!res.friend
+        }
+        if (!p.avatarUrl) {
+          patch.avatarText = av.text
+          patch.from = av.from
+          patch.to = av.to
+        }
+        this.setData(patch)
+        if (p.nickName) wx.setNavigationBarTitle({ title: p.nickName })
+      })
+      .catch(err => this.setData({ error: err.message }))
+  },
+
+  loadPosts() {
     if (!this.data.uid) {
       this.setData({ error: '缺少用户信息' })
       return Promise.resolve()
     }
     this.setData({ loading: true })
     return api.request('feed.userPosts', { uid: this.data.uid })
-      .then(res => {
-        const posts = res.posts || []
-        const patch = { posts: posts, loading: false, error: '' }
-        const author = (posts[0] && posts[0].author) || {}
-        if (author.nickName) {
-          const av = avatarOf(author.avatarSeed || this.data.uid, author.nickName)
-          patch.name = author.nickName
-          patch.avatarUrl = author.avatarUrl || ''
-          if (!author.avatarUrl) {
-            patch.avatarText = av.text
-            patch.from = av.from
-            patch.to = av.to
-          }
-          wx.setNavigationBarTitle({ title: author.nickName })
-        }
-        this.setData(patch)
-      })
+      .then(res => this.setData({ posts: res.posts || [], loading: false, error: '' }))
       .catch(err => this.setData({ loading: false, error: err.message }))
+  },
+
+  addFriend() {
+    if (this.data.friend || this.data.friendState === 'sent' || this.data.isMe) return
+    api.request('friend.request', { toUid: this.data.uid, source: 'profile' })
+      .then(() => {
+        this.setData({ friendState: 'sent' })
+        wx.showToast({ title: '申请已发出', icon: 'none' })
+      })
+      .catch(err => {
+        const msg = (err && err.message) || ''
+        if (msg.indexOf('已经是好友') >= 0) {
+          this.setData({ friend: true })
+        }
+        api.toastError(err)
+      })
   },
 
   openPost(e) {

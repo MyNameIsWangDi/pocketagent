@@ -9,6 +9,7 @@
     class="conv"
     data-id="{{item.id}}"
     data-name="{{item.name}}"
+    data-type="{{item.type}}"
     bindtap="openChat"
   >
     <view class="avatar-wrap">

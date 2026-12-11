@@ -1,0 +1,65 @@
+<view class="page">
+  <view class="search card">
+    <input class="search-input" value="{{keyword}}" placeholder="搜索昵称 / 学号 / 校区" placeholder-class="ph"
+           confirm-type="search" bindinput="onKeyword" bindconfirm="search" />
+    <view class="search-btn" bindtap="search">搜索</view>
+  </view>
+
+  <view class="tabs">
+    <view class="tab {{tab === 'new' ? 'on' : ''}}" data-tab="new" bindtap="switchTab">收到的申请 {{requests.length}}</view>
+    <view class="tab {{tab === 'search' ? 'on' : ''}}" data-tab="search" bindtap="switchTab">搜索结果</view>
+  </view>
+
+  <block wx:if="{{tab === 'new'}}">
+    <view wx:if="{{!requests.length && !loading}}" class="empty">
+      <text class="empty-title">没有待处理的好友申请</text>
+      <text class="empty-sub">发出的申请还有 {{sent}} 个在等对方同意</text>
+    </view>
+
+    <view wx:for="{{requests}}" wx:key="id" class="item card">
+      <view class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})"
+            data-uid="{{item.uid}}" data-name="{{item.nickName}}" data-seed="{{item.uid}}" bindtap="openUser">
+        <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
+        <text wx:else>{{item.avatarText}}</text>
+      </view>
+      <view class="grow info" data-uid="{{item.uid}}" data-name="{{item.nickName}}" bindtap="openUser">
+        <view class="name">{{item.nickName}}</view>
+        <view class="sub ellipsis">{{item.note || item.signature || '想加你为好友'}}</view>
+        <view class="time">{{item.timeText}}</view>
+      </view>
+      <view class="ops">
+        <view class="op primary {{busying === item.id ? 'dim' : ''}}" data-id="{{item.id}}" catchtap="accept">同意</view>
+        <view class="op" data-id="{{item.id}}" catchtap="reject">忽略</view>
+      </view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view wx:if="{{!searched && !loading}}" class="empty">
+      <text class="empty-title">找找人</text>
+      <text class="empty-sub">输入昵称、学号或校区，注意不要搜手机号</text>
+    </view>
+
+    <view wx:if="{{searched && !results.length && !loading}}" class="empty">
+      <text class="empty-title">没有找到这个人</text>
+      <text class="empty-sub">换个关键词试试</text>
+    </view>
+
+    <view wx:for="{{results}}" wx:key="uid" class="item card">
+      <view class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})"
+            data-uid="{{item.uid}}" data-name="{{item.nickName}}" bindtap="openUser">
+        <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
+        <text wx:else>{{item.avatarText}}</text>
+      </view>
+      <view class="grow info" data-uid="{{item.uid}}" data-name="{{item.nickName}}" bindtap="openUser">
+        <view class="name">{{item.nickName}}</view>
+        <view class="sub ellipsis">{{item.signature || item.department || item.campus || '这个同学很神秘'}}</view>
+      </view>
+      <view class="op primary" wx:if="{{item.friend}}">已是好友</view>
+      <view class="op dim" wx:elif="{{item.state === 'sent'}}">待通过</view>
+      <view class="op primary" wx:else data-index="{{index}}" catchtap="addFriend">加好友</view>
+    </view>
+  </block>
+
+  <view wx:if="{{loading}}" class="loading">加载中…</view>
+</view>

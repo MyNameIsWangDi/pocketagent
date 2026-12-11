@@ -6,12 +6,24 @@
     </view>
     <view class="hero-text">
       <text class="name">{{name || '同学'}}</text>
-      <text class="sub">发布了 {{posts.length}} 条动态</text>
+      <text class="sub">{{signature || '还没有签名'}}</text>
+      <view class="tags">
+        <text wx:if="{{schoolName}}" class="chip">{{schoolName}}</text>
+        <text wx:if="{{department}}" class="chip gray">{{department}}</text>
+        <text wx:if="{{campus}}" class="chip gray">{{campus}}</text>
+        <text wx:for="{{badges}}" wx:key="*this" class="chip amber">{{item}}</text>
+      </view>
     </view>
-    <view class="btn" wx:if="{{!isMe}}" bindtap="startChat">发消息</view>
   </view>
 
-  <view class="section" wx:if="{{posts.length}}">TA 的动态</view>
+  <view class="ops" wx:if="{{!isMe}}">
+    <view class="op primary" bindtap="startChat">发消息</view>
+    <view class="op" wx:if="{{!friend && friendState !== 'sent'}}" bindtap="addFriend">加好友</view>
+    <view class="op dim" wx:elif="{{friend}}">已是好友</view>
+    <view class="op dim" wx:else>待通过</view>
+  </view>
+
+  <view class="section" wx:if="{{posts.length}}">TA 的动态 {{posts.length}}</view>
 
   <post-card
     wx:for="{{posts}}"

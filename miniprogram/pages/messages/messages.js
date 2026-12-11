@@ -39,7 +39,11 @@ Page({
   },
 
   openChat(e) {
-    const { id, name } = e.currentTarget.dataset
-    wx.navigateTo({ url: '/pages/chat/chat?id=' + id + '&name=' + encodeURIComponent(name || '') })
+    const { id, name, type } = e.currentTarget.dataset
+    wx.navigateTo({
+      url: '/pages/chat/chat?id=' + id +
+        '&name=' + encodeURIComponent(name || '') +
+        '&type=' + (type || 'single')
+    })
   }
 })

@@ -1,0 +1,160 @@
+.page {
+  min-height: 100vh;
+  padding: 20rpx 24rpx 60rpx;
+  box-sizing: border-box;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  padding: 12rpx 12rpx 12rpx 24rpx;
+}
+
+.search-input {
+  flex: 1;
+  height: 68rpx;
+  font-size: 27rpx;
+}
+
+.ph {
+  color: #A8AEB8;
+}
+
+.search-btn {
+  padding: 0 28rpx;
+  height: 64rpx;
+  line-height: 64rpx;
+  border-radius: 32rpx;
+  background: var(--brand);
+  color: #fff;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.tabs {
+  display: flex;
+  gap: 14rpx;
+  padding: 22rpx 4rpx 18rpx;
+}
+
+.tab {
+  padding: 0 24rpx;
+  height: 58rpx;
+  line-height: 58rpx;
+  border-radius: 29rpx;
+  background: #fff;
+  font-size: 24rpx;
+  color: var(--sub);
+}
+
+.tab.on {
+  background: #111418;
+  color: #fff;
+  font-weight: 600;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  padding: 22rpx;
+  margin-bottom: 16rpx;
+}
+
+.avatar {
+  width: 92rpx;
+  height: 92rpx;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 34rpx;
+  font-weight: 600;
+}
+
+.avatar-img {
+  width: 92rpx;
+  height: 92rpx;
+}
+
+.info {
+  margin-left: 20rpx;
+  min-width: 0;
+}
+
+.name {
+  font-size: 29rpx;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sub {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: var(--sub);
+}
+
+.time {
+  margin-top: 8rpx;
+  font-size: 21rpx;
+  color: #A8AEB8;
+}
+
+.ops {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  margin-left: 14rpx;
+}
+
+.op {
+  padding: 0 22rpx;
+  height: 54rpx;
+  line-height: 54rpx;
+  border-radius: 27rpx;
+  font-size: 24rpx;
+  text-align: center;
+  color: var(--sub);
+  background: #F1F3F8;
+  flex-shrink: 0;
+}
+
+.op.primary {
+  background: rgba(0, 184, 124, 0.12);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.op.dim {
+  background: #F1F3F8;
+  color: #A8AEB8;
+}
+
+.empty {
+  padding: 140rpx 30rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.empty-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.empty-sub {
+  margin-top: 14rpx;
+  font-size: 25rpx;
+  color: var(--sub);
+  text-align: center;
+}
+
+.loading {
+  padding: 30rpx;
+  text-align: center;
+  font-size: 25rpx;
+  color: var(--sub);
+}

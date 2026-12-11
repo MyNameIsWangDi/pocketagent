@@ -10,7 +10,10 @@
     "pages/chat/chat",
     "pages/notify/notify",
     "pages/favorites/favorites",
-    "pages/user/user"
+    "pages/user/user",
+    "pages/people/people",
+    "pages/rooms/rooms",
+    "pages/group/group"
   ],
   "window": {
     "backgroundTextStyle": "dark",
