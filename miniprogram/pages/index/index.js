@@ -111,5 +111,9 @@ Page({
 
   goPublish() {
     wx.navigateTo({ url: '/pages/publish/publish' })
+  },
+
+  goCanteen() {
+    wx.navigateTo({ url: '/pages/canteen/canteen' })
   }
 })

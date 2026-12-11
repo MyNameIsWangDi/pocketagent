@@ -96,6 +96,10 @@ Page({
     wx.navigateTo({ url: '/pages/notify/notify' })
   },
 
+  openCanteen() {
+    wx.navigateTo({ url: '/pages/canteen/canteen' })
+  },
+
   openMyHome() {
     const me = this.data.me || {}
     if (!me.uid) return

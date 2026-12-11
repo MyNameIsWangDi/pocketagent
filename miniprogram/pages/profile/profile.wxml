@@ -42,6 +42,9 @@
     <view class="row line" bindtap="openFavorites">
       <text>我的收藏</text><text class="muted small">{{favoriteCount}}</text>
     </view>
+    <view class="row line" bindtap="openCanteen">
+      <text>食堂美食</text><text class="arrow">›</text>
+    </view>
     <view class="row line" bindtap="openNotify">
       <text>消息通知</text><text class="arrow">›</text>
     </view>

@@ -15,6 +15,15 @@
     </view>
   </view>
 
+  <view class="canteen-entry card" wx:if="{{category === '食堂美食'}}" bindtap="goCanteen">
+    <text class="canteen-icon">🍚</text>
+    <view class="grow">
+      <text class="canteen-title">食堂菜品库</text>
+      <text class="canteen-sub">按食堂和楼层找菜、打分、传图</text>
+    </view>
+    <text class="canteen-arrow">›</text>
+  </view>
+
   <view wx:if="{{posts.length === 0 && !loading}}" class="empty">
     {{error || '这里还没有内容，点右下角发第一条'}}
   </view>

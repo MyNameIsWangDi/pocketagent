@@ -1,0 +1,69 @@
+<view class="page">
+  <view class="head">
+    <view class="grow">
+      <text class="school">{{schoolName || '还没绑定学校'}}</text>
+      <text class="sub">同学们一起补的食堂与菜品</text>
+    </view>
+    <view class="add" bindtap="addCanteen">＋ 食堂</view>
+  </view>
+
+  <view class="card pick" wx:if="{{needSchool}}">
+    <text class="pick-title">先绑定学校</text>
+    <text class="pick-sub">食堂和菜品按学校分开，绑定后才能看到同学写的菜</text>
+    <view class="pick-btn" bindtap="togglePicking">{{picking ? '收起' : '选择学校'}}</view>
+    <block wx:if="{{picking}}">
+      <view class="school-search">
+        <input class="school-input" value="{{schoolKeyword}}" placeholder="搜学校名 / 城市" placeholder-class="ph"
+               confirm-type="search" bindinput="onSchoolKeyword" bindconfirm="searchSchools" />
+        <view class="school-go" bindtap="searchSchools">搜索</view>
+      </view>
+      <view wx:for="{{schools}}" wx:key="id" class="school-row" data-index="{{index}}" bindtap="bindSchool">
+        <text class="school-name">{{item.name}}</text>
+        <text class="school-city">{{item.city}}</text>
+      </view>
+    </block>
+  </view>
+
+  <block wx:if="{{!needSchool}}">
+    <view class="search card">
+      <input class="search-input" value="{{keyword}}" placeholder="搜食堂名或位置" placeholder-class="ph"
+             confirm-type="search" bindinput="onKeyword" bindconfirm="load" />
+      <view class="search-btn" bindtap="load">搜索</view>
+    </view>
+
+    <view wx:if="{{hot.length}}" class="section-title">本周热门</view>
+    <scroll-view wx:if="{{hot.length}}" class="hot" scroll-x enable-flex show-scrollbar="{{false}}">
+      <view wx:for="{{hot}}" wx:key="id" class="hot-card"
+            data-id="{{item.id}}" data-name="{{item.name}}" bindtap="openDish">
+        <image wx:if="{{item.cover}}" class="hot-cover" src="{{item.cover}}" mode="aspectFill" />
+        <view wx:else class="hot-cover empty-cover">{{item.name}}</view>
+        <text class="hot-name ellipsis">{{item.name}}</text>
+        <view class="hot-meta">
+          <text class="hot-score">★ {{item.ratingText}}</text>
+          <text class="hot-week">{{item.weekReviews}} 评</text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="section-title">食堂</view>
+    <view wx:if="{{!canteens.length && !loading}}" class="empty">
+      <text class="empty-title">你学校还没有食堂</text>
+      <text class="empty-sub">点右上「＋ 食堂」加第一个</text>
+    </view>
+
+    <view wx:for="{{canteens}}" wx:key="id" class="item card"
+          data-id="{{item.id}}" data-name="{{item.name}}" bindtap="openCanteen">
+      <view class="c-avatar">{{item.initial}}</view>
+      <view class="grow info">
+        <view class="name">{{item.name}}</view>
+        <view class="sub">{{item.floors}} 层 · {{item.dishCount}} 道菜<text wx:if="{{item.location}}"> · {{item.location}}</text></view>
+      </view>
+      <view class="score">
+        <text class="score-num">{{item.ratingText}}</text>
+        <text class="score-sub">{{item.ratingCount ? item.ratingPeople + ' 人评' : '暂无'}}</text>
+      </view>
+    </view>
+  </block>
+
+  <view wx:if="{{loading}}" class="loading">加载中…</view>
+</view>

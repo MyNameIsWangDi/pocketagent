@@ -33,6 +33,37 @@
   line-height: 1;
 }
 
+.canteen-entry {
+  display: flex;
+  align-items: center;
+  margin: 4rpx 24rpx 20rpx;
+  padding: 22rpx;
+}
+
+.canteen-icon {
+  font-size: 40rpx;
+  margin-right: 18rpx;
+}
+
+.canteen-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #111418;
+}
+
+.canteen-sub {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #646B76;
+}
+
+.canteen-arrow {
+  font-size: 34rpx;
+  color: #C3C8D2;
+}
+
 .bell-dot {
   position: absolute;
   top: -6rpx;

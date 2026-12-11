@@ -1,0 +1,53 @@
+<view class="page">
+  <block wx:if="{{canteen}}">
+    <view class="hero card">
+      <view class="hero-avatar">{{canteen.initial}}</view>
+      <view class="grow hero-text">
+        <text class="name">{{canteen.name}}</text>
+        <text class="sub">{{canteen.floors}} 层 · {{canteen.dishCount}} 道菜<text wx:if="{{canteen.location}}"> · {{canteen.location}}</text></text>
+        <text class="rating">{{canteen.ratingAvg ? '★ ' + canteen.ratingAvg + ' / 5 · ' + canteen.ratingCount + ' 人评' : '还没有人评分'}}</text>
+      </view>
+      <view class="add-dish" bindtap="addDish">＋ 加菜</view>
+    </view>
+
+    <scroll-view class="floors" scroll-x enable-flex show-scrollbar="{{false}}">
+      <view wx:for="{{floors}}" wx:key="*this" class="floor {{floor === item ? 'on' : ''}}"
+            data-floor="{{item}}" bindtap="pickFloor">{{item === 0 ? '全部楼层' : item + ' 楼'}}</view>
+    </scroll-view>
+
+    <view class="sorts">
+      <view wx:for="{{sorts}}" wx:key="key" class="sort {{sort === item.key ? 'on' : ''}}"
+            data-sort="{{item.key}}" bindtap="pickSort">{{item.label}}</view>
+    </view>
+
+    <view wx:if="{{!dishes.length && !loading}}" class="empty">
+      <text class="empty-title">这层还没有菜</text>
+      <text class="empty-sub">点右上「＋ 加菜」写上你吃到的</text>
+    </view>
+
+    <view wx:for="{{dishes}}" wx:key="id" class="dish card"
+          data-id="{{item.id}}" data-name="{{item.name}}" bindtap="openDish">
+      <image wx:if="{{item.cover}}" class="dish-cover" src="{{item.cover}}" mode="aspectFill" />
+      <view wx:else class="dish-cover dish-empty">{{item.initial}}</view>
+      <view class="grow dish-body">
+        <view class="dish-top">
+          <text class="dish-name ellipsis">{{item.name}}</text>
+          <text class="dish-price" wx:if="{{item.priceText}}">¥{{item.priceText}}</text>
+        </view>
+        <view class="dish-meta">
+          <text>{{item.floor}} 楼</text>
+          <text wx:if="{{item.stall}}"> · {{item.stall}}</text>
+          <text wx:if="{{item.tagText}}"> · {{item.tagText}}</text>
+        </view>
+        <view class="dish-stats">
+          <text class="score">★ {{item.ratingText}}</text>
+          <text class="people">{{item.ratingCount}} 人评</text>
+          <text class="photo" wx:if="{{item.photoCount}}">{{item.photoCount}} 图</text>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <view wx:elif="{{error}}" class="empty">{{error}}</view>
+  <view wx:if="{{loading}}" class="loading">加载中…</view>
+</view>

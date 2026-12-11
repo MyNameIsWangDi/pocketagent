@@ -1,0 +1,58 @@
+<view class="page">
+  <view class="card form">
+    <view class="field">
+      <text class="label">菜名</text>
+      <input class="input" value="{{name}}" maxlength="40" placeholder="例如「红烧肉盖饭」" placeholder-class="ph"
+             bindinput="onName" bindblur="checkName" bindconfirm="checkName" />
+    </view>
+
+    <view class="matches" wx:if="{{matches.length}}">
+      <text class="matches-title">已经有这些菜，直接去评价？</text>
+      <view wx:for="{{matches}}" wx:key="id" class="match" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="openMatch">
+        <text class="match-name">{{item.name}}</text>
+        <text class="match-meta">{{item.floor}} 楼 · ★ {{item.ratingText}} · {{item.ratingCount}} 人评</text>
+      </view>
+    </view>
+
+    <view class="field">
+      <text class="label">楼层</text>
+      <view class="floors">
+        <view wx:for="{{floorOptions}}" wx:key="*this" class="floor {{floor === item ? 'on' : ''}}"
+              data-floor="{{item}}" bindtap="pickFloor">{{item}} 楼</view>
+      </view>
+    </view>
+
+    <view class="field">
+      <text class="label">档口</text>
+      <input class="input" value="{{stall}}" maxlength="20" placeholder="例如「3 号窗口」，可不填" placeholder-class="ph"
+             bindinput="onStall" />
+    </view>
+
+    <view class="field">
+      <text class="label">价格</text>
+      <input class="input" value="{{price}}" type="digit" placeholder="元，例如 12.5，可不填" placeholder-class="ph"
+             bindinput="onPrice" />
+    </view>
+
+    <view class="field">
+      <text class="label">标签</text>
+      <input class="input" value="{{tags}}" maxlength="60" placeholder="用逗号分隔，例如 辣,量大,下饭" placeholder-class="ph"
+             bindinput="onTags" />
+    </view>
+  </view>
+
+  <view class="card imgs-card">
+    <text class="label">实拍图（最多 3 张）</text>
+    <view class="imgs">
+      <view wx:for="{{images}}" wx:key="*this" class="img-wrap">
+        <image class="img" src="{{item}}" mode="aspectFill" />
+        <view class="img-del" data-index="{{index}}" catchtap="removeImage">×</view>
+      </view>
+      <view class="img-add" wx:if="{{images.length < 3}}" bindtap="chooseImages">＋</view>
+    </view>
+  </view>
+
+  <view class="foot">
+    <view class="btn {{saving ? 'dim' : ''}}" bindtap="submit">{{saving ? '保存中…' : '添加到 ' + canteenName}}</view>
+  </view>
+</view>

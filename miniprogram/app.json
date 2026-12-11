@@ -14,7 +14,11 @@
     "pages/people/people",
     "pages/rooms/rooms",
     "pages/group/group",
-    "pages/groupcreate/groupcreate"
+    "pages/groupcreate/groupcreate",
+    "pages/canteen/canteen",
+    "pages/canteendetail/canteendetail",
+    "pages/dish/dish",
+    "pages/dishcreate/dishcreate"
   ],
   "window": {
     "backgroundTextStyle": "dark",
