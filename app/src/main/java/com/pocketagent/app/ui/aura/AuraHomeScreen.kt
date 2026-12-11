@@ -194,6 +194,8 @@ fun AuraHomeScaffold(
     visitors: List<SocialVisitor>,
     accounts: List<SocialAccount>,
     loading: Boolean,
+    loadError: String? = null,
+    onRetryLoad: () -> Unit = {},
     chatDrafts: Map<String, String>,
     selectedChatId: String?,
     feedHasMore: Boolean,
@@ -203,6 +205,7 @@ fun AuraHomeScaffold(
     onOpenChat: (String) -> Unit,
     onOpenSingleChat: (uid: String, initialInput: String) -> Unit,
     onOpenAiChat: () -> Unit,
+    onOpenMuseChat: () -> Unit = onOpenAiChat,
     onOpenCompanion: () -> Unit,
     onOpenBots: () -> Unit,
     onOpenScan: () -> Unit,
@@ -276,6 +279,8 @@ fun AuraHomeScaffold(
     // 每次切页都请求会在点击后立刻把列表整批换掉，看起来像卡顿，也白费流量。
     LaunchedEffect(auraTab) {
         if (auraTab != 0) miniProgramRevealed = false
+        // 广场页不允许打开侧栏：切进广场时把已展开的侧栏收起。
+        if (auraTab == 2) showSidePanel = false
         val now = System.currentTimeMillis()
         if (auraTab == 0 || auraTab == 1) {
             if (now - lastFriendRefresh > 5 * 60_000L) {
@@ -296,6 +301,10 @@ fun AuraHomeScaffold(
         open = showSidePanel,
         onOpenChange = { showSidePanel = it },
         modifier = modifier,
+        // 广场页有横向翻页，禁用整页右滑开栏，避免和翻页抢手势；
+        // 同时隐藏左边缘拖拽带和把手，广场页完全不能打开侧栏。
+        contentDragEnabled = auraTab != 2 || showSidePanel,
+        edgeDragEnabled = auraTab != 2,
         panel = { closePanel ->
             AuraSidePanel(
                 me = me,
@@ -311,11 +320,11 @@ fun AuraHomeScaffold(
             )
         }
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(aura.bg)
-        ) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(aura.bg)
+    ) {
         AuraPageGlow(Modifier.matchParentSize())
         // 切换 tab 不做整页淡入淡出：消息列表和广场 feed 都是重页面，
         // AnimatedContent 会让两页同帧参与布局与绘制，中间还要插值 alpha，
@@ -371,18 +380,23 @@ fun AuraHomeScaffold(
                     onSearchFeed = onSearchFeed,
                     onReportPost = onReportPost,
                     onOpenSchool = { onOpenRoute(ImRoute.SchoolBind) },
-                    onOpenCanteen = { showCanteen = true },
                     onOpenDiscoverLabel = onOpenDiscoverLabel,
                     discoverContent = {
                         AuraDiscoverPane(
                             onOpenDiscoverLabel = onOpenDiscoverLabel,
-                            onOpenOrb = { showAiSheet = true }
+                   onOpenOrb = { showAiSheet = true },
+                   onOpenMyProfile = {
+                       val self = me
+                       if (self != null) onOpenRoute(ImRoute.Person(self, false))
+                       else onTip("请先登录")
+                   }
                         )
                     },
                     onTip = onTip
                 )
 
-                3 -> AuraProfilePane(
+                3 -> {
+                    AuraProfilePane(
                     me = me,
                     friendCount = friends.size,
                     notifyUnread = notifyUnread,
@@ -424,7 +438,8 @@ fun AuraHomeScaffold(
                     onPublishStory = { showProfileStory = true },
                     onReactStory = onReactStory,
                     onReplyStory = onReplyStory
-                )
+                    )
+                }
 
                 0, 1 -> AuraMessagesPane(
                     initialFilterTab = if (target == 1) 3 else 0,
@@ -436,6 +451,8 @@ fun AuraHomeScaffold(
                     requestsCount = requests.size,
                     unreadTotal = unreadTotal,
                     loading = loading,
+                    loadError = loadError,
+                    onRetryLoad = onRetryLoad,
                     onRefresh = if (target == 1) onRefreshFriends else onRefreshAll,
                     chatDrafts = chatDrafts,
                     selectedChatId = selectedChatId,
@@ -456,7 +473,7 @@ fun AuraHomeScaffold(
                     onOpenMyQr = { onOpenRoute(ImRoute.MyQr) },
                     onOpenDiscoverLabel = onOpenDiscoverLabel,
                     onOpenOrb = { showAiSheet = true },
-                    onOpenMuseChat = { onOpenRoute(ImRoute.MuseChat) },
+                    onOpenMuseChat = onOpenMuseChat,
                     onToggleConvFlag = onToggleConvFlag,
                     onMiniProgramRevealedChange = { miniProgramRevealed = it }
                 )
@@ -506,7 +523,7 @@ fun AuraHomeScaffold(
 
         // 最后注册，返回键优先收起侧栏。
         BackHandler(enabled = showSidePanel) { showSidePanel = false }
-        }
+    }
     }
 }
 
@@ -645,7 +662,6 @@ private fun AuraSquarePane(
     ) -> Unit,
     onReportPost: (SocialPost, String) -> Unit,
     onOpenSchool: () -> Unit,
-    onOpenCanteen: () -> Unit,
     onOpenDiscoverLabel: (String) -> Unit,
     discoverContent: @Composable () -> Unit = {},
     onTip: (String) -> Unit
@@ -653,7 +669,7 @@ private fun AuraSquarePane(
     val aura = LocalAuraColors.current
     val squareBottomPad = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var category by rememberSaveable { mutableStateOf("全部") }
-    // 顶部入口：0 动态（单列流）/ 1 精选（图文+视频合并，双视图）/ 2 发现
+    // 顶部入口：0 动态 / 1 食堂美食 / 2 精选（图文+视频合并，双视图）/ 3 发现
     var section by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -675,7 +691,7 @@ private fun AuraSquarePane(
     val onlySchool = schoolBound && squareScope == "school"
     // 公共广场对所有登录用户开放；未绑定学校时默认落在公共广场。
     val feedScope = if (squareScope == "public") "public" else "school"
-    val sectionLabels = remember { listOf("动态", "精选", "发现") }
+    val sectionLabels = remember { listOf("动态", "食堂美食", "精选", "发现") }
     // 0 = 视频流（默认），1 = 网格
     var featuredView by rememberSaveable { mutableIntStateOf(0) }
     val searchFocus = remember { FocusRequester() }
@@ -720,7 +736,7 @@ private fun AuraSquarePane(
             // 公共广场是纯内容池，不挂商品，也不开放交易分类。
             listOf("全部", "校园动态", "求助", "组队", "活动", "学习", "匿名")
         } else {
-            listOf("全部", "食堂美食", "校园动态", "闲置交易", "求助", "组队", "活动", "学习", "匿名")
+            listOf("全部", "校园动态", "闲置交易", "求助", "组队", "活动", "学习", "匿名")
         }
     }
     LaunchedEffect(squareScope) {
@@ -749,10 +765,10 @@ private fun AuraSquarePane(
             squareScope == "public" || category == "闲置交易"
         // 精选页固定只要有图或有视频的帖子：交给服务端按 hasMedia 过滤，
         // 不再靠客户端过滤，避免翻页时整页被过滤掉、列表出现空洞或假空态。
-        1 -> true
+        2 -> true
         else -> false
     }
-    val feedHasMedia = section == 1
+    val feedHasMedia = section == 2
     // 请求序号：先发的慢请求后到时不会覆盖更新的结果。
     val requestSeq = remember { intArrayOf(0) }
     LaunchedEffect(section, category, query, sortMode, feedScope, refreshTick) {
@@ -850,26 +866,28 @@ private fun AuraSquarePane(
     val listState = rememberLazyListState()
     val gridListState = rememberLazyListState()
     val videoListState = rememberLazyListState()
+    val canteenListState = rememberLazyListState()
     val activeListState = when (section) {
-        1 -> if (featuredView == 0) videoListState else gridListState
+        2 -> if (featuredView == 0) videoListState else gridListState
+        1 -> canteenListState
         else -> listState
     }
     val squareHeaderProgress by remember(section, activeListState) {
         derivedStateOf {
-            if (section == 2) return@derivedStateOf 0f
+            if (section == 3) return@derivedStateOf 0f
             val first = activeListState.firstVisibleItemIndex
             val offset = activeListState.firstVisibleItemScrollOffset
             if (first > 0) 1f else (offset / 88f).coerceIn(0f, 1f)
         }
     }
 
-    val pagerState = rememberPagerState(initialPage = section, pageCount = { 3 })
+    val pagerState = rememberPagerState(initialPage = section, pageCount = { 4 })
 
     Box(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize()) {
         // 极简顶栏：左侧 4 分区直达 + 右侧高频搜索与通知直达（移除多余汉堡菜单与重复下拉箭头）
         // 精选页内容是沉浸黑底，顶栏和里面的图标文字一起换成黑底配色。
-        val mediaTop = section == 1
+        val mediaTop = section == 2
         // 精选页只有深色主题才是沉浸黑底；浅色主题走普通玻璃顶栏。
         AuraLiquidTopBar(scrollProgress = squareHeaderProgress, dark = mediaTop && aura.isDark) {
             Row(
@@ -1104,11 +1122,12 @@ private fun AuraSquarePane(
             beyondViewportPageCount = 1
         ) { currentSection ->
         val pageListState = when (currentSection) {
-            1 -> if (featuredView == 0) videoListState else gridListState
+            2 -> if (featuredView == 0) videoListState else gridListState
+            1 -> canteenListState
             else -> listState
         }
         Column(modifier = Modifier.fillMaxSize()) {
-        if (currentSection == 0 || currentSection == 1) {
+        if (currentSection == 0 || currentSection == 2) {
         val loadMoreAction: () -> Unit = {
             if (needsServer) {
                 if (!remoteLoadingMore) {
@@ -1168,11 +1187,11 @@ private fun AuraSquarePane(
                 .fillMaxSize()
                 .background(if (currentSection == 0) Color.Transparent else MediaTabBg),
             contentPadding = PaddingValues(
-                top = 8.dp,
+                top = 4.dp,
                 bottom = squareBottomPad + 64.dp
             ),
             verticalArrangement = Arrangement.spacedBy(
-                if (currentSection == 1) 8.dp else 12.dp
+                if (currentSection == 2) 4.dp else 6.dp
             )
         ) {
             // 远端筛选进行中：顶部细进度条；列表保留上一批结果，不再闪回全量。
@@ -1192,9 +1211,9 @@ private fun AuraSquarePane(
             if (searchFailed) {
                 item(key = "square_search_failed") {
                     SquareErrorRow(
-                        dark = currentSection == 1,
+                        dark = currentSection == 2,
                         onRetry = { refreshTick++ },
-                        modifier = Modifier.padding(horizontal = if (currentSection == 1) 8.dp else 16.dp)
+                        modifier = Modifier.padding(horizontal = if (currentSection == 2) 8.dp else 16.dp)
                     )
                 }
             }
@@ -1219,7 +1238,7 @@ private fun AuraSquarePane(
                                 sortOpen = false
                             },
                             onSelectCategory = { picked ->
-                                if (picked == "食堂美食") onOpenCanteen() else category = picked
+                                category = picked
                             },
                             scope = squareScope,
                             schoolBound = schoolBound,
@@ -1306,7 +1325,7 @@ private fun AuraSquarePane(
                 }
             }
 
-            if (currentSection == 1) {
+            if (currentSection == 2) {
                 // 精选：同一份带图/带视频的帖子，两种视图（视频流 / 网格）。
                 item(key = "featured_search_bar") {
                     Column(modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -1360,7 +1379,7 @@ private fun AuraSquarePane(
                 val featuredPosts = mediaBasePosts.filter { it.images.isNotEmpty() || it.videos.isNotEmpty() }
                 if ((loading || searchingServer) && featuredPosts.isEmpty()) {
                     item(key = "featured_skeleton") {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                             AuraPostSkeleton(rows = 2, dark = aura.isDark)
                         }
                     }
@@ -1513,7 +1532,7 @@ private fun AuraSquarePane(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
+                                .padding(horizontal = 8.dp)
                         ) {
                             AuraPostCard(
                                 post = post,
@@ -1590,8 +1609,18 @@ private fun AuraSquarePane(
         }
         }
         } else {
-            Box(modifier = Modifier.fillMaxSize()) {
-                discoverContent()
+            if (currentSection == 1) {
+                AuraCanteenHost(
+                    onClose = { section = 0 },
+                    embedded = true,
+                    backEnabled = pagerState.currentPage == currentSection,
+                    bottomPadding = squareBottomPad + 32.dp,
+                    listState = canteenListState
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    discoverContent()
+                }
             }
         }
         }
@@ -1600,7 +1629,7 @@ private fun AuraSquarePane(
 
         // 发帖主操作：仅在内容流分区展示，发现页自动隐藏避免遮挡玩法卡片。
         AnimatedVisibility(
-            visible = section != 2,
+            visible = section == 0 || section == 2,
             enter = fadeIn(tween(PocketMotion.itemFadeMs)),
             exit = fadeOut(tween(PocketMotion.quickMs)),
             modifier = Modifier

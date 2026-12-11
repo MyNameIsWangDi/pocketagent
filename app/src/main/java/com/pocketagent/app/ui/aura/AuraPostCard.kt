@@ -163,7 +163,7 @@ internal fun AuraPostCard(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(aura.coral.copy(alpha = 0.12f))
-                                    .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    .padding(horizontal = 4.dp, vertical = 0.dp)
                             )
                         }
                         if (post.featured) {
@@ -176,7 +176,7 @@ internal fun AuraPostCard(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(aura.brandSoft)
-                                    .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    .padding(horizontal = 4.dp, vertical = 0.dp)
                             )
                         }
                         Spacer(Modifier.width(5.dp))
@@ -190,7 +190,7 @@ internal fun AuraPostCard(
                                 .background(
                                     if (post.visibility == "public") aura.irisSoft else aura.brandSoft
                                 )
-                                .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                .padding(horizontal = 4.dp, vertical = 0.dp)
                         )
                         if (!post.anonymous && post.product?.sellerVerified == true) {
                             Spacer(Modifier.width(5.dp))
@@ -202,7 +202,7 @@ internal fun AuraPostCard(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(aura.brandSoft)
-                                    .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    .padding(horizontal = 4.dp, vertical = 0.dp)
                             )
                         }
                         if (!post.anonymous && post.author.creditScore >= 120) {
@@ -215,7 +215,7 @@ internal fun AuraPostCard(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(aura.brandSoft)
-                                    .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    .padding(horizontal = 4.dp, vertical = 0.dp)
                             )
                         }
                     }
@@ -245,7 +245,7 @@ internal fun AuraPostCard(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(if (unlocked) aura.brandSoft else aura.irisSoft)
-                                    .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                    .padding(horizontal = 4.dp, vertical = 0.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
