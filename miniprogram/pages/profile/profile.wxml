@@ -36,8 +36,14 @@
     <view class="row line" bindtap="goPublish">
       <text>发布动态</text><text class="arrow">›</text>
     </view>
+    <view class="row line" bindtap="openMyHome">
+      <text>我的主页</text><text class="arrow">›</text>
+    </view>
     <view class="row line" bindtap="openFavorites">
-      <text>我的收藏</text><text class="arrow">›</text>
+      <text>我的收藏</text><text class="muted small">{{favoriteCount}}</text>
+    </view>
+    <view class="row line" bindtap="openNotify">
+      <text>消息通知</text><text class="arrow">›</text>
     </view>
     <view class="row line" bindtap="editProfile">
       <text>编辑资料</text><text class="arrow">›</text>
@@ -58,6 +64,7 @@
     bind:open="openPost"
     bind:like="toggleLike"
     bind:comment="openPost"
+    bind:user="openUser"
   />
   <view wx:if="{{loaded && posts.length === 0}}" class="empty" style="padding: 60rpx 0">还没有发过动态</view>
 </view>

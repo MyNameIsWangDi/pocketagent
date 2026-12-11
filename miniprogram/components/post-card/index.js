@@ -52,6 +52,16 @@ Component({
     onTap() {
       this.triggerEvent('open', { id: this.data.post.id })
     },
+    onUser() {
+      const author = this.data.post.author || {}
+      if (!author.uid) return
+      this.triggerEvent('user', {
+        uid: author.uid,
+        name: author.nickName || author.remark || '匿名同学',
+        seed: author.avatarSeed || '',
+        avatarUrl: author.avatarUrl || ''
+      })
+    },
     onLike() {
       this.triggerEvent('like', { id: this.data.post.id, liked: !!this.data.post.liked })
     },

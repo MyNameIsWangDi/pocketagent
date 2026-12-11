@@ -1,29 +1,46 @@
 <view class="page">
   <block wx:if="{{post}}">
-    <post-card post="{{post}}" bind:open="noop" bind:like="toggleLike" bind:comment="noop" />
+    <post-card post="{{post}}" bind:open="noop" bind:like="toggleLike" bind:comment="noop" bind:user="openUser" />
+
+    <view class="actions">
+      <view class="act {{favorited ? 'on' : ''}}" bindtap="toggleFavorite">
+        <text class="act-icon">{{favorited ? '★' : '☆'}}</text>
+        <text>{{favorited ? '已收藏' : '收藏'}}</text>
+      </view>
+    </view>
 
     <view class="section-title">评论 {{post.commentCount}}</view>
 
     <view wx:if="{{comments.length === 0}}" class="empty" style="padding: 60rpx 0">还没有评论，来说两句</view>
 
-    <view wx:for="{{comments}}" wx:key="id" class="comment">
-      <view class="avatar small" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})">
-        {{item.avatarText}}
+    <view wx:for="{{comments}}" wx:key="id" class="comment"
+          data-index="{{index}}" bindtap="startReply"
+          data-uid="{{item.uid}}" data-name="{{item.authorName}}">
+      <view class="avatar small" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})" catchtap="openCommentUser">
+        <image wx:if="{{item.avatarUrl}}" class="avatar-img small" src="{{item.avatarUrl}}" mode="aspectFill" />
+        <text wx:else>{{item.avatarText}}</text>
       </view>
       <view class="grow">
         <view class="row between">
-          <text class="cname">{{item.authorName}}</text>
+          <text class="cname">{{item.authorName}}<text wx:if="{{item.mine}}" class="self">我</text></text>
           <text class="ctime">{{item.timeText}}</text>
         </view>
-        <view class="ctext">{{item.text}}</view>
-        <view wx:if="{{item.replyToName}}" class="reply">回复 {{item.replyToName}}</view>
+        <view class="ctext">
+          <text wx:if="{{item.replyToName}}" class="quote">回复 {{item.replyToName}}：</text>{{item.text}}
+        </view>
       </view>
     </view>
 
     <view class="bottom-bar">
-      <input class="reply-input" value="{{draft}}" placeholder="说点什么…" placeholder-class="ph"
-             confirm-type="send" bindinput="onDraft" bindconfirm="sendComment" />
-      <view class="send {{draft ? 'on' : ''}}" bindtap="sendComment">发送</view>
+      <view class="reply-tip" wx:if="{{replyTo}}">
+        <text>回复 {{replyTo.name}}</text>
+        <text class="reply-cancel" catchtap="cancelReply">取消</text>
+      </view>
+      <view class="input-row">
+        <input class="reply-input" value="{{draft}}" placeholder="{{replyTo ? '回复 ' + replyTo.name : '说点什么…'}}" placeholder-class="ph"
+               confirm-type="send" bindinput="onDraft" bindconfirm="sendComment" />
+        <view class="send {{draft ? 'on' : ''}}" catchtap="sendComment">发送</view>
+      </view>
     </view>
   </block>
 

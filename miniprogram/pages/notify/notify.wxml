@@ -1,0 +1,31 @@
+<view class="page">
+  <view class="bar" wx:if="{{items.length}}">
+    <text class="bar-text">{{unread ? unread + ' 条未读' : '全部已读'}}</text>
+    <text class="bar-action {{unread ? '' : 'off'}}" bindtap="readAll">全部已读</text>
+  </view>
+
+  <view class="empty" wx:if="{{!loading && !items.length}}">
+    <text class="empty-title">{{error ? '加载失败' : '还没有通知'}}</text>
+    <text class="empty-sub">{{error ? error : '有人点赞、评论或关注你时会出现在这里'}}</text>
+  </view>
+
+  <view class="list">
+    <view class="row {{item.read ? 'read' : ''}}" wx:for="{{items}}" wx:key="id" data-index="{{index}}" bindtap="openItem">
+      <view class="avatar" style="background-image:linear-gradient(135deg,{{item.from}},{{item.to}})">
+        <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
+        <text wx:else>{{item.avatarText}}</text>
+        <view class="dot" wx:if="{{!item.read}}"></view>
+      </view>
+      <view class="body">
+        <view class="head">
+          <text class="name">{{item.name}}</text>
+          <text class="time">{{item.timeText}}</text>
+        </view>
+        <text class="text">{{item.text}}</text>
+        <text class="preview" wx:if="{{item.preview}}">{{item.preview}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="loading" wx:if="{{loading}}">加载中…</view>
+</view>

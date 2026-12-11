@@ -1,0 +1,39 @@
+.page {
+  min-height: 100vh;
+  padding: 20rpx 0 60rpx;
+  box-sizing: border-box;
+}
+
+.empty {
+  padding: 200rpx 40rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.empty-title {
+  font-size: 30rpx;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.empty-sub {
+  margin-top: 14rpx;
+  font-size: 25rpx;
+  color: var(--sub);
+  text-align: center;
+}
+
+.hint {
+  padding: 10rpx 0 30rpx;
+  text-align: center;
+  font-size: 23rpx;
+  color: var(--sub);
+}
+
+.loading {
+  padding: 30rpx;
+  text-align: center;
+  font-size: 25rpx;
+  color: var(--sub);
+}

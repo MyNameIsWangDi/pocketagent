@@ -1,13 +1,19 @@
 <view class="page">
-  <scroll-view class="tabs" scroll-x enable-flex show-scrollbar="{{false}}">
-    <view
-      wx:for="{{categories}}"
-      wx:key="*this"
-      class="tab {{item === category ? 'on' : ''}}"
-      data-cat="{{item}}"
-      bindtap="pickCategory"
-    >{{item}}</view>
-  </scroll-view>
+  <view class="topbar">
+    <scroll-view class="tabs" scroll-x enable-flex show-scrollbar="{{false}}">
+      <view
+        wx:for="{{categories}}"
+        wx:key="*this"
+        class="tab {{item === category ? 'on' : ''}}"
+        data-cat="{{item}}"
+        bindtap="pickCategory"
+      >{{item}}</view>
+    </scroll-view>
+    <view class="bell" bindtap="goNotify">
+      <text class="bell-icon">🔔</text>
+      <view class="bell-dot" wx:if="{{unread}}">{{unread > 99 ? '99+' : unread}}</view>
+    </view>
+  </view>
 
   <view wx:if="{{posts.length === 0 && !loading}}" class="empty">
     {{error || '这里还没有内容，点右下角发第一条'}}
@@ -20,6 +26,7 @@
     bind:open="openPost"
     bind:like="toggleLike"
     bind:comment="openPost"
+    bind:user="openUser"
   />
 
   <view wx:if="{{loading}}" class="loading">加载中…</view>

@@ -7,7 +7,10 @@
     "pages/login/login",
     "pages/post/post",
     "pages/publish/publish",
-    "pages/chat/chat"
+    "pages/chat/chat",
+    "pages/notify/notify",
+    "pages/favorites/favorites",
+    "pages/user/user"
   ],
   "window": {
     "backgroundTextStyle": "dark",

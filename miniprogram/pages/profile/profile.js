@@ -32,6 +32,10 @@ Page({
         const av = avatarOf(me.avatarSeed || me.uid, me.nickName || '我')
         this.setData({ me: me, avatarText: av.text, from: av.from, to: av.to })
         getApp().globalData.profile = me
+        return api.request('feed.favorites')
+      })
+      .then(res => {
+        if (res && res.posts) this.setData({ favoriteCount: res.posts.length })
       })
       .catch(err => wx.showToast({ title: err.message, icon: 'none' }))
   },
@@ -56,6 +60,16 @@ Page({
     wx.navigateTo({ url: '/pages/post/post?id=' + e.detail.id })
   },
 
+  openUser(e) {
+    const d = e.detail || {}
+    if (!d.uid) return
+    wx.navigateTo({
+      url: '/pages/user/user?uid=' + d.uid +
+        '&name=' + encodeURIComponent(d.name || '') +
+        '&seed=' + encodeURIComponent(d.seed || '')
+    })
+  },
+
   toggleLike(e) {
     const id = e.detail.id
     const index = this.data.posts.findIndex(p => p.id === id)
@@ -75,7 +89,21 @@ Page({
   },
 
   openFavorites() {
-    wx.showToast({ title: '收藏列表下一版接上', icon: 'none' })
+    wx.navigateTo({ url: '/pages/favorites/favorites' })
+  },
+
+  openNotify() {
+    wx.navigateTo({ url: '/pages/notify/notify' })
+  },
+
+  openMyHome() {
+    const me = this.data.me || {}
+    if (!me.uid) return
+    wx.navigateTo({
+      url: '/pages/user/user?uid=' + me.uid +
+        '&name=' + encodeURIComponent(me.nickName || '') +
+        '&seed=' + encodeURIComponent(me.avatarSeed || me.uid)
+    })
   },
 
   editProfile() {

@@ -8,6 +8,13 @@
   align-items: flex-start;
 }
 
+.head-main {
+  display: flex;
+  align-items: flex-start;
+  flex: 1;
+  min-width: 0;
+}
+
 .head-text {
   margin-left: 18rpx;
 }

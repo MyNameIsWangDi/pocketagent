@@ -8,6 +8,8 @@ Page({
     post: null,
     comments: [],
     draft: '',
+    replyTo: null,
+    favorited: false,
     error: ''
   },
 
@@ -19,7 +21,10 @@ Page({
 
   load() {
     api.request('feed.detail', { postId: this.data.id })
-      .then(res => this.setData({ post: res.post || null }))
+      .then(res => {
+        const post = res.post || null
+        this.setData({ post: post, favorited: !!(post && post.favorited) })
+      })
       .catch(err => this.setData({ error: err.message }))
     this.loadComments()
   },
@@ -29,17 +34,21 @@ Page({
       .then(res => {
         const list = (res.comments || []).map(c => {
           const author = c.author || {}
-          const name = author.nickName || '匿名'
+          const name = c.anonymous ? (c.anonAlias || '匿名') : (author.nickName || '匿名')
           const av = avatarOf(author.avatarSeed || author.uid, name)
           return {
             id: c.id,
             text: c.text,
             authorName: name,
+            uid: c.anonymous ? '' : (author.uid || ''),
+            seed: author.avatarSeed || '',
+            avatarUrl: c.anonymous ? '' : (author.avatarUrl || ''),
             avatarText: av.text,
             from: av.from,
             to: av.to,
             timeText: relativeTime(c.createdAt),
-            replyToName: c.replyToName || ''
+            replyToName: c.replyToName || '',
+            mine: !!c.mine
           }
         })
         this.setData({ comments: list.reverse() })
@@ -51,12 +60,27 @@ Page({
     this.setData({ draft: e.detail.value })
   },
 
+  startReply(e) {
+    const item = this.data.comments[Number(e.currentTarget.dataset.index)]
+    if (!item) return
+    this.setData({
+      replyTo: { id: item.id, name: item.authorName },
+      draft: ''
+    })
+  },
+
+  cancelReply() {
+    this.setData({ replyTo: null })
+  },
+
   sendComment() {
     const text = (this.data.draft || '').trim()
     if (!text) return
-    api.request('feed.comment', { postId: this.data.id, text: text })
+    const payload = { postId: this.data.id, text: text }
+    if (this.data.replyTo) payload.replyToId = this.data.replyTo.id
+    api.request('feed.comment', payload)
       .then(() => {
-        this.setData({ draft: '' })
+        this.setData({ draft: '', replyTo: null })
         this.load()
       })
       .catch(api.toastError)
@@ -71,6 +95,33 @@ Page({
         this.setData({ post: post })
       })
       .catch(api.toastError)
+  },
+
+  toggleFavorite() {
+    api.request('feed.favorite', { postId: this.data.id })
+      .then(res => {
+        const on = typeof res.favorited === 'boolean' ? res.favorited : !this.data.favorited
+        this.setData({ favorited: on })
+        wx.showToast({ title: on ? '已收藏' : '已取消收藏', icon: 'none' })
+      })
+      .catch(api.toastError)
+  },
+
+  openUser(e) {
+    wx.navigateTo({
+      url: '/pages/user/user?uid=' + e.detail.uid +
+        '&name=' + encodeURIComponent(e.detail.name || '') +
+        '&seed=' + encodeURIComponent(e.detail.seed || '')
+    })
+  },
+
+  openCommentUser(e) {
+    const uid = e.currentTarget.dataset.uid
+    const name = e.currentTarget.dataset.name || ''
+    if (!uid) return
+    wx.navigateTo({
+      url: '/pages/user/user?uid=' + uid + '&name=' + encodeURIComponent(name)
+    })
   },
 
   noop() {}

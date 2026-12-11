@@ -1,0 +1,10 @@
+{
+  "navigationBarTitleText": "同学主页",
+  "navigationBarBackgroundColor": "#F0F3F9",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#F0F3F9",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "post-card": "/components/post-card/index"
+  }
+}

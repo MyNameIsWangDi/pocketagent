@@ -9,12 +9,36 @@ Page({
     posts: [],
     hasMore: true,
     loading: false,
-    error: ''
+    error: '',
+    unread: 0
   },
 
   onShow() {
     if (!api.ensureLogin()) return
     if (!this.data.posts.length) this.reload()
+    this.loadUnread()
+  },
+
+  loadUnread() {
+    api.request('notify.list')
+      .then(res => {
+        const items = res.items || []
+        const unread = items.filter(n => !n.read).length
+        this.setData({ unread: unread })
+      })
+      .catch(() => {})
+  },
+
+  goNotify() {
+    wx.navigateTo({ url: '/pages/notify/notify' })
+  },
+
+  openUser(e) {
+    wx.navigateTo({
+      url: '/pages/user/user?uid=' + e.detail.uid +
+        '&name=' + encodeURIComponent(e.detail.name || '') +
+        '&seed=' + encodeURIComponent(e.detail.seed || '')
+    })
   },
 
   onPullDownRefresh() {
