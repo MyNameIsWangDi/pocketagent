@@ -8,11 +8,30 @@ Page({
     category: '校园动态',
     anonymous: false,
     images: [],
+    tagInput: '',
+    tags: [],
     publishing: false
   },
 
   onText(e) {
     this.setData({ text: e.detail.value })
+  },
+
+  // 空格/逗号分隔，最多 3 个话题，自动去掉开头的 #
+  onTagInput(e) {
+    const raw = e.detail.value || ''
+    const seen = {}
+    const tags = raw
+      .split(/[\s,，、]+/)
+      .map(t => t.replace(/^#+/, '').trim())
+      .filter(t => {
+        if (!t || t.length > 12) return false
+        if (seen[t]) return false
+        seen[t] = true
+        return true
+      })
+      .slice(0, 3)
+    this.setData({ tagInput: raw, tags: tags })
   },
 
   onAnonymous(e) {
@@ -83,7 +102,7 @@ Page({
       category: this.data.category,
       anonymous: this.data.anonymous,
       images: this.data.images.map(item => item.fileId).filter(Boolean),
-      tags: []
+      tags: this.data.tags
     })
       .then(res => {
         wx.showToast({ title: res.message || '已发布', icon: 'success' })

@@ -33,6 +33,16 @@ Page({
     wx.navigateTo({ url: '/pages/notify/notify' })
   },
 
+  goTopics() {
+    wx.navigateTo({ url: '/pages/topics/topics' })
+  },
+
+  openTopic(e) {
+    const tag = (e.detail || {}).tag
+    if (!tag) return
+    wx.navigateTo({ url: '/pages/topic/topic?tag=' + encodeURIComponent(tag) })
+  },
+
   openUser(e) {
     wx.navigateTo({
       url: '/pages/user/user?uid=' + e.detail.uid +

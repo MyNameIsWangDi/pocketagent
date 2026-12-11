@@ -92,6 +92,20 @@ Page({
     wx.navigateTo({ url: '/pages/favorites/favorites' })
   },
 
+  openLiked() {
+    wx.navigateTo({ url: '/pages/liked/liked' })
+  },
+
+  openTopics() {
+    wx.navigateTo({ url: '/pages/topics/topics' })
+  },
+
+  openTopic(e) {
+    const tag = (e.detail || {}).tag
+    if (!tag) return
+    wx.navigateTo({ url: '/pages/topic/topic?tag=' + encodeURIComponent(tag) })
+  },
+
   openNotify() {
     wx.navigateTo({ url: '/pages/notify/notify' })
   },

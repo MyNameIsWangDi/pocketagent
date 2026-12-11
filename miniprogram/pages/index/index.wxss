@@ -33,6 +33,19 @@
   line-height: 1;
 }
 
+.topic-btn {
+  flex-shrink: 0;
+  height: 62rpx;
+  line-height: 62rpx;
+  padding: 0 22rpx;
+  margin: 0 14rpx 6rpx 0;
+  border-radius: 31rpx;
+  background: #fff;
+  color: #6D5DFB;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
 .canteen-entry {
   display: flex;
   align-items: center;

@@ -217,6 +217,12 @@ Page({
     })
   },
 
+  openTopic(e) {
+    const tag = (e.detail || {}).tag
+    if (!tag) return
+    wx.navigateTo({ url: '/pages/topic/topic?tag=' + encodeURIComponent(tag) })
+  },
+
   noop() {},
 
   onShareAppMessage() {

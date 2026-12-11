@@ -46,6 +46,12 @@ Page({
     })
   },
 
+  openTopic(e) {
+    const tag = (e.detail || {}).tag
+    if (!tag) return
+    wx.navigateTo({ url: '/pages/topic/topic?tag=' + encodeURIComponent(tag) })
+  },
+
   cancelFavorite(e) {
     const id = e.currentTarget.dataset.id
     wx.showModal({

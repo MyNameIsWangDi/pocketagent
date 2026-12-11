@@ -119,6 +119,12 @@ Page({
 
   openUser() {},
 
+  openTopic(e) {
+    const tag = (e.detail || {}).tag
+    if (!tag) return
+    wx.navigateTo({ url: '/pages/topic/topic?tag=' + encodeURIComponent(tag) })
+  },
+
   startChat() {
     if (this.data.isMe) return
     api.request('chat.open', { peerUid: this.data.uid })

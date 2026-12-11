@@ -32,6 +32,7 @@
     bind:open="openPost"
     bind:like="likePost"
     bind:user="openUser"
+    bind:topic="openTopic"
   />
 
   <view class="empty" wx:if="{{!loading && !posts.length}}">

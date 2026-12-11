@@ -1,0 +1,39 @@
+<view class="page">
+  <view class="search card">
+    <text class="search-icon">#</text>
+    <input class="search-input" value="{{keyword}}" placeholder="搜一个话题，比如 考研 / 食堂"
+           placeholder-class="ph" confirm-type="search" bindinput="onKeyword" bindconfirm="searchTopic" />
+    <view class="search-btn" bindtap="searchTopic">搜索</view>
+  </view>
+
+  <block wx:if="{{followed.length}}">
+    <view class="section-title">我关注的</view>
+    <view class="chips">
+      <view class="fchip" wx:for="{{followed}}" wx:key="*this" data-tag="{{item}}"
+            bindtap="openTopic" bindlongpress="unfollow">
+        #{{item}}
+      </view>
+    </view>
+    <view class="hint">长按可取消关注</view>
+  </block>
+
+  <view class="section-title">最近 7 天热门</view>
+
+  <skeleton wx:if="{{loading && !hot.length}}" kind="list" count="6" />
+
+  <view class="empty" wx:if="{{!loading && !hot.length}}">
+    <text class="empty-title">{{error ? '加载失败' : '还没有热门话题'}}</text>
+    <text class="empty-sub">{{error ? error : '发动态时带上 #话题，就会统计到这里'}}</text>
+  </view>
+
+  <view class="list card" wx:if="{{hot.length}}">
+    <view class="hot-row" wx:for="{{hot}}" wx:key="tag" data-tag="{{item.tag}}" bindtap="openTopic">
+      <text class="rank {{item.rank <= 3 ? 'top' : ''}}">{{item.rank}}</text>
+      <view class="grow">
+        <text class="hot-tag">#{{item.tag}}</text>
+        <text class="hot-count">{{item.count}} 条讨论</text>
+      </view>
+      <text class="arrow">›</text>
+    </view>
+  </view>
+</view>

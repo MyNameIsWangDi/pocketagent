@@ -22,6 +22,10 @@
 
   <view wx:if="{{vm.text}}" class="body">{{vm.text}}</view>
 
+  <view wx:if="{{vm.tags.length}}" class="tag-row">
+    <text class="tag" wx:for="{{vm.tags}}" wx:key="*this" data-tag="{{item}}" catchtap="onTopic">#{{item}}</text>
+  </view>
+
   <view wx:if="{{vm.images.length}}" class="grid grid-{{vm.gridClass}}">
     <image
       wx:for="{{vm.images}}"

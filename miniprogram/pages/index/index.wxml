@@ -9,6 +9,7 @@
         bindtap="pickCategory"
       >{{item}}</view>
     </scroll-view>
+    <view class="topic-btn" bindtap="goTopics"># 话题</view>
     <view class="bell" bindtap="goNotify">
       <text class="bell-icon">🔔</text>
       <view class="bell-dot" wx:if="{{unread}}">{{unread > 99 ? '99+' : unread}}</view>
@@ -46,6 +47,7 @@
     bind:like="toggleLike"
     bind:comment="openPost"
     bind:user="openUser"
+    bind:topic="openTopic"
   />
 
   <view wx:if="{{loading}}" class="loading">加载中…</view>

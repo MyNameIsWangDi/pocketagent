@@ -1,0 +1,20 @@
+<view class="page">
+  <skeleton wx:if="{{loading && !posts.length}}" kind="feed" count="2" />
+
+  <view class="empty" wx:if="{{!loading && !posts.length}}">
+    <text class="empty-title">{{error ? '加载失败' : '还没有点过赞'}}</text>
+    <text class="empty-sub">{{error ? error : '在广场给喜欢的动态点♥，会收在这里'}}</text>
+  </view>
+
+  <post-card
+    wx:for="{{posts}}"
+    wx:key="id"
+    post="{{item}}"
+    bind:open="openPost"
+    bind:like="likePost"
+    bind:user="openUser"
+    bind:topic="openTopic"
+  />
+
+  <view class="hint" wx:if="{{posts.length}}">再点一次♥ 就会取消赞</view>
+</view>

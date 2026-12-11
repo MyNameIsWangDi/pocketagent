@@ -97,6 +97,36 @@
   color: #9AA1AC;
 }
 
+.tag-box {
+  padding: 22rpx 0;
+  border-bottom: 1rpx solid rgba(17, 20, 24, 0.06);
+  font-size: 28rpx;
+}
+
+.tag-input {
+  margin-top: 14rpx;
+  height: 68rpx;
+  padding: 0 20rpx;
+  border-radius: 14rpx;
+  background: #F4F6FA;
+  font-size: 26rpx;
+}
+
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
+
+.tag-chip {
+  padding: 4rpx 16rpx;
+  border-radius: 10rpx;
+  font-size: 23rpx;
+  color: #6D5DFB;
+  background: rgba(109, 93, 251, 0.09);
+}
+
 .publish-wrap {
   margin-top: 10rpx;
 }

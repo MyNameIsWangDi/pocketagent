@@ -9,7 +9,7 @@ Component({
   data: {
     vm: {
       authorName: '', avatarText: '', avatarUrl: '', colorFrom: '#00B87C', colorTo: '#0E9F6E',
-      timeText: '', category: '', text: '', images: [], gridClass: 'many',
+      timeText: '', category: '', text: '', images: [], gridClass: 'many', tags: [],
       likeCount: 0, commentCount: 0, liked: false, campus: '', schoolName: '',
       recommend: '', productTitle: '', productPrice: ''
     }
@@ -22,6 +22,9 @@ Component({
       const name = author.nickName || author.remark || '匿名同学'
       const avatar = avatarOf(author.avatarSeed || author.uid, name)
       const images = Array.isArray(post.images) ? post.images.filter(Boolean) : []
+      const tags = Array.isArray(post.tags)
+        ? post.tags.filter(Boolean).map(t => String(t).replace(/^#/, '')).slice(0, 4)
+        : []
       const product = post.product || {}
       this.setData({
         vm: {
@@ -34,6 +37,7 @@ Component({
           category: post.category || '校园动态',
           text: post.text || '',
           images: images,
+          tags: tags,
           gridClass: images.length === 1 ? 'one' : (images.length === 2 || images.length === 4 ? 'two' : 'many'),
           likeCount: count(post.likeCount),
           commentCount: count(post.commentCount),
@@ -71,6 +75,9 @@ Component({
     onPreview(e) {
       const index = Number(e.currentTarget.dataset.index) || 0
       wx.previewImage({ current: this.data.vm.images[index], urls: this.data.vm.images })
+    },
+    onTopic(e) {
+      this.triggerEvent('topic', { tag: e.currentTarget.dataset.tag || '' })
     }
   }
 })

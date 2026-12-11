@@ -1,6 +1,6 @@
 <view class="page">
   <block wx:if="{{post}}">
-    <post-card post="{{post}}" bind:open="noop" bind:like="toggleLike" bind:comment="noop" bind:user="openUser" />
+    <post-card post="{{post}}" bind:open="noop" bind:like="toggleLike" bind:comment="noop" bind:user="openUser" bind:topic="openTopic" />
 
     <view class="actions">
       <button class="act share-act" open-type="share">↗ 分享</button>

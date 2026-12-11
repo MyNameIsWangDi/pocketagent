@@ -25,7 +25,10 @@
     "pages/capsulecreate/capsulecreate",
     "pages/chatsearch/chatsearch",
     "pages/profileedit/profileedit",
-    "pages/groupessence/groupessence"
+    "pages/groupessence/groupessence",
+    "pages/topics/topics",
+    "pages/topic/topic",
+    "pages/liked/liked"
   ],
   "window": {
     "backgroundTextStyle": "dark",

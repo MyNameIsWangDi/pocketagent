@@ -1,0 +1,36 @@
+<view class="page">
+  <view class="hero card">
+    <view class="hero-top">
+      <view class="grow">
+        <text class="tag-name">#{{tag}}</text>
+        <text class="tag-sub">{{postCount}} 条讨论</text>
+      </view>
+      <view class="follow {{followed ? 'on' : ''}}" bindtap="toggleFollow">
+        {{followed ? '已关注' : '+ 关注'}}
+      </view>
+    </view>
+    <view class="sorts">
+      <text class="sort {{sort === 'latest' ? 'on' : ''}}" data-sort="latest" bindtap="pickSort">最新</text>
+      <text class="sort {{sort === 'hot' ? 'on' : ''}}" data-sort="hot" bindtap="pickSort">最热</text>
+    </view>
+  </view>
+
+  <skeleton wx:if="{{loading && !posts.length}}" kind="feed" count="2" />
+
+  <view class="empty" wx:if="{{!loading && !posts.length}}">
+    <text class="empty-title">{{error ? '加载失败' : '这个话题还没人发'}}</text>
+    <text class="empty-sub">{{error ? error : '去广场发一条，带上 #' + tag}}</text>
+  </view>
+
+  <post-card
+    wx:for="{{posts}}"
+    wx:key="id"
+    post="{{item}}"
+    bind:open="openPost"
+    bind:like="likePost"
+    bind:user="openUser"
+    bind:topic="openTopic"
+  />
+
+  <view class="more" wx:if="{{posts.length}}">{{loading ? '加载中…' : (hasMore ? '上拉加载更多' : '没有更多了')}}</view>
+</view>

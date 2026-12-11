@@ -26,6 +26,17 @@
       <text>分类</text>
       <text class="muted">{{category}} ›</text>
     </view>
+    <view class="tag-box">
+      <view class="row between">
+        <text>话题</text>
+        <text class="muted small">{{tags.length}}/3</text>
+      </view>
+      <input class="tag-input" value="{{tagInput}}" placeholder="加话题，空格分开，比如 考研 食堂"
+             placeholder-class="ph" bindinput="onTagInput" />
+      <view class="tag-chips" wx:if="{{tags.length}}">
+        <text class="tag-chip" wx:for="{{tags}}" wx:key="*this">#{{item}}</text>
+      </view>
+    </view>
     <view class="row between line">
       <view>
         <text>匿名发布</text>

@@ -55,6 +55,21 @@
   word-break: break-word;
 }
 
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
+
+.tag {
+  padding: 4rpx 16rpx;
+  border-radius: 10rpx;
+  font-size: 23rpx;
+  color: #6D5DFB;
+  background: rgba(109, 93, 251, 0.09);
+}
+
 .grid {
   margin-top: 16rpx;
   display: grid;

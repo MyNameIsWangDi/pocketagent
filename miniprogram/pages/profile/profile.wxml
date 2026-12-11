@@ -42,6 +42,12 @@
     <view class="row line" bindtap="openFavorites">
       <text>我的收藏</text><text class="muted small">{{favoriteCount}}</text>
     </view>
+    <view class="row line" bindtap="openLiked">
+      <text>我的点赞</text><text class="arrow">›</text>
+    </view>
+    <view class="row line" bindtap="openTopics">
+      <text>话题广场</text><text class="arrow">›</text>
+    </view>
     <view class="row line" bindtap="openCanteen">
       <text>食堂美食</text><text class="arrow">›</text>
     </view>
@@ -74,6 +80,7 @@
     bind:like="toggleLike"
     bind:comment="openPost"
     bind:user="openUser"
+    bind:topic="openTopic"
   />
   <view wx:if="{{loaded && posts.length === 0}}" class="empty" style="padding: 60rpx 0">还没有发过动态</view>
 </view>
