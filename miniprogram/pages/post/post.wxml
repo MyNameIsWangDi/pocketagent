@@ -13,21 +13,59 @@
 
     <view wx:if="{{comments.length === 0}}" class="empty" style="padding: 60rpx 0">还没有评论，来说两句</view>
 
-    <view wx:for="{{comments}}" wx:key="id" class="comment"
-          data-index="{{index}}" bindtap="startReply"
-          data-uid="{{item.uid}}" data-name="{{item.authorName}}">
-      <view class="avatar small" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})" catchtap="openCommentUser">
-        <image wx:if="{{item.avatarUrl}}" class="avatar-img small" src="{{item.avatarUrl}}" mode="aspectFill" />
-        <text wx:else>{{item.avatarText}}</text>
+    <view wx:for="{{comments}}" wx:for-item="root" wx:for-index="i" wx:key="id" class="thread">
+      <view class="comment" data-i="{{i}}" data-j="" bindtap="startReply"
+            data-uid="{{root.uid}}" data-name="{{root.authorName}}"
+            bindlongpress="deleteComment">
+        <view class="avatar small" style="background: linear-gradient(135deg, {{root.from}}, {{root.to}})" catchtap="openCommentUser">
+          <image wx:if="{{root.avatarUrl}}" class="avatar-img small" src="{{root.avatarUrl}}" mode="aspectFill" />
+          <text wx:else>{{root.avatarText}}</text>
+        </view>
+        <view class="grow">
+          <view class="row between">
+            <text class="cname">{{root.authorName}}<text wx:if="{{root.mine}}" class="self">我</text></text>
+            <text class="ctime">{{root.timeText}}</text>
+          </view>
+          <view class="ctext">{{root.text}}</view>
+          <view class="cline">
+            <text class="clike {{root.liked ? 'on' : ''}}" data-i="{{i}}" data-j="" catchtap="likeComment">
+              {{root.liked ? '♥' : '♡'}} {{root.likeCount || ''}}
+            </text>
+            <text class="creply" data-i="{{i}}" data-j="" catchtap="startReply">回复</text>
+          </view>
+        </view>
       </view>
-      <view class="grow">
-        <view class="row between">
-          <text class="cname">{{item.authorName}}<text wx:if="{{item.mine}}" class="self">我</text></text>
-          <text class="ctime">{{item.timeText}}</text>
+
+      <view class="replies" wx:if="{{root.replyCount > 2 || root.expanded}}">
+        <view class="reply-toggle" wx:if="{{!root.expanded}}" data-i="{{i}}" bindtap="toggleExpand">
+          查看 {{root.replyCount}} 条回复 ⌄
         </view>
-        <view class="ctext">
-          <text wx:if="{{item.replyToName}}" class="quote">回复 {{item.replyToName}}：</text>{{item.text}}
-        </view>
+        <block wx:if="{{root.expanded}}">
+          <view wx:for="{{root.replies}}" wx:for-item="rep" wx:for-index="j" wx:key="id"
+                class="comment reply" data-i="{{i}}" data-j="{{j}}" bindtap="startReply"
+                data-uid="{{rep.uid}}" data-name="{{rep.authorName}}" bindlongpress="deleteComment">
+            <view class="avatar small" style="background: linear-gradient(135deg, {{rep.from}}, {{rep.to}})" catchtap="openCommentUser">
+              <image wx:if="{{rep.avatarUrl}}" class="avatar-img small" src="{{rep.avatarUrl}}" mode="aspectFill" />
+              <text wx:else>{{rep.avatarText}}</text>
+            </view>
+            <view class="grow">
+              <view class="row between">
+                <text class="cname small-name">{{rep.authorName}}<text wx:if="{{rep.mine}}" class="self">我</text></text>
+                <text class="ctime">{{rep.timeText}}</text>
+              </view>
+              <view class="ctext small-text">
+                <text wx:if="{{rep.replyToName}}" class="quote">回复 {{rep.replyToName}}：</text>{{rep.text}}
+              </view>
+              <view class="cline">
+                <text class="clike {{rep.liked ? 'on' : ''}}" data-i="{{i}}" data-j="{{j}}" catchtap="likeComment">
+                  {{rep.liked ? '♥' : '♡'}} {{rep.likeCount || ''}}
+                </text>
+                <text class="creply" data-i="{{i}}" data-j="{{j}}" catchtap="startReply">回复</text>
+              </view>
+            </view>
+          </view>
+          <view class="reply-toggle" data-i="{{i}}" bindtap="toggleExpand">收起 ⌃</view>
+        </block>
       </view>
     </view>
 

@@ -1,14 +1,21 @@
 <view class="page">
-  <view class="bar" wx:if="{{items.length}}">
+  <view class="bar" wx:if="{{all.length}}">
     <text class="bar-text">{{unread ? unread + ' 条未读' : '全部已读'}}</text>
     <text class="bar-action {{unread ? '' : 'off'}}" bindtap="readAll">全部已读</text>
+  </view>
+
+  <view class="tabs" wx:if="{{all.length}}">
+    <view wx:for="{{filters}}" wx:key="key" class="tab {{filter === item.key ? 'on' : ''}}"
+          data-key="{{item.key}}" bindtap="pickFilter">
+      {{item.label}}
+    </view>
   </view>
 
   <skeleton wx:if="{{loading && !items.length}}" kind="list" count="5" />
 
   <view class="empty" wx:if="{{!loading && !items.length}}">
-    <text class="empty-title">{{error ? '加载失败' : '还没有通知'}}</text>
-    <text class="empty-sub">{{error ? error : '有人点赞、评论或关注你时会出现在这里'}}</text>
+    <text class="empty-title">{{error ? '加载失败' : (filter === 'all' ? '还没有通知' : '这一类还没有通知')}}</text>
+    <text class="empty-sub">{{error ? error : '有人点赞、评论或在群里 @ 你时会出现在这里'}}</text>
   </view>
 
   <view class="list">
@@ -17,6 +24,9 @@
         <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
         <text wx:else>{{item.avatarText}}</text>
         <view class="dot" wx:if="{{!item.read}}"></view>
+        <view class="kind" wx:if="{{item.type === 'like'}}">赞</view>
+        <view class="kind green" wx:elif="{{item.type === 'comment'}}">评</view>
+        <view class="kind purple" wx:elif="{{item.type === 'mention'}}">@</view>
       </view>
       <view class="body">
         <view class="head">

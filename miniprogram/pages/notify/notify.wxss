@@ -27,6 +27,52 @@
   font-weight: 400;
 }
 
+.tabs {
+  display: flex;
+  gap: 12rpx;
+  padding: 0 12rpx 18rpx;
+}
+
+.tab {
+  padding: 0 24rpx;
+  height: 58rpx;
+  line-height: 58rpx;
+  border-radius: 29rpx;
+  font-size: 23rpx;
+  color: var(--sub);
+  background: var(--card);
+}
+
+.tab.on {
+  color: #fff;
+  background: var(--text);
+  font-weight: 600;
+}
+
+.kind {
+  position: absolute;
+  left: -8rpx;
+  bottom: -4rpx;
+  min-width: 30rpx;
+  height: 30rpx;
+  line-height: 30rpx;
+  padding: 0 6rpx;
+  border-radius: 8rpx;
+  text-align: center;
+  font-size: 18rpx;
+  color: #fff;
+  background: var(--coral);
+  border: 2rpx solid #fff;
+}
+
+.kind.green {
+  background: var(--brand);
+}
+
+.kind.purple {
+  background: var(--iris);
+}
+
 .list {
   background: var(--card);
   border-radius: 28rpx;

@@ -148,3 +148,53 @@
   background: #00B87C;
   color: #fff;
 }
+
+.thread {
+  margin-bottom: 2rpx;
+}
+
+.replies {
+  background: #F7F9FD;
+  padding-left: 40rpx;
+}
+
+.comment.reply {
+  background: transparent;
+  padding: 16rpx 30rpx 16rpx 0;
+}
+
+.reply-toggle {
+  padding: 14rpx 30rpx;
+  font-size: 23rpx;
+  color: #007A52;
+  background: #F7F9FD;
+}
+
+.cline {
+  display: flex;
+  align-items: center;
+  gap: 26rpx;
+  margin-top: 10rpx;
+}
+
+.clike {
+  font-size: 22rpx;
+  color: #9AA1AC;
+}
+
+.clike.on {
+  color: #F25C54;
+}
+
+.creply {
+  font-size: 22rpx;
+  color: #9AA1AC;
+}
+
+.small-name {
+  font-size: 24rpx;
+}
+
+.small-text {
+  font-size: 25rpx;
+}

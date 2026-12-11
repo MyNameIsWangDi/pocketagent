@@ -2,6 +2,29 @@ const api = require('../../utils/api')
 const { relativeTime } = require('../../utils/format')
 const { avatarOf } = require('../../utils/avatar')
 
+function decorate(c) {
+  const author = c.author || {}
+  const name = c.anonymous ? (c.anonAlias || '匿名') : (author.nickName || '匿名')
+  const av = avatarOf(author.avatarSeed || author.uid, name)
+  return {
+    id: c.id,
+    text: c.text,
+    authorName: name,
+    uid: c.anonymous ? '' : (author.uid || ''),
+    seed: author.avatarSeed || '',
+    avatarUrl: c.anonymous ? '' : (author.avatarUrl || ''),
+    avatarText: av.text,
+    from: av.from,
+    to: av.to,
+    timeText: relativeTime(c.createdAt),
+    replyToName: c.replyToName || '',
+    rootId: c.rootId || '',
+    mine: !!c.mine,
+    liked: !!c.liked,
+    likeCount: c.likeCount || 0
+  }
+}
+
 Page({
   data: {
     id: '',
@@ -29,29 +52,35 @@ Page({
     this.loadComments()
   },
 
+  // 楼中楼：rootId 指向的那条当父级，其余按顶层平铺
   loadComments() {
-    api.request('feed.comments', { postId: this.data.id, limit: 50 })
+    return api.request('feed.comments', { postId: this.data.id, limit: 50 })
       .then(res => {
-        const list = (res.comments || []).map(c => {
-          const author = c.author || {}
-          const name = c.anonymous ? (c.anonAlias || '匿名') : (author.nickName || '匿名')
-          const av = avatarOf(author.avatarSeed || author.uid, name)
-          return {
-            id: c.id,
-            text: c.text,
-            authorName: name,
-            uid: c.anonymous ? '' : (author.uid || ''),
-            seed: author.avatarSeed || '',
-            avatarUrl: c.anonymous ? '' : (author.avatarUrl || ''),
-            avatarText: av.text,
-            from: av.from,
-            to: av.to,
-            timeText: relativeTime(c.createdAt),
-            replyToName: c.replyToName || '',
-            mine: !!c.mine
+        const raw = (res.comments || []).map(decorate)
+        const byId = {}
+        raw.forEach(c => { byId[c.id] = c })
+        const roots = []
+        const children = {}
+        raw.forEach(c => {
+          if (c.rootId && c.rootId !== c.id && byId[c.rootId]) {
+            if (!children[c.rootId]) children[c.rootId] = []
+            children[c.rootId].push(c)
+          } else {
+            roots.push(c)
           }
         })
-        this.setData({ comments: list.reverse() })
+        const keep = this.expanded || (this.expanded = {})
+        const list = roots.map(r => {
+          const replies = children[r.id] || []
+          const remembered = keep[r.id]
+          return Object.assign({}, r, {
+            replies: replies,
+            replyCount: replies.length,
+            expanded: replies.length > 0 &&
+              (remembered === undefined ? replies.length <= 2 : remembered)
+          })
+        })
+        this.setData({ comments: list })
       })
       .catch(() => {})
   },
@@ -61,12 +90,22 @@ Page({
   },
 
   startReply(e) {
-    const item = this.data.comments[Number(e.currentTarget.dataset.index)]
+    const { i, j } = e.currentTarget.dataset
+    const index = Number(i)
+    const root = this.data.comments[index]
+    if (!root) return
+    const item = j === undefined || j === '' ? root : (root.replies || [])[Number(j)]
     if (!item) return
-    this.setData({
+    const patch = {
       replyTo: { id: item.id, name: item.authorName },
       draft: ''
-    })
+    }
+    if (!root.expanded && root.replyCount) {
+      this.expanded = this.expanded || {}
+      this.expanded[root.id] = true
+      patch['comments[' + index + '].expanded'] = true
+    }
+    this.setData(patch)
   },
 
   cancelReply() {
@@ -84,6 +123,60 @@ Page({
         this.load()
       })
       .catch(api.toastError)
+  },
+
+  toggleExpand(e) {
+    const i = Number(e.currentTarget.dataset.i)
+    const root = this.data.comments[i]
+    if (!root) return
+    this.expanded = this.expanded || {}
+    this.expanded[root.id] = !root.expanded
+    this.setData({ ['comments[' + i + '].expanded']: !root.expanded })
+  },
+
+  likeComment(e) {
+    const { i, j } = e.currentTarget.dataset
+    const index = Number(i)
+    const root = this.data.comments[index]
+    if (!root) return
+    const isReply = j !== undefined && j !== ''
+    const item = isReply ? (root.replies || [])[Number(j)] : root
+    if (!item) return
+    const base = isReply ? 'comments[' + index + '].replies[' + Number(j) + ']' : 'comments[' + index + ']'
+    api.request('feed.commentLike', { postId: this.data.id, commentId: item.id })
+      .then(res => {
+        const liked = typeof res.liked === 'boolean' ? res.liked : !item.liked
+        const count = typeof res.likeCount === 'number' ? res.likeCount : Math.max(0, item.likeCount + (liked ? 1 : -1))
+        this.setData({
+          [base + '.liked']: liked,
+          [base + '.likeCount']: count
+        })
+      })
+      .catch(api.toastError)
+  },
+
+  deleteComment(e) {
+    const { i, j } = e.currentTarget.dataset
+    const index = Number(i)
+    const root = this.data.comments[index]
+    if (!root) return
+    const isReply = j !== undefined && j !== ''
+    const item = isReply ? (root.replies || [])[Number(j)] : root
+    if (!item || !item.mine) return
+    wx.showModal({
+      title: '删除评论',
+      content: '删掉这条评论？',
+      confirmColor: '#F25C54',
+      success: r => {
+        if (!r.confirm) return
+        api.request('feed.commentDelete', { postId: this.data.id, commentId: item.id })
+          .then(() => {
+            wx.showToast({ title: '已删除', icon: 'none' })
+            this.load()
+          })
+          .catch(api.toastError)
+      }
+    })
   },
 
   toggleLike() {
