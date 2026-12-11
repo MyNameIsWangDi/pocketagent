@@ -31,7 +31,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +43,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,9 +52,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -62,6 +69,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -219,6 +227,7 @@ import com.pocketagent.app.ui.components.FileKindIcon
 import com.pocketagent.app.ui.components.ImAvatar
 import com.pocketagent.app.ui.components.ImColors
 import com.pocketagent.app.ui.components.ImmersiveDialogBars
+import com.pocketagent.app.ui.components.lightIconsOn
 import com.pocketagent.app.ui.components.ImMotion
 import com.pocketagent.app.ui.components.ImageViewerDialog
 import com.pocketagent.app.ui.components.MarkdownText
@@ -274,6 +283,8 @@ fun ChatThreadScreen(
     val blockedUsers by viewModel.blockedUsers.collectAsStateWithLifecycle()
     val cache by viewModel.messages.collectAsStateWithLifecycle()
     val messageHasMore by viewModel.messageHasMore.collectAsStateWithLifecycle()
+    val loadingConversations by viewModel.messageLoading.collectAsStateWithLifecycle()
+    val messageErrors by viewModel.messageError.collectAsStateWithLifecycle()
     val loadingOlder by viewModel.loadingOlder.collectAsStateWithLifecycle()
     val me by viewModel.me.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
@@ -331,7 +342,7 @@ fun ChatThreadScreen(
                 decorFitsSystemWindows = false
             )
         ) {
-            ImmersiveDialogBars(lightIcons = true)
+            ImmersiveDialogBars(lightIcons = lightIconsOn(ImColors.bg))
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -364,6 +375,7 @@ fun ChatThreadScreen(
     var showImagePicker by remember { mutableStateOf(false) }
     var voiceMode by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
+    var recordSeconds by remember { mutableIntStateOf(0) }
     var showMembers by remember { mutableStateOf(false) }
     var showMemory by remember { mutableStateOf(false) }
     var showChatTools by remember { mutableStateOf(false) }
@@ -375,15 +387,6 @@ fun ChatThreadScreen(
     var locationDraft by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var locationLabel by remember { mutableStateOf("") }
     var dismissedAnnouncement by remember(activeConvId) { mutableStateOf("") }
-
-    // 返回优先级：面板 > 回复态 > 页面，避免一按返回直接退出会话。
-    BackHandler(enabled = panel != 0 || replyTarget != null || showImagePicker) {
-        when {
-            showImagePicker -> showImagePicker = false
-            panel != 0 -> panel = 0
-            replyTarget != null -> replyTarget = null
-        }
-    }
 
     LaunchedEffect(activeConvId) {
         viewModel.clearTyping(activeConvId)
@@ -463,6 +466,19 @@ fun ChatThreadScreen(
     var viewingPerson by remember { mutableStateOf<SocialProfile?>(null) }
     val pendingMentions = remember(activeConvId) { mutableStateListOf<String>() }
 
+    // 返回优先级：多选 > 面板 > 回复态 > 页面，避免一按返回直接退出会话。
+    BackHandler(enabled = panel != 0 || replyTarget != null || showImagePicker || selectMode) {
+        when {
+            showImagePicker -> showImagePicker = false
+            selectMode -> {
+                selectedIds.clear()
+                selectMode = false
+            }
+            panel != 0 -> panel = 0
+            replyTarget != null -> replyTarget = null
+        }
+    }
+
     LaunchedEffect(activeConvId, input) {
         if (initialInput.isBlank() || input != initialInput) {
             viewModel.setChatDraft(activeConvId, input)
@@ -484,6 +500,39 @@ fun ChatThreadScreen(
 
     fun tip(message: String) {
         AuraTip.show(message)
+    }
+
+    fun finishVoiceRecording(cancelled: Boolean = false) {
+        if (!recording) return
+        recording = false
+        val result = recorder.stop()
+        if (cancelled) return
+        if (result == null) {
+            tip("说话时间太短")
+            return
+        }
+        val (bytes, seconds) = result
+        if (seconds < 1) {
+            tip("说话时间太短")
+        } else {
+            viewModel.sendVoice(activeConvId, bytes, seconds)
+        }
+    }
+
+    LaunchedEffect(recording) {
+        if (!recording) {
+            recordSeconds = 0
+            return@LaunchedEffect
+        }
+        while (recording) {
+            delay(1000)
+            if (!recording) break
+            recordSeconds += 1
+            if (recordSeconds >= 60) {
+                finishVoiceRecording()
+                break
+            }
+        }
     }
 
     fun keepComposerFocused() {
@@ -1351,9 +1400,10 @@ fun ChatThreadScreen(
                 when {
                     isMarket && chatSkin == "default" -> Color(0xFFF5F6F8)
                     isAura && chatSkin == "default" -> aura.bg
-                    else -> chatSkinBackgroundColor(chatSkin)
+                    else -> chatSkinBackgroundColor(chatSkin, uiStyle.isDarkAura)
                 }
             )
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .imePadding()
     ) {
         // ------------------------------------------------ 顶部
@@ -1368,7 +1418,7 @@ fun ChatThreadScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .height(if (isAura) 54.dp else 48.dp)
+                    .heightIn(min = if (isAura) 54.dp else 48.dp)
                     .padding(horizontal = if (isAura) 12.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1399,19 +1449,25 @@ fun ChatThreadScreen(
                     Box(
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(aura.soft)
-                            .border(1.dp, aura.border, RoundedCornerShape(12.dp))
+                            .size(48.dp)
                             .auraSquish { onOpenMiniApps() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            Icons.Outlined.GridView,
-                            contentDescription = "小程序",
-                            tint = aura.text,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(aura.soft)
+                                .border(1.dp, aura.border, RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Outlined.GridView,
+                                contentDescription = "小程序",
+                                tint = aura.text,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 } else {
                     IconButton(onClick = onOpenMiniApps, modifier = Modifier.size(40.dp)) {
@@ -1427,22 +1483,28 @@ fun ChatThreadScreen(
                     if (isAura) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(aura.soft)
-                                .border(1.dp, aura.border, RoundedCornerShape(12.dp))
+                                .size(48.dp)
                                 .auraSquish {
                                     if (conversation?.isGroup == true) showMembers = true
                                     else showChatTools = true
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                Icons.Outlined.MoreHoriz,
-                                contentDescription = "更多",
-                                tint = aura.text,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(aura.soft)
+                                    .border(1.dp, aura.border, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Outlined.MoreHoriz,
+                                    contentDescription = "更多",
+                                    tint = aura.text,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     } else {
                         IconButton(
@@ -1493,14 +1555,20 @@ fun ChatThreadScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(6.dp))
-                Icon(
-                    Icons.Outlined.Close,
-                    contentDescription = "关闭公告提示",
-                    tint = ImColors.textMuted,
+                Box(
                     modifier = Modifier
-                        .size(16.dp)
-                        .clickable { dismissedAnnouncement = announcement }
-                )
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable { dismissedAnnouncement = announcement },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Outlined.Close,
+                        contentDescription = "关闭公告提示",
+                        tint = ImColors.textMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
             HorizontalDivider(color = ImColors.hairline, thickness = 0.5.dp)
         }
@@ -1587,8 +1655,46 @@ fun ChatThreadScreen(
 
         // ------------------------------------------------ 消息列表
         if (messages.isEmpty()) {
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Text("还没有消息，说点什么吧", color = ImColors.textMuted, fontSize = 13.sp)
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                when {
+                    activeConvId in loadingConversations -> Column(
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = ImColors.green
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text("正在加载聊天记录…", color = ImColors.textMuted, fontSize = 13.sp)
+                    }
+                    messageErrors[activeConvId] != null -> Column(
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("聊天记录加载失败", color = ImColors.text, fontSize = 14.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = messageErrors[activeConvId].orEmpty(),
+                            color = ImColors.textMuted,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 28.dp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "点击重试",
+                            color = ImColors.link,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { viewModel.retryLoadMessages(activeConvId) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    else -> Text("还没有消息，说点什么吧", color = ImColors.textMuted, fontSize = 13.sp)
+                }
             }
         } else {
             val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1638,7 +1744,11 @@ fun ChatThreadScreen(
                     }
                 }
                 val reversed = messages.asReversed()
-                itemsIndexed(reversed, key = { _, m -> m.id }) { index, message ->
+                itemsIndexed(
+                    reversed,
+                    key = { _, m -> m.id },
+                    contentType = { _, _ -> "message" }
+                ) { index, message ->
                     val older = reversed.getOrNull(index + 1)
                     val mergeWithPrev = older != null &&
                         older.fromUid == message.fromUid &&
@@ -1655,7 +1765,7 @@ fun ChatThreadScreen(
                             )
                             .fillMaxWidth()
                             .background(
-                                if (message.id == flashMessageId) Color(0xFFFFF3C4) else Color.Transparent,
+                                if (message.id == flashMessageId) ImColors.greenSoft else Color.Transparent,
                                 RoundedCornerShape(10.dp)
                             )
                             .padding(horizontal = 2.dp)
@@ -2278,6 +2388,7 @@ fun ChatThreadScreen(
                     voiceMode = voiceMode,
                     voiceGranted = voiceGranted,
                     recording = recording,
+                    recordSeconds = recordSeconds,
                     onTogglePlus = {
                         val next = if (panel == 2) 0 else 2
                         panel = next
@@ -2303,20 +2414,12 @@ fun ChatThreadScreen(
                     onStartVoiceRecord = {
                         val started = recorder.start()
                         recording = started
+                        recordSeconds = 0
                         if (!started) tip("麦克风被占用，稍后再试")
                         started
                     },
-                    onStopVoiceRecord = {
-                        recording = false
-                        val result = recorder.stop()
-                        if (result == null) {
-                            tip("说话时间太短")
-                        } else {
-                            val (bytes, seconds) = result
-                            if (seconds < 1) tip("说话时间太短")
-                            else viewModel.sendVoice(activeConvId, bytes, seconds)
-                        }
-                    },
+                    onStopVoiceRecord = { finishVoiceRecording() },
+                    onCancelVoiceRecord = { finishVoiceRecording(cancelled = true) },
                     onSubmit = {
                         submitInput()
                         keepComposerFocused()
@@ -2362,33 +2465,34 @@ fun ChatThreadScreen(
                             .clip(RoundedCornerShape(4.dp))
                             .background(if (recording) ImColors.press else ImColors.surface)
                             .pointerInput(voiceGranted) {
-                                detectTapGestures(
-                                    onPress = {
-                                        val started = recorder.start()
-                                        recording = started
-                                        if (!started) {
-                                            tip("麦克风被占用，稍后再试")
-                                        }
-                                        tryAwaitRelease()
-                                        recording = false
-                                        val result = recorder.stop()
-                                        if (result == null) {
-                                            tip("说话时间太短")
-                } else {
-                                            val (bytes, seconds) = result
-                                            if (seconds < 1) {
-                                                tip("说话时间太短")
-                } else {
-                                                viewModel.sendVoice(activeConvId, bytes, seconds)
-                                            }
-                                        }
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val started = recorder.start()
+                                    recording = started
+                                    recordSeconds = 0
+                                    if (!started) {
+                                        tip("麦克风被占用，稍后再试")
+                                        waitForUpOrCancellation()
+                                        return@awaitEachGesture
                                     }
-                                )
+                                    var cancelled = false
+                                    var pressed = true
+                                    while (pressed) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (change.position.y < down.position.y - 56.dp.toPx()) {
+                                            cancelled = true
+                                        }
+                                        pressed = change.pressed
+                                        if (!pressed) change.consume()
+                                    }
+                                    finishVoiceRecording(cancelled = cancelled)
+                                }
                             },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (recording) "松开发送" else "按住 说话",
+                            text = if (recording) "松开发送 · ${recordSeconds}s" else "按住 说话",
                             color = if (recording) ImColors.greenText else ImColors.text,
                             fontSize = 14.sp
                         )
@@ -2406,7 +2510,7 @@ fun ChatThreadScreen(
                         }
                         BasicTextField(
                             value = input,
-                            onValueChange = { input = it },
+                            onValueChange = { if (it.length <= 2000) input = it },
                             textStyle = TextStyle(color = ImColors.text, fontSize = 15.sp),
                             cursorBrush = SolidColor(ImColors.green),
                             maxLines = 4,
@@ -2422,76 +2526,78 @@ fun ChatThreadScreen(
                 }
                 Spacer(Modifier.width(4.dp))
 
-                // 一键召唤小助手：往输入框塞一个 @小助手，接着写问题就行
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            val mention = SocialConfig.AI_MENTION + " "
-                            if (!input.contains(SocialConfig.AI_MENTION)) {
-                                input = mention + input
-                            }
-                            panel = 0
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "AI",
-                        color = ImColors.aiAccent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                IconButton(
-                    onClick = {
-                        val next = if (panel == 1) 0 else 1
-                        panel = next
-                        if (next != 0) keyboard?.hide()
-                    },
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        Icons.Outlined.EmojiEmotions,
-                        contentDescription = "表情",
-                        tint = ImColors.text,
-                        modifier = Modifier.size(23.dp)
-                    )
-                }
-
-                if (input.isNotBlank() && !voiceMode) {
-                    IconButton(
-                        onClick = {
-                            submitInput()
-                            keepComposerFocused()
-                        },
+                if (!voiceMode) {
+                    // 一键召唤小助手：往输入框塞一个 @小助手，接着写问题就行
+                    Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .focusProperties { canFocus = false }
+                            .clip(CircleShape)
+                            .clickable(onClickLabel = "召唤小助手") {
+                                val mention = SocialConfig.AI_MENTION + " "
+                                if (!input.contains(SocialConfig.AI_MENTION)) {
+                                    input = mention + input
+                                }
+                                panel = 0
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "发送",
-                            tint = ImColors.green,
-                            modifier = Modifier.size(23.dp)
+                        Text(
+                            text = "AI",
+                            color = ImColors.aiAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
-                } else {
+
                     IconButton(
                         onClick = {
-                            val next = if (panel == 2) 0 else 2
+                            val next = if (panel == 1) 0 else 1
                             panel = next
                             if (next != 0) keyboard?.hide()
                         },
                         modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
-                            Icons.Outlined.Add,
-                            contentDescription = "更多",
+                            Icons.Outlined.EmojiEmotions,
+                            contentDescription = "表情",
                             tint = ImColors.text,
                             modifier = Modifier.size(23.dp)
                         )
+                    }
+
+                    if (input.isNotBlank()) {
+                        IconButton(
+                            onClick = {
+                                submitInput()
+                                keepComposerFocused()
+                            },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .focusProperties { canFocus = false }
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "发送",
+                                tint = ImColors.green,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = {
+                                val next = if (panel == 2) 0 else 2
+                                panel = next
+                                if (next != 0) keyboard?.hide()
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Add,
+                                contentDescription = "更多",
+                                tint = ImColors.text,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -2535,6 +2641,32 @@ fun ChatThreadScreen(
                                 ) {
                                     Text(text = emoji, fontSize = 22.sp)
                                 }
+                            }
+                        }
+                    }
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ImColors.press)
+                                    .clickable {
+                                        if (input.isNotEmpty()) {
+                                            val last = input.codePointBefore(input.length)
+                                            input = input.substring(
+                                                0,
+                                                input.length - Character.charCount(last)
+                                            )
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Text("⌫ 删除", color = ImColors.text, fontSize = 13.sp)
                             }
                         }
                     }
@@ -2784,6 +2916,14 @@ fun ChatThreadScreen(
     }
 
     translateTarget?.let { target ->
+        val retryTranslate: () -> Unit = {
+            translating = true
+            translatedText = ""
+            viewModel.translateMessage(target.text) { result ->
+                translatedText = result.orEmpty()
+                translating = false
+            }
+        }
         AlertDialog(
             onDismissRequest = { if (!translating) translateTarget = null },
             title = { Text("翻译") },
@@ -2807,8 +2947,16 @@ fun ChatThreadScreen(
                     Text(
                         text = when {
                             translating -> "正在翻译…"
-                            translatedText.isBlank() -> "翻译失败，请稍后重试"
+                            translatedText.isBlank() -> "翻译失败 · 点击重试"
                             else -> translatedText
+                        },
+                        modifier = if (!translating && translatedText.isBlank()) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = retryTranslate)
+                                .padding(vertical = 4.dp)
+                        } else {
+                            Modifier
                         },
                         color = ImColors.text,
                         fontSize = 15.sp
@@ -3537,6 +3685,16 @@ fun ChatThreadScreen(
     ChatThreadDialogsUi()
 }
 
+/**
+ * 聊天里的「卡片类」消息（文件、文件包、广场分享、小程序、位置、投票、接龙、搜索卡片、
+ * 聊天记录、小刀出价）不再套聊天气泡，统一成微信那种白底、大圆角、细描边的独立卡片。
+ * 发消息的人是谁都用同一套底色，避免自己的卡片变成整块绿色。
+ */
+private fun Modifier.chatCardSurface(): Modifier = this
+    .clip(RoundedCornerShape(14.dp))
+    .background(ImColors.surface)
+    .border(0.5.dp, ImColors.hairline, RoundedCornerShape(14.dp))
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MessageRow(
@@ -3598,6 +3756,7 @@ private fun MessageRow(
     onAiInspect: (String) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
+    val bubbleMaxWidth = (LocalConfiguration.current.screenWidthDp * 0.70f).dp
     var menuOpen by remember { mutableStateOf(false) }
     val canPin = conversation != null &&
         conversation.type != "single" &&
@@ -3659,9 +3818,9 @@ private fun MessageRow(
             .let { if (selectMode) it.clickable { onToggleSelect() } else it }
             .padding(
                 top = if (mergeWithPrev) {
-                    2.dp
-                } else {
                     0.dp
+                } else {
+                    2.dp
                 }
             ),
         horizontalArrangement = if (fromMe) Arrangement.End else Arrangement.Start,
@@ -3683,7 +3842,7 @@ private fun MessageRow(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable(onClick = onOpenCompanion)
+                            .clickable(onClickLabel = "查看小助手", onClick = onOpenCompanion)
                     ) {
                         CompanionAvatar(
                             stage = botStage,
@@ -3699,6 +3858,7 @@ private fun MessageRow(
                         size = 40.dp,
                         avatarUrl = message.senderAvatarUrl,
                         modifier = Modifier.combinedClickable(
+                            onClickLabel = "查看机器人",
                             onClick = { onOpenBotWorld(message.fromUid) },
                             onLongClick = { menuOpen = true },
                             onDoubleClick = { onNudge() }
@@ -3723,6 +3883,7 @@ private fun MessageRow(
                         modifier = Modifier
                             .graphicsLayer { rotationZ = avatarRot.value }
                             .combinedClickable(
+                                onClickLabel = "查看资料",
                                 onClick = { onClickAvatar(message) },
                                 onLongClick = { onLongClickAvatar(message) },
                                 onDoubleClick = {
@@ -3740,7 +3901,7 @@ private fun MessageRow(
             modifier = if (richBot && message.cards.isNotEmpty()) {
                 Modifier.weight(1f)
             } else {
-                Modifier.widthIn(max = 268.dp)
+                Modifier.widthIn(max = bubbleMaxWidth)
             }
         ) {
             if (!fromMe && !mergeWithPrev && conversation?.isGroup == true && !isBot) {
@@ -3891,9 +4052,7 @@ private fun MessageRow(
                     Column(
                         modifier = Modifier
                             .widthIn(min = 210.dp, max = 264.dp)
-                            .clip(activeBubbleShape)
-                            .background(activeBubbleBg)
-                            .then(activeBubbleBorderMod)
+                            .chatCardSurface()
                             .combinedClickable(
                                 onClick = { onOpenFileBundle(bundle) },
                                 onLongClick = { menuOpen = true }
@@ -3958,11 +4117,15 @@ private fun MessageRow(
                     )
                     Column(
                         modifier = Modifier
-                            .clip(activeBubbleShape)
-                            .background(activeBubbleBg)
-                            .then(activeBubbleBorderMod)
+                            .chatCardSurface()
                             .combinedClickable(
-                                onClick = { if (message.imageUrl.isNotBlank()) onOpenFile(message) },
+                                onClick = {
+                                    if (message.imageUrl.isNotBlank()) {
+                                        onOpenFile(message)
+                                    } else {
+                                        AuraTip.show("文件还在上传或已失效")
+                                    }
+                                },
                                 onLongClick = { menuOpen = true }
                             )
                             .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -4006,9 +4169,7 @@ private fun MessageRow(
                 } else if (message.kind == "location") {
                     Column(
                         modifier = Modifier
-                            .clip(activeBubbleShape)
-                            .background(activeBubbleBg)
-                            .then(activeBubbleBorderMod)
+                            .chatCardSurface()
                             .combinedClickable(
                                 onClick = { onOpenLocation(message) },
                                 onLongClick = { menuOpen = true }
@@ -4048,12 +4209,14 @@ private fun MessageRow(
                     Column(
                         modifier = Modifier
                             .width(224.dp)
-                            .clip(activeBubbleShape)
-                            .background(activeBubbleBg)
-                            .then(activeBubbleBorderMod)
+                            .chatCardSurface()
                             .combinedClickable(
                                 onClick = {
-                                    if (card.appId > 0L) onOpenMiniAppById(card.appId)
+                                    if (card.appId > 0L) {
+                                        onOpenMiniAppById(card.appId)
+                                    } else {
+                                        AuraTip.show("这个小程序已失效或尚未同步")
+                                    }
                                 },
                                 onLongClick = { menuOpen = true }
                             )
@@ -4112,10 +4275,8 @@ private fun MessageRow(
                     val card = message.postCard ?: SocialPostCard(text = message.text)
                     Column(
                         modifier = Modifier
-                            .widthIn(min = 210.dp, max = 264.dp)
-                            .clip(activeBubbleShape)
-                            .background(activeBubbleBg)
-                            .then(activeBubbleBorderMod)
+                            .widthIn(min = 224.dp, max = 280.dp)
+                            .chatCardSurface()
                             .combinedClickable(
                                 onClick = {
                                     if (card.postId.isNotBlank()) onOpenPostCard(card.postId)
@@ -4213,9 +4374,7 @@ private fun MessageRow(
                     Column(
                         modifier = Modifier
                             .widthIn(min = 224.dp, max = 276.dp)
-                            .clip(activeBubbleShape)
-                            .background(activeBubbleBg)
-                            .then(activeBubbleBorderMod)
+                            .chatCardSurface()
                             .combinedClickable(
                                 onClick = {},
                                 onLongClick = { menuOpen = true }
@@ -4316,9 +4475,7 @@ private fun MessageRow(
                     Column(
                         modifier = Modifier
                             .widthIn(min = 224.dp, max = 276.dp)
-                            .clip(activeBubbleShape)
-                            .background(activeBubbleBg)
-                            .then(activeBubbleBorderMod)
+                            .chatCardSurface()
                             .combinedClickable(
                                 onClick = { onJoinChain(message) },
                                 onLongClick = { menuOpen = true }
@@ -4408,9 +4565,7 @@ private fun MessageRow(
                     Column(
                         modifier = Modifier
                             .widthIn(min = 224.dp, max = 276.dp)
-                            .clip(activeBubbleShape)
-                            .background(activeBubbleBg)
-                            .then(activeBubbleBorderMod)
+                            .chatCardSurface()
                             .combinedClickable(
                                 onClick = {},
                                 onLongClick = { menuOpen = true }
@@ -4504,9 +4659,7 @@ private fun MessageRow(
                     Column(
                         modifier = Modifier
                             .widthIn(min = 210.dp, max = 264.dp)
-                            .clip(activeBubbleShape)
-                            .background(activeBubbleBg)
-                            .then(activeBubbleBorderMod)
+                            .chatCardSurface()
                             .combinedClickable(
                                 onClick = { onOpenBundle(bundle) },
                                 onLongClick = { menuOpen = true }
@@ -4542,10 +4695,8 @@ private fun MessageRow(
                     val offer = message.offer
                     Column(
                         modifier = Modifier
-                            .widthIn(min = 220.dp, max = 268.dp)
-                            .clip(activeBubbleShape)
-                            .background(activeBubbleBg)
-                            .then(activeBubbleBorderMod)
+                            .widthIn(min = 220.dp, max = bubbleMaxWidth)
+                            .chatCardSurface()
                             .combinedClickable(
                                 onClick = {},
                                 onLongClick = { menuOpen = true }
@@ -4556,7 +4707,7 @@ private fun MessageRow(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "🏷️ 闲置小刀出价",
-                                color = Color(0xFFC76414),
+                                color = ImColors.iconOrange,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f)
@@ -4581,9 +4732,9 @@ private fun MessageRow(
                                         else -> "待回应"
                                     },
                                     color = when (st) {
-                                        "accepted" -> Color(0xFF078A53)
+                                        "accepted" -> ImColors.greenText
                                         "rejected" -> ImColors.textMuted
-                                        else -> Color(0xFFC76414)
+                                        else -> ImColors.iconOrange
                                     },
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
@@ -4605,7 +4756,7 @@ private fun MessageRow(
                             ) {
                                 Text(
                                     text = formatPriceCents(offer.offerPriceCents),
-                                    color = Color(0xFFF0525A),
+                                    color = ImColors.iconRed,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
@@ -4642,7 +4793,7 @@ private fun MessageRow(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(Color(0xFF0EAD69))
+                                            .background(ImColors.green)
                                             .clickable { onRespondOffer(message, "accepted", true) }
                                             .padding(vertical = 7.dp),
                                         contentAlignment = Alignment.Center
@@ -4746,6 +4897,12 @@ private fun MessageRow(
                                                         ) {
                                                             append(m.value)
                                                         }
+                                                        addStringAnnotation(
+                                                            tag = "URL",
+                                                            annotation = m.value,
+                                                            start = m.range.first,
+                                                            end = m.range.last + 1
+                                                        )
                                                         cursor = m.range.last + 1
                                                     }
                                                 if (cursor < src.length) append(src.substring(cursor))
@@ -4754,10 +4911,20 @@ private fun MessageRow(
                                         if (isBot) {
                                             MarkdownText(text = message.text, color = textColor)
                                         } else {
-                                            Text(text = annotated, color = textColor, fontSize = 16.sp)
+                                            ClickableText(
+                                                text = annotated,
+                                                style = TextStyle(color = textColor, fontSize = 16.sp),
+                                                onClick = { offset ->
+                                                    annotated.getStringAnnotations(
+                                                        tag = "URL",
+                                                        start = offset,
+                                                        end = offset
+                                                    ).firstOrNull()?.let { onOpenUrl(it.item) }
+                                                }
+                                            )
                                         }
                                         Spacer(Modifier.height(6.dp))
-                                        urls.take(2).forEach { url ->
+                                        urls.forEach { url ->
                                             val host = remember(url) {
                                                 runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
                                                     .ifBlank { url.take(28) }
@@ -4948,7 +5115,7 @@ private fun MessageRow(
                                         RoundedCornerShape(12.dp)
                                     )
                                     .bouncyClickable { onReact(emoji) }
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(emoji, fontSize = 12.sp)
@@ -4970,9 +5137,10 @@ private fun MessageRow(
                     color = ImColors.iconRed,
                     fontSize = 11.sp,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable(onClick = onRetry)
-                        .padding(horizontal = 8.dp, vertical = 15.dp)
+                        .heightIn(min = 32.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             } else if (fromMe && message.sendState == "sending") {
                 Text(
@@ -4982,7 +5150,7 @@ private fun MessageRow(
                         "发送中…"
                     },
                     color = ImColors.textMuted,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     modifier = Modifier.padding(top = 3.dp, end = 2.dp)
                 )
             } else if (fromMe && conversation?.type == "single") {
@@ -4990,7 +5158,7 @@ private fun MessageRow(
                 Text(
                     text = if (readByPeer) "已读" else "未读",
                     color = if (readByPeer) ImColors.textMuted else ImColors.link,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     modifier = Modifier.padding(top = 3.dp, end = 2.dp)
                 )
             } else if (fromMe && conversation?.type == "group") {
@@ -5012,11 +5180,11 @@ private fun MessageRow(
                 Text(
                     text = label,
                     color = if (readCount > 0) ImColors.textMuted else ImColors.link,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
                         .clickable { onShowReadDetail(message) }
-                        .padding(top = 3.dp, start = 2.dp, end = 2.dp)
+                        .padding(vertical = 3.dp, horizontal = 4.dp)
                 )
             }
         }
