@@ -56,9 +56,12 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
@@ -76,6 +79,7 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Palette
@@ -89,6 +93,7 @@ import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
@@ -96,6 +101,7 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.SystemUpdateAlt
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -154,6 +160,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.pocketagent.app.data.model.CardItem
 import com.pocketagent.app.data.model.CardPayload
 import com.pocketagent.app.data.model.CardStat
+import com.pocketagent.app.data.social.SocialClub
 import com.pocketagent.app.data.social.SocialComment
 import com.pocketagent.app.data.social.SocialCommentThread
 import com.pocketagent.app.data.social.SocialConfig
@@ -185,6 +192,9 @@ import com.pocketagent.app.ui.aura.AuraPullStylePicker
 import com.pocketagent.app.ui.aura.rememberAuraPullStyle
 import com.pocketagent.app.ui.aura.saveAuraPullStyle
 import com.pocketagent.app.ui.aura.AuraGlassStore
+import com.pocketagent.app.ui.aura.ProfileStyleStore
+import com.pocketagent.app.ui.aura.ProfileUiStyle
+import com.pocketagent.app.ui.aura.AuraExpandPersonProfilePane
 import com.pocketagent.app.ui.aura.AuraPullRefresh
 import com.pocketagent.app.ui.components.AiThinkingPill
 import com.pocketagent.app.ui.theme.LocalUiStyle
@@ -192,7 +202,6 @@ import com.pocketagent.app.ui.theme.UiStyleStore
 import com.pocketagent.app.ui.components.ImAvatar
 import com.pocketagent.app.ui.components.AuraTip
 import com.pocketagent.app.ui.components.ImColors
-import com.pocketagent.app.ui.components.LikeHeartBurstButton
 import com.pocketagent.app.ui.components.MarkdownText
 import com.pocketagent.app.ui.components.RichCard
 import com.pocketagent.app.ui.components.imAvatarBrushColors
@@ -232,7 +241,7 @@ sealed interface ImRoute {
     @Serializable
     data class OmniSearch(val initialQuery: String = "") : ImRoute
     @Serializable
-    data class Topic(val tag: String) : ImRoute
+    data class Topic(val tag: String, val scope: String = "") : ImRoute
     @Serializable
     data class PostDetail(val post: SocialPost) : ImRoute
     @Serializable
@@ -244,12 +253,26 @@ sealed interface ImRoute {
         val initialText: String = "",
         val initialCard: CardPayload? = null,
         val draftId: String = "",
-        val initialDraft: SocialPostDraft? = null
+        val initialDraft: SocialPostDraft? = null,
+        /** school = 本校广场；public = 公共广场。 */
+        val initialVisibility: String = "school"
     ) : ImRoute
     @Serializable
     data object EditProfile : ImRoute
     @Serializable
     data object SchoolBind : ImRoute
+    @Serializable
+    data object IdentityVerify : ImRoute
+    @Serializable
+    data object SchoolForum : ImRoute
+    @Serializable
+    data object CircleSquare : ImRoute
+    /** 跨校小组列表（白底极简三段列表）。 */
+    @Serializable
+    data object GroupSquare : ImRoute
+    /** 小组详情（头部统计 + 四 tab + 双列瀑布流）。 */
+    @Serializable
+    data class GroupDetail(val club: SocialClub) : ImRoute
     @Serializable
     data object Schedule : ImRoute
     @Serializable
@@ -310,9 +333,6 @@ sealed interface ImRoute {
     data object Settings : ImRoute
     @Serializable
     data object RemoteControl : ImRoute
-    /** 新增的 QQ 式四栏社交界面（独立令牌，不改动原有界面）。 */
-    @Serializable
-    data object QqHome : ImRoute
     @Serializable
     data object Bots : ImRoute
     @Serializable
@@ -359,12 +379,6 @@ sealed interface ImRoute {
     data object ProfileCollections : ImRoute
     @Serializable
     data object Notifications : ImRoute
-    /** 「头像展开成封面」资料页演示（临时预览入口，确认替换哪个页面后删掉）。 */
-    @Serializable
-    data object ExpandCoverDemo : ImRoute
-    /** Muse AI 聊天页（按参考图复刻）。 */
-    @Serializable
-    data object MuseChat : ImRoute
 }
 
 private data class ComposerPendingUpload(
@@ -1216,8 +1230,48 @@ internal fun PersonProfilePage(
     onOpenChatWithPrefill: (String) -> Unit = {},
     onSubmitAsk: (String, String) -> Unit = { _, _ -> },
     onSendPawprint: (SocialProfile) -> Unit = {},
-    onSetPermission: (Boolean, Boolean) -> Unit = { _, _ -> }
+    onSetPermission: (Boolean, Boolean) -> Unit = { _, _ -> },
+    onEditProfile: () -> Unit = {},
+    onOpenMyPosts: () -> Unit = {},
+    onOpenMyFavorites: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
+    // 聊天头像 / 作者头像进入的个人主页：按设置切换「经典」与「展开封面」两种样式。
+    val profileStyleContext = LocalContext.current
+    val profileStyle by ProfileStyleStore.style.collectAsState()
+    LaunchedEffect(Unit) { ProfileStyleStore.init(profileStyleContext) }
+    if (profileStyle == ProfileUiStyle.EXPAND_COVER) {
+        AuraExpandPersonProfilePane(
+            profile = profile,
+            isFriend = isFriend,
+            isBlocked = isBlocked,
+            isSelf = isSelf,
+            onBack = onBack,
+            onSendMessage = onSendMessage,
+            onAddFriend = onAddFriend,
+            onDeleteFriend = onDeleteFriend,
+            onSetRemark = onSetRemark,
+            onLoadPosts = onLoadPosts,
+            onOpenPost = onOpenPost,
+            onToggleBlock = onToggleBlock,
+            onReportUser = onReportUser,
+            isStarred = isStarred,
+            onToggleStar = onToggleStar,
+            onLoadMutual = onLoadMutual,
+            onLoadFollowStats = onLoadFollowStats,
+            onToggleFollow = onToggleFollow,
+            onGenerateIcebreakers = onGenerateIcebreakers,
+            onOpenChatWithPrefill = onOpenChatWithPrefill,
+            onSubmitAsk = onSubmitAsk,
+            onSendPawprint = onSendPawprint,
+            onSetPermission = onSetPermission,
+            onEditProfile = onEditProfile,
+            onOpenMyPosts = onOpenMyPosts,
+            onOpenMyFavorites = onOpenMyFavorites,
+            onOpenSettings = onOpenSettings
+        )
+        return
+    }
     val clipboard = LocalClipboardManager.current
     var showIcebreaker by remember { mutableStateOf(false) }
     var loadingIce by remember { mutableStateOf(false) }
@@ -1523,9 +1577,12 @@ internal fun PersonProfilePage(
                 }
                 if (isFriend && !isSelf) {
                     ImDivider()
-                    ImCell(title = "删除好友", danger = true, chevron = false) {
-                        confirmDelete = true
-                    }
+                    ImCell(
+                        title = "删除好友",
+                        danger = true,
+                        chevron = false,
+                        onClick = { confirmDelete = true }
+                    )
                 }
             }
 
@@ -1645,6 +1702,26 @@ internal fun PersonProfilePage(
                         if (index != userPosts.lastIndex) ImDivider(start = 16)
                     }
                 }
+            }
+            Spacer(Modifier.height(16.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(ImColors.surface)
+                    .border(0.8.dp, ImColors.hairline, RoundedCornerShape(6.dp))
+                    .clickable {
+                        ProfileStyleStore.set(profileStyleContext, ProfileUiStyle.EXPAND_COVER)
+                    }
+                    .padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "切换到展开封面主页",
+                    color = ImColors.textSub,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
             Spacer(Modifier.height(20.dp))
         }
@@ -2301,6 +2378,7 @@ internal fun PostComposerPage(
     initialCard: CardPayload? = null,
     draftId: String = "",
     initialDraft: SocialPostDraft? = null,
+    initialVisibility: String = "school",
     uploading: Boolean = false,
     onBack: () -> Unit,
     onOpenSchool: () -> Unit = {},
@@ -2311,99 +2389,146 @@ internal fun PostComposerPage(
     onSaveDraft: ((SocialPostDraft, String) -> Unit)? = null,
     onPublish: (SocialPostDraft, () -> Unit) -> Unit
 ) {
-    var text by remember(existing?.id, initialText) {
-        mutableStateOf(existing?.text ?: initialText)
+    val state = remember(
+        existing?.id,
+        draftId,
+        me?.uid,
+        me?.schoolId,
+        initialText,
+        initialCard,
+        initialTag,
+        initialVisibility
+    ) {
+        PostComposerState(
+            title = title,
+            hint = hint,
+            me = me,
+            existing = existing,
+            initialTag = initialTag,
+            initialText = initialText,
+            initialCard = initialCard,
+            initialVisibility = initialVisibility
+        )
     }
-    val images = remember(existing?.id) {
-        mutableStateListOf<String>().apply { addAll(existing?.images.orEmpty()) }
-    }
-    val videos = remember(existing?.id) {
-        mutableStateListOf<String>().apply { addAll(existing?.videos.orEmpty()) }
-    }
-    val cards = remember(existing?.id, initialCard) {
-        mutableStateListOf<CardPayload>().apply {
-            addAll(existing?.cards.orEmpty())
-            if (existing == null && initialCard != null && none { it.title == initialCard.title && it.type == initialCard.type }) {
-                add(initialCard)
-            }
+    state.Content(
+        uploading = uploading,
+        draftId = draftId,
+        initialDraft = initialDraft,
+        onBack = onBack,
+        onOpenSchool = onOpenSchool,
+        onUploadMedia = onUploadMedia,
+        onPolish = onPolish,
+        onRewriteStyles = onRewriteStyles,
+        onAiGenerateCard = onAiGenerateCard,
+        onSaveDraft = onSaveDraft,
+        onPublish = onPublish
+    )
+}
+
+/**
+ * 发帖页状态集中放在类里：50 多个 remember 局部变量会让单个 composable 的寄存器数
+ * 逼近 ART 校验器上限，线上出现过 VerifyError: copy-cat1。字段不占用方法寄存器。
+ */
+private class PostComposerState(
+    val title: String,
+    val hint: String,
+    val me: SocialProfile?,
+    val existing: SocialPost?,
+    initialTag: String,
+    initialText: String,
+    initialCard: CardPayload?,
+    initialVisibility: String
+) {
+    var text by mutableStateOf(existing?.text ?: initialText)
+    val images = mutableStateListOf<String>().apply { addAll(existing?.images.orEmpty()) }
+    val videos = mutableStateListOf<String>().apply { addAll(existing?.videos.orEmpty()) }
+    val cards = mutableStateListOf<CardPayload>().apply {
+        addAll(existing?.cards.orEmpty())
+        if (existing == null && initialCard != null && none { it.title == initialCard.title && it.type == initialCard.type }) {
+            add(initialCard)
         }
     }
-    var category by remember(existing?.id) {
-        mutableStateOf(existing?.category ?: SocialConfig.POST_CATEGORIES.first())
-    }
-    val tags = remember(existing?.id, initialTag) {
-        mutableStateListOf<String>().apply {
-            addAll(existing?.tags.orEmpty())
-            val cleanInit = initialTag.trim()
-            if (existing == null && cleanInit.isNotBlank() && cleanInit !in this) {
-                add(cleanInit)
-            }
+    var category by mutableStateOf(existing?.category ?: SocialConfig.POST_CATEGORIES.first())
+    // 发布归属：本校 / 公共广场。编辑时沿用原帖，避免编辑时误把本校帖搬到公共池。
+    var visibility by mutableStateOf(
+        run {
+            val preferred = existing?.visibility?.takeIf { it == "public" || it == "school" }
+                ?: initialVisibility.takeIf { it == "public" || it == "school" }
+                ?: "school"
+            if (existing == null && me?.schoolId.isNullOrBlank()) "public" else preferred
+        }
+    )
+    val tags = mutableStateListOf<String>().apply {
+        addAll(existing?.tags.orEmpty())
+        val cleanInit = initialTag.trim()
+        if (existing == null && cleanInit.isNotBlank() && cleanInit !in this) {
+            add(cleanInit)
         }
     }
-    var showCategoryPicker by remember { mutableStateOf(false) }
-    var showTagPicker by remember { mutableStateOf(false) }
-    var showProductEditor by remember { mutableStateOf(false) }
-    var showActivityEditor by remember { mutableStateOf(false) }
-    var showCardCreator by remember { mutableStateOf(false) }
-    var editingCardIndex by remember { mutableStateOf<Int?>(null) }
-    var activeModuleDialog by remember { mutableStateOf<String?>(null) }
-    var showDraftRestoredBanner by remember { mutableStateOf(false) }
-    var confirmExitDraft by remember { mutableStateOf(false) }
+    var showCategoryPicker by mutableStateOf(false)
+    var showVisibilityPicker by mutableStateOf(false)
+    var showTagPicker by mutableStateOf(false)
+    var showProductEditor by mutableStateOf(false)
+    var showActivityEditor by mutableStateOf(false)
+    var showCardCreator by mutableStateOf(false)
+    var editingCardIndex by mutableStateOf<Int?>(null)
+    var activeModuleDialog by mutableStateOf<String?>(null)
+    var showDraftRestoredBanner by mutableStateOf(false)
+    var confirmExitDraft by mutableStateOf(false)
+    var anonymous by mutableStateOf(existing?.anonymous ?: false)
+    var lostFound by mutableStateOf(existing?.lostFound)
+    var errand by mutableStateOf(existing?.errand)
+    var courseReview by mutableStateOf(existing?.courseReview)
+    var carpool by mutableStateOf(existing?.carpool)
+    var foodReview by mutableStateOf(existing?.foodReview)
+    var wanted by mutableStateOf(existing?.wanted)
+    var withProduct by mutableStateOf(existing?.product != null)
+    var withActivity by mutableStateOf(existing?.activity != null)
+    var activityTitle by mutableStateOf(existing?.activity?.title.orEmpty())
+    var activityTime by mutableStateOf(existing?.activity?.timeText.orEmpty())
+    var activityStartAt by mutableLongStateOf(existing?.activity?.startAt ?: 0L)
+    var activityPlace by mutableStateOf(existing?.activity?.place.orEmpty())
+    var activityMax by mutableStateOf((existing?.activity?.maxMembers ?: 4).toString())
+    var productTitle by mutableStateOf(existing?.product?.title.orEmpty())
+    var productPrice by mutableStateOf(existing?.product?.let { yuanText(it.priceCents) }.orEmpty())
+    var productCampus by mutableStateOf(existing?.product?.campus.orEmpty())
+    var productCategory by mutableStateOf(
+        existing?.product?.category ?: SocialConfig.MARKET_CATEGORIES.first()
+    )
+    var productCondition by mutableStateOf(
+        existing?.product?.condition ?: SocialConfig.MARKET_CONDITIONS[2]
+    )
+    var allowComments by mutableStateOf(existing?.allowComments ?: true)
+    var publishAt by mutableLongStateOf(existing?.publishAt ?: 0L)
+    var commentToChat by mutableStateOf(existing?.commentToChat ?: false)
+    var syncToProfile by mutableStateOf(existing?.syncToProfile ?: true)
+    var polishing by mutableStateOf(false)
+    var showStyleDialog by mutableStateOf(false)
+    var rewritingStyles by mutableStateOf(false)
+    var styleOptions by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    var uploadHint by mutableStateOf("")
+    val pendingUploads = mutableStateListOf<ComposerPendingUpload>()
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    fun Content(
+        uploading: Boolean,
+        draftId: String,
+        initialDraft: SocialPostDraft?,
+        onBack: () -> Unit,
+        onOpenSchool: () -> Unit,
+        onUploadMedia: (Uri, String, (String?) -> Unit) -> Unit,
+        onPolish: ((String, (String?) -> Unit) -> Unit)?,
+        onRewriteStyles: ((String, (List<Pair<String, String>>) -> Unit) -> Unit)?,
+        onAiGenerateCard: ((String, (CardPayload?, String?) -> Unit) -> Unit)?,
+        onSaveDraft: ((SocialPostDraft, String) -> Unit)?,
+        onPublish: (SocialPostDraft, () -> Unit) -> Unit
+    ) {
     val context = LocalContext.current
     val draftJson = remember { Json { ignoreUnknownKeys = true; encodeDefaults = true } }
     val draftKey = "draft_${me?.uid.orEmpty()}"
     val draftPrefs = remember(context) {
         context.getSharedPreferences("social_post_drafts", Context.MODE_PRIVATE)
-    }
-    var anonymous by remember(existing?.id) { mutableStateOf(existing?.anonymous ?: false) }
-    var lostFound by remember(existing?.id) { mutableStateOf(existing?.lostFound) }
-    var errand by remember(existing?.id) { mutableStateOf(existing?.errand) }
-    var courseReview by remember(existing?.id) { mutableStateOf(existing?.courseReview) }
-    var carpool by remember(existing?.id) { mutableStateOf(existing?.carpool) }
-    var foodReview by remember(existing?.id) { mutableStateOf(existing?.foodReview) }
-    var wanted by remember(existing?.id) { mutableStateOf(existing?.wanted) }
-
-    var withProduct by remember(existing?.id) { mutableStateOf(existing?.product != null) }
-    var withActivity by remember(existing?.id) { mutableStateOf(existing?.activity != null) }
-    var activityTitle by remember(existing?.id) { mutableStateOf(existing?.activity?.title.orEmpty()) }
-    var activityTime by remember(existing?.id) { mutableStateOf(existing?.activity?.timeText.orEmpty()) }
-    var activityStartAt by remember(existing?.id) { mutableLongStateOf(existing?.activity?.startAt ?: 0L) }
-    var activityPlace by remember(existing?.id) { mutableStateOf(existing?.activity?.place.orEmpty()) }
-    var activityMax by remember(existing?.id) { mutableStateOf((existing?.activity?.maxMembers ?: 4).toString()) }
-    var productTitle by remember(existing?.id) {
-        mutableStateOf(existing?.product?.title.orEmpty())
-    }
-    var productPrice by remember(existing?.id) {
-        mutableStateOf(existing?.product?.let { yuanText(it.priceCents) }.orEmpty())
-    }
-    var productCampus by remember(existing?.id) {
-        mutableStateOf(existing?.product?.campus.orEmpty())
-    }
-    var productCategory by remember(existing?.id) {
-        mutableStateOf(existing?.product?.category ?: SocialConfig.MARKET_CATEGORIES.first())
-    }
-    var productCondition by remember(existing?.id) {
-        mutableStateOf(existing?.product?.condition ?: SocialConfig.MARKET_CONDITIONS[2])
-    }
-    var allowComments by remember(existing?.id) {
-        mutableStateOf(existing?.allowComments ?: true)
-    }
-    var publishAt by remember(existing?.id) {
-        mutableLongStateOf(existing?.publishAt ?: 0L)
-    }
-    var commentToChat by remember(existing?.id) {
-        mutableStateOf(existing?.commentToChat ?: false)
-    }
-    var syncToProfile by remember(existing?.id) {
-        mutableStateOf(existing?.syncToProfile ?: true)
-    }
-    var polishing by remember { mutableStateOf(false) }
-    var showStyleDialog by remember { mutableStateOf(false) }
-    var rewritingStyles by remember { mutableStateOf(false) }
-    var styleOptions by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var uploadHint by remember { mutableStateOf("") }
-    val pendingUploads = remember(existing?.id) {
-        mutableStateListOf<ComposerPendingUpload>()
     }
 
     fun beginUpload(uri: Uri, kind: String) {
@@ -2441,14 +2566,17 @@ internal fun PostComposerPage(
     val productPriceCents = parseYuanPrice(productPrice)
     val schoolBound = !me?.schoolId.isNullOrBlank()
     val productReady = !withProduct ||
-        (schoolBound && productTitle.isNotBlank() && productPriceCents != null)
+        (visibility == "school" && schoolBound &&
+            productTitle.isNotBlank() && productPriceCents != null)
     val activityReady = !withActivity || activityTitle.isNotBlank()
     val hasContent = text.isNotBlank() || images.isNotEmpty() || videos.isNotEmpty() ||
         cards.isNotEmpty() || (withProduct && productTitle.isNotBlank()) ||
         (withActivity && activityTitle.isNotBlank()) ||
         lostFound != null || errand != null || courseReview != null ||
         carpool != null || foodReview != null || wanted != null
-    val canPost = hasContent && productReady && activityReady
+    // 本校帖必须已绑定学校；公共帖不限制学校，但永远不能挂商品。
+    val schoolReady = visibility == "public" || schoolBound
+    val canPost = hasContent && productReady && activityReady && schoolReady
     val busy = uploading || polishing || pendingUploads.isNotEmpty()
 
     fun buildCurrentDraft(): SocialPostDraft = SocialPostDraft(
@@ -2458,7 +2586,7 @@ internal fun PostComposerPage(
         cards = cards.toList(),
         category = category,
         tags = tags.toList(),
-        product = if (withProduct && productPriceCents != null) {
+        product = if (visibility == "school" && withProduct && productPriceCents != null) {
             SocialPostProduct(
                 title = productTitle.trim(),
                 priceCents = productPriceCents,
@@ -2486,6 +2614,7 @@ internal fun PostComposerPage(
         wanted = wanted,
         anonymous = anonymous,
         campus = me?.campus.orEmpty(),
+        visibility = visibility,
         publishAt = publishAt,
         allowComments = allowComments,
         commentToChat = if (anonymous || !allowComments) false else commentToChat,
@@ -2569,6 +2698,11 @@ internal fun PostComposerPage(
         foodReview = draft.foodReview
         wanted = draft.wanted
         anonymous = draft.anonymous
+        visibility = when {
+            me?.schoolId.isNullOrBlank() -> "public"
+            draft.visibility == "public" -> "public"
+            else -> "school"
+        }
         publishAt = draft.publishAt
         allowComments = draft.allowComments
         commentToChat = draft.commentToChat
@@ -2828,6 +2962,7 @@ internal fun PostComposerPage(
                     }
                 }
 
+                ComposerSection {
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2936,7 +3071,9 @@ internal fun PostComposerPage(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                 }
+                }
 
+                ComposerSection {
                 Text(
                     text = "补充信息",
                     color = SquareColors.muted,
@@ -2951,6 +3088,28 @@ internal fun PostComposerPage(
                     modifier = Modifier.padding(top = 0.dp)
                 )
 
+                PostComposerAttributeRow(
+                    label = "发布到",
+                    onClick = { showVisibilityPicker = true }
+                ) {
+                    if (visibility == "public") {
+                        ComposerValueTag(text = "公共广场 · 所有学校可见", highlight = true)
+                    } else {
+                        ComposerValueTag(
+                            text = if (schoolBound) {
+                                "本校 · ${me?.schoolName.orEmpty().ifBlank { "我的学校" }}"
+                            } else {
+                                "本校（需先绑定学校）"
+                            },
+                            highlight = true
+                        )
+                    }
+                }
+                HorizontalDivider(
+                    color = ImColors.hairline,
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
                 PostComposerAttributeRow(
                     label = "分类",
                     onClick = { showCategoryPicker = true }
@@ -2987,13 +3146,33 @@ internal fun PostComposerPage(
                 PostComposerAttributeRow(
                     label = "商品",
                     onClick = {
-                        if (schoolBound) showProductEditor = true else onOpenSchool()
+                        when {
+                            visibility == "public" ->
+                                run {
+                                    uploadHint = "公共广场不支持商品，请先切换到本校广场"
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "公共广场不支持商品，请先切换到本校广场",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            schoolBound -> showProductEditor = true
+                            else -> onOpenSchool()
+                        }
                     }
                 ) {
                     if (!withProduct) {
                         Text(
-                            if (schoolBound) "添加商品信息（可选）" else "绑定学校后可添加商品",
-                            color = if (schoolBound) ImColors.textMuted else ImColors.iconRed,
+                            when {
+                                visibility == "public" -> "公共广场不支持商品"
+                                schoolBound -> "添加商品信息（可选）"
+                                else -> "绑定学校后可添加商品"
+                            },
+                            color = if (visibility == "public" || !schoolBound) {
+                                ImColors.iconRed
+                            } else {
+                                ImColors.textMuted
+                            },
                             fontSize = 13.sp
                         )
                     } else {
@@ -3001,7 +3180,7 @@ internal fun PostComposerPage(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFFFF4E9))
+                                .background(ImColors.greenSoft)
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -3234,12 +3413,14 @@ internal fun PostComposerPage(
                     )
                 }
                 Spacer(Modifier.height(24.dp))
+                }
             }
         PostComposerDock(
             imageEnabled = !busy && images.size < 9,
             videoEnabled = !busy && videos.size < 3,
             publishEnabled = canPost && !busy,
             schoolBound = schoolBound,
+            productEnabled = visibility == "school",
             onImage = { showImagePicker = true },
             onVideo = {
                 videoPicker.launch(
@@ -3248,20 +3429,61 @@ internal fun PostComposerPage(
             },
             onTag = { showTagPicker = true },
             onProduct = { showProductEditor = true },
+            onProductBlocked = {
+                uploadHint = "公共广场不支持商品，请先切换到本校广场"
+                android.widget.Toast.makeText(
+                    context,
+                    "公共广场不支持商品，请先切换到本校广场",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            },
             onOpenSchool = onOpenSchool,
             onPublish = publishDraft
         )
         }
     }
 
+    ComposerSection {
     if (showCategoryPicker) {
         PostCategoryPickerDialog(
             current = category,
+            categories = if (visibility == "public") {
+                SocialConfig.POST_CATEGORIES.filter { it != "闲置交易" }
+            } else {
+                SocialConfig.POST_CATEGORIES
+            },
             onSelect = { selected ->
                 category = selected
                 if (withProduct && selected == "校园动态") category = "闲置交易"
             },
             onDismiss = { showCategoryPicker = false }
+        )
+    }
+    if (showVisibilityPicker) {
+        PostVisibilityPickerDialog(
+            current = visibility,
+            schoolBound = schoolBound,
+            schoolName = me?.schoolName.orEmpty(),
+            onSelect = { target ->
+                if (target == "school" && !schoolBound) {
+                    showVisibilityPicker = false
+                    onOpenSchool()
+                } else {
+                    visibility = target
+                    if (target == "public") {
+                        if (withProduct) {
+                            withProduct = false
+                            productTitle = ""
+                            productPrice = ""
+                            productCampus = ""
+                            uploadHint = "已切换到公共广场，商品信息已移除（公共广场不支持交易）"
+                        }
+                        if (category == "闲置交易") category = "校园动态"
+                    }
+                    showVisibilityPicker = false
+                }
+            },
+            onDismiss = { showVisibilityPicker = false }
         )
     }
     if (showTagPicker) {
@@ -3436,6 +3658,18 @@ internal fun PostComposerPage(
             onDismiss = { confirmExitDraft = false }
         )
     }
+    }
+}
+}
+
+/**
+ * 透明分组：把一段 UI 编译进独立的 lambda 方法，降低单个 composable 的寄存器压力。
+ * 线上曾因 PostComposerPage 的 216 寄存器 × 16186 指令超过 ART 校验上限而
+ * VerifyError: copy-cat1，拆组后每个方法都远低于阈值。不产生任何布局节点。
+ */
+@Composable
+private fun ComposerSection(content: @Composable () -> Unit) {
+    content()
 }
 
 @Composable
@@ -3695,10 +3929,12 @@ private fun PostComposerDock(
     videoEnabled: Boolean,
     publishEnabled: Boolean,
     schoolBound: Boolean,
+    productEnabled: Boolean,
     onImage: () -> Unit,
     onVideo: () -> Unit,
     onTag: () -> Unit,
     onProduct: () -> Unit,
+    onProductBlocked: () -> Unit,
     onOpenSchool: () -> Unit,
     onPublish: () -> Unit
 ) {
@@ -3738,7 +3974,11 @@ private fun PostComposerDock(
                 label = "商品",
                 enabled = true,
                 onClick = {
-                    if (schoolBound) onProduct() else onOpenSchool()
+                    when {
+                        !productEnabled -> onProductBlocked()
+                        schoolBound -> onProduct()
+                        else -> onOpenSchool()
+                    }
                 }
             )
             Spacer(Modifier.weight(1f))
@@ -4015,6 +4255,7 @@ private fun ComposerValueTag(
 @Composable
 private fun PostCategoryPickerDialog(
     current: String,
+    categories: List<String>,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -4026,10 +4267,84 @@ private fun PostCategoryPickerDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SocialConfig.POST_CATEGORIES.forEach { item ->
+                categories.forEach { item ->
                     ComposerChip(item, current == item) {
                         onSelect(item)
                         onDismiss()
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭")
+            }
+        }
+    )
+}
+
+@Composable
+private fun PostVisibilityPickerDialog(
+    current: String,
+    schoolBound: Boolean,
+    schoolName: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("发布到") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(
+                    Triple(
+                        "school",
+                        "本校广场",
+                        if (schoolBound) {
+                            "${schoolName.ifBlank { "我的学校" }} · 仅同校同学可见"
+                        } else {
+                            "尚未绑定学校，绑定后才能发布"
+                        }
+                    ),
+                    Triple(
+                        "public",
+                        "公共广场",
+                        "所有学校的同学都能看到 · 独立内容池"
+                    )
+                ).forEach { (key, title, subtitle) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (current == key) SquareColors.brandSoft else SquareColors.bg
+                            )
+                            .clickable { onSelect(key) }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                color = if (current == key) SquareColors.brandDeep else SquareColors.ink,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = subtitle,
+                                color = SquareColors.muted,
+                                fontSize = 11.sp
+                            )
+                        }
+                        if (current == key) {
+                            Icon(
+                                Icons.Outlined.Check,
+                                contentDescription = null,
+                                tint = SquareColors.brandDeep,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -4368,6 +4683,9 @@ private fun SocialPostCardPreview(card: CardPayload) {
 
 // ------------------------------------------------------------------ 帖子详情
 
+private enum class CommentSort { HOT, TIME }
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PostDetailPage(
     post: SocialPost,
@@ -4390,6 +4708,7 @@ internal fun PostDetailPage(
     onLoadMore: (Long, (List<SocialComment>, Boolean) -> Unit) -> Unit = { _, _ -> },
     onSend: (String, String?, Boolean, (String) -> Unit) -> Unit,
     onDeleteComment: (String, () -> Unit) -> Unit = { _, done -> done() },
+    onLikeComment: (String, (Boolean, Int) -> Unit, () -> Unit) -> Unit = { _, _, _ -> },
     onReportComment: (String, String) -> Unit = { _, _ -> },
     onReport: (String) -> Unit = {},
     onFeedback: (String) -> Unit = {},
@@ -4416,11 +4735,35 @@ internal fun PostDetailPage(
     var safetyReport by remember { mutableStateOf("") }
     var commentsHasMore by remember(post.id) { mutableStateOf(false) }
     var commentsLoadingMore by remember(post.id) { mutableStateOf(false) }
+    var commentSort by remember(post.id) { mutableStateOf(CommentSort.TIME) }
     val commentsListState = rememberLazyListState()
     var favorited by remember(post.id, post.favorited) { mutableStateOf(post.favorited) }
     val toggleFavorite: () -> Unit = {
         favorited = !favorited
         onToggleFavorite()
+    }
+    fun toggleCommentLike(comment: SocialComment) {
+        val index = comments.indexOfFirst { it.id == comment.id }
+        if (index < 0) return
+        val previous = comments[index]
+        val optimisticLiked = !previous.liked
+        comments[index] = previous.copy(
+            liked = optimisticLiked,
+            likeCount = (previous.likeCount + if (optimisticLiked) 1 else -1).coerceAtLeast(0)
+        )
+        onLikeComment(
+            comment.id,
+            { liked, count ->
+                val nextIndex = comments.indexOfFirst { it.id == comment.id }
+                if (nextIndex >= 0) {
+                    comments[nextIndex] = comments[nextIndex].copy(liked = liked, likeCount = count)
+                }
+            },
+            {
+                val nextIndex = comments.indexOfFirst { it.id == comment.id }
+                if (nextIndex >= 0) comments[nextIndex] = previous
+            }
+        )
     }
     val mine = post.mine ||
         (me != null && me.uid.isNotBlank() && post.author.uid == me.uid)
@@ -4438,7 +4781,17 @@ internal fun PostDetailPage(
     // 删除评论后 post.commentCount 是快照值，必须用本地覆盖值，否则数字不会跟着减。
     var commentCountOverride by remember(post.id) { mutableStateOf<Int?>(null) }
     val commentCount = commentCountOverride ?: maxOf(post.commentCount, comments.size)
-    val threads = buildCommentThreads(comments)
+    val baseThreads = buildCommentThreads(comments)
+    val threads = if (commentSort == CommentSort.HOT) {
+        baseThreads.sortedWith(
+            compareByDescending<SocialCommentThread> { it.root.accepted }
+                .thenByDescending { it.root.likeCount }
+                .thenByDescending { it.replies.size }
+                .thenByDescending { it.root.createdAt }
+        )
+    } else {
+        baseThreads
+    }
     // 触底自动加载更早的评论；底部那一行只作为失败后的手动重试入口。
     fun loadMoreComments() {
         if (commentsLoadingMore || !commentsHasMore) return
@@ -4483,12 +4836,8 @@ internal fun PostDetailPage(
     }
 
     ImPageScaffold(
-        title = "帖子详情",
-        subtitle = when {
-            post.product != null -> "校园集市 · 同学交易"
-            post.category.isNotBlank() -> "广场 · ${post.category}"
-            else -> "广场 · 同学动态"
-        },
+        title = "详情",
+        subtitle = null,
         onBack = onBack,
         topBarTint = coverTint,
         trailing = {
@@ -4623,244 +4972,396 @@ internal fun PostDetailPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(ImColors.surface)
-                            .padding(16.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable(enabled = !post.anonymous && post.author.uid.isNotBlank()) {
-                                onOpenPerson(post.author)
-                            }
-                        ) {
-                            SquareAvatar(
-                                text = post.author.nickName.ifBlank { "?" },
-                                seed = post.author.avatarSeed,
-                                size = 42.dp,
-                                avatarUrl = post.author.avatarUrl
-                            )
-                            Spacer(Modifier.width(9.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = post.author.nickName.ifBlank { "用户" },
-                                        color = SquareColors.ink,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    if (post.anonymous) {
-                                        Spacer(Modifier.width(6.dp))
-                                        PostMetaChip("🎭 匿名", highlight = false)
-                                    }
-                                    if (post.category.isNotBlank()) {
-                                        Spacer(Modifier.width(6.dp))
-                                        PostMetaChip(post.category, highlight = true)
-                                    }
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = squareTime(post.createdAt),
-                                        color = SquareColors.muted,
-                                        fontSize = 11.sp
-                                    )
-                                    val badge = if (post.anonymous) post.campus else post.author.campusBadge.ifBlank { post.campus }
-                                    if (badge.isNotBlank()) {
-                                        Spacer(Modifier.width(6.dp))
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.Top) {
+                                SquareAvatar(
+                                    text = post.author.nickName.ifBlank { "?" },
+                                    seed = post.author.avatarSeed,
+                                    size = 46.dp,
+                                    avatarUrl = post.author.avatarUrl,
+                                    modifier = Modifier.clickable(
+                                        enabled = !post.anonymous && post.author.uid.isNotBlank()
+                                    ) { onOpenPerson(post.author) }
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = "🎓 $badge",
-                                            color = SquareColors.brandDeep,
-                                            fontSize = 10.sp
+                                            text = post.author.nickName.ifBlank { "用户" },
+                                            color = SquareColors.sub,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
-                                    }
-                                    if (post.commentToChat) {
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = when {
-                                                mine -> "💬 评论后私聊"
-                                                hasCommented -> "✓ 已解锁私聊"
-                                                else -> "🔒 评论后私聊"
-                                            },
-                                            color = if (chatLocked) SquareColors.orangeDeep else SquareColors.brandDeep,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                    if (post.updatedAt > 0) {
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = "已编辑",
-                                            color = SquareColors.muted,
-                                            fontSize = 10.sp
-                                        )
-                                    }
-                                }
-                            }
-                            if (!mine && !post.anonymous && post.author.uid.isNotBlank()) {
-                                Spacer(Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(if (chatLocked) SquareColors.orangeSoft else SquareColors.brandSoft)
-                                        .clickable { tryContactAuthor("") }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = if (chatLocked) "🔒 私聊" else "💬 私聊",
-                                        color = if (chatLocked) SquareColors.orangeDeep else SquareColors.brandDeep,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                        if (chatLockNotice && chatLocked) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "作者已开启「仅评论后允许私聊」，先在下方发表 1 条评论即可解锁私聊。",
-                                color = SquareColors.orangeDeep,
-                                fontSize = 12.sp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(SquareColors.orangeSoft)
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(11.dp))
-                        SocialPostContent(
-                            post = post,
-                            selfUid = me?.uid.orEmpty(),
-                            onToggleActivityJoin = onToggleActivityJoin,
-                            onCreateActivityGroup = onCreateActivityGroup,
-                            onClickTag = onClickTag,
-                            onModuleAction = onModuleAction,
-                            onContactAuthor = { msg -> tryContactAuthor(msg) },
-                            onSummarizeCourse = onSummarizeCourse,
-                            onAskFoodAi = onAskFoodAi
-                        )
-                        post.product?.let { product ->
-                            Spacer(Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (!mine) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (chatLocked) SquareColors.orange else SquareColors.brand)
-                                            .clickable {
-                                                tryContactAuthor("我对你发布的【${product.title} ${product.priceText}】感兴趣，还在吗？")
+                                        val badge = if (post.anonymous) post.campus
+                                        else post.author.campusBadge.ifBlank { post.campus }
+                                        if (badge.isNotBlank()) {
+                                            Spacer(Modifier.width(7.dp))
+                                            DetailAuthorBadge(text = badge)
+                                        }
+                                        if (!mine && !post.anonymous && post.author.uid.isNotBlank()) {
+                                            Spacer(Modifier.width(8.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .border(0.5.dp, SquareColors.line, RoundedCornerShape(16.dp))
+                                                    .clickable { tryContactAuthor("") }
+                                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Icon(
+                                                        if (chatLocked) Icons.Outlined.Lock
+                                                        else Icons.Outlined.ChatBubbleOutline,
+                                                        contentDescription = null,
+                                                        tint = SquareColors.sub,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(
+                                                        text = "私聊",
+                                                        color = SquareColors.sub,
+                                                        fontSize = 12.sp
+                                                    )
+                                                }
                                             }
-                                            .padding(vertical = 11.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
+                                        }
+                                    }
+                                    if (post.commentToChat || post.updatedAt > 0) {
+                                        Spacer(Modifier.height(3.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (post.commentToChat) {
+                                                Text(
+                                                    text = when {
+                                                        mine -> "评论后私聊"
+                                                        hasCommented -> "已解锁私聊"
+                                                        else -> "仅评论后私聊"
+                                                    },
+                                                    color = if (chatLocked) SquareColors.orangeDeep else SquareColors.muted,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                            if (post.updatedAt > 0) {
+                                                if (post.commentToChat) Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    text = "已编辑",
+                                                    color = SquareColors.muted,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (mine) {
                                         Text(
-                                            if (chatLocked) "🔒 评论后联系卖家" else "联系卖家",
-                                            color = Color.White,
+                                            text = "编辑",
+                                            color = SquareColors.sub,
                                             fontSize = 13.sp,
-                                            fontWeight = FontWeight.ExtraBold
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable(onClick = onEdit)
+                                                .padding(horizontal = 5.dp, vertical = 4.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "更多",
+                                            color = SquareColors.sub,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable { menuOpen = true }
+                                                .padding(horizontal = 5.dp, vertical = 4.dp)
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "拉黑",
+                                            color = SquareColors.sub,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    onFeedback("hide_author")
+                                                }
+                                                .padding(horizontal = 5.dp, vertical = 4.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "举报",
+                                            color = SquareColors.sub,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable { reportOpen = true }
+                                                .padding(horizontal = 5.dp, vertical = 4.dp)
                                         )
                                     }
-                                    if (!product.sold) {
+                                }
+                            }
+                            if (chatLockNotice && chatLocked) {
+                                Spacer(Modifier.height(9.dp))
+                                Text(
+                                    text = "作者已开启「仅评论后允许私聊」，先在下方发表 1 条评论即可解锁私聊。",
+                                    color = SquareColors.orangeDeep,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(SquareColors.orangeSoft)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            val rawText = post.text.trim()
+                            val textLines = rawText.lines().map { it.trim() }.filter { it.isNotBlank() }
+                            val structuredTitle = post.product?.title
+                                ?: post.activity?.title
+                                ?: post.courseReview?.courseName
+                            val title = structuredTitle
+                                ?: textLines.firstOrNull()?.takeIf { textLines.size > 1 && it.length <= 48 }
+                            val body = when {
+                                structuredTitle != null && rawText == structuredTitle -> ""
+                                structuredTitle != null -> rawText
+                                title != null -> textLines.drop(1).joinToString("\n")
+                                else -> rawText
+                            }
+                            if (!title.isNullOrBlank()) {
+                                Text(
+                                    text = title,
+                                    color = SquareColors.ink,
+                                    fontSize = 19.sp,
+                                    lineHeight = 26.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (body.isNotBlank()) {
+                                if (!title.isNullOrBlank()) Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = body,
+                                    color = SquareColors.ink,
+                                    fontSize = 16.sp,
+                                    lineHeight = 24.sp,
+                                    letterSpacing = 0.1.sp
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            SocialPostContent(
+                                post = post,
+                                showText = false,
+                                showTags = false,
+                                selfUid = me?.uid.orEmpty(),
+                                onToggleActivityJoin = onToggleActivityJoin,
+                                onCreateActivityGroup = onCreateActivityGroup,
+                                onClickTag = onClickTag,
+                                onModuleAction = onModuleAction,
+                                onContactAuthor = { msg -> tryContactAuthor(msg) },
+                                onSummarizeCourse = onSummarizeCourse,
+                                onAskFoodAi = onAskFoodAi
+                            )
+                            post.product?.let { product ->
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (!mine) {
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .background(SquareColors.orange)
-                                                .clickable { tryContactAuthor("") { showOfferDialog = true } }
+                                                .background(if (chatLocked) SquareColors.orange else SquareColors.brand)
+                                                .clickable {
+                                                    tryContactAuthor("我对你发布的【${product.title} ${product.priceText}】感兴趣，还在吗？")
+                                                }
                                                 .padding(vertical = 11.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
-                                                "小刀出价",
+                                                if (chatLocked) "🔒 评论后联系卖家" else "联系卖家",
                                                 color = Color.White,
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.ExtraBold
                                             )
                                         }
+                                        if (!product.sold) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(SquareColors.orange)
+                                                    .clickable { tryContactAuthor("") { showOfferDialog = true } }
+                                                    .padding(vertical = 11.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    "小刀出价",
+                                                    color = Color.White,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                            }
+                                        }
                                     }
-                                }
-                                if (mine) {
+                                    if (mine) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(SquareColors.bg)
+                                                .clickable(onClick = onToggleProductSold)
+                                                .padding(vertical = 11.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (product.sold) "重新上架" else "标记为已售",
+                                                color = SquareColors.sub,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(SquareColors.bg)
-                                            .clickable(onClick = onToggleProductSold)
+                                            .background(SquareColors.surface)
+                                            .border(1.dp, SquareColors.line, RoundedCornerShape(10.dp))
+                                            .clickable(onClick = toggleFavorite)
                                             .padding(vertical = 11.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = if (product.sold) "重新上架" else "标记为已售",
-                                            color = SquareColors.sub,
+                                            text = if (favorited) "已收藏" else "收藏",
+                                            color = if (favorited) SquareColors.brandDeep else SquareColors.sub,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(SquareColors.surface)
-                                        .border(1.dp, SquareColors.line, RoundedCornerShape(10.dp))
-                                        .clickable(onClick = toggleFavorite)
-                                        .padding(vertical = 11.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                            }
+                            Spacer(Modifier.height(11.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (post.category.isNotBlank()) {
                                     Text(
-                                        text = if (favorited) "已收藏" else "收藏",
-                                        color = if (favorited) SquareColors.brandDeep else SquareColors.sub,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold
+                                        text = "#${post.category}#",
+                                        color = SquareColors.sub,
+                                        fontSize = 14.sp
                                     )
                                 }
+                                post.tags.take(4).forEach { tag ->
+                                    Text(
+                                        text = "#$tag",
+                                        color = SquareColors.sub,
+                                        fontSize = 14.sp,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .clickable { onClickTag(tag) }
+                                    )
+                                }
+                                Text(
+                                    text = squareTime(post.createdAt),
+                                    color = SquareColors.muted,
+                                    fontSize = 14.sp
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            DetailPostActionRow(
+                                postLiked = post.liked,
+                                favorited = favorited,
+                                likeCount = post.likeCount,
+                                shareCount = post.shareCount,
+                                onLike = onLike,
+                                onFavorite = toggleFavorite,
+                                onShare = onShareToChat
+                            )
+                        }
+                        Spacer(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .background(SquareColors.bg)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "共${commentCount}条评论",
+                                color = SquareColors.ink,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                text = "≡",
+                                color = SquareColors.muted,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.weight(1f))
+                            DetailCommentSort(
+                                sort = commentSort,
+                                onSort = { commentSort = it }
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SquareAvatar(
+                                text = me?.nickName?.ifBlank { "我" } ?: "我",
+                                seed = me?.avatarSeed ?: 0,
+                                size = 36.dp,
+                                avatarUrl = me?.avatarUrl.orEmpty()
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(SquareColors.inputFill)
+                                    .clickable { inputFocus.requestFocus() }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = replyTarget?.let {
+                                        "回复 @${it.author.nickName.ifBlank { "好友" }}"
+                                    } ?: "说好话的人运气都很好",
+                                    color = SquareColors.muted,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (commentAnonymous) SquareColors.brandSoft else Color.Transparent)
+                                    .clickable { commentAnonymous = !commentAnonymous }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (commentAnonymous) "匿名中" else "匿名",
+                                    color = if (commentAnonymous) SquareColors.brandDeep else SquareColors.muted,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (commentAnonymous) FontWeight.Bold else FontWeight.Normal
+                                )
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
-                        HorizontalDivider(color = SquareColors.line, thickness = 0.5.dp)
-                        Spacer(Modifier.height(2.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            LikeHeartBurstButton(
-                                liked = post.liked,
-                                count = post.likeCount,
-                                activeColor = SquareColors.red,
-                                idleColor = SquareColors.muted,
-                                iconSizeDp = 17,
-                                onClick = onLike
-                            )
-                            Spacer(Modifier.width(16.dp))
-                            Icon(
-                                Icons.Outlined.ChatBubbleOutline,
-                                contentDescription = "评论",
-                                modifier = Modifier.size(17.dp),
-                                tint = SquareColors.muted
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = if (commentCount > 0) "${commentCount}" else "评论",
-                                color = SquareColors.muted,
-                                fontSize = 12.sp
-                            )
-                        }
                     }
-                    Spacer(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .background(SquareColors.bg)
-                    )
-                    Text(
-                        text = "全部评论${if (commentCount > 0) " $commentCount" else ""}",
-                        color = SquareColors.ink,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp)
-                    )
                 }
 
                 if (comments.isEmpty()) {
@@ -4884,6 +5385,8 @@ internal fun PostDetailPage(
                         isReply = false,
                         canDelete = rootIsSelf || mine,
                         isSelf = rootIsSelf,
+                        isPostAuthor = !post.anonymous && post.author.uid.isNotBlank() &&
+                            thread.root.author.uid == post.author.uid,
                         canAccept = mine,
                         onAccept = {
                             onAcceptComment(thread.root.id) { nextId ->
@@ -4897,6 +5400,7 @@ internal fun PostDetailPage(
                             replyTarget = thread.root
                             replyFocusTick++
                         },
+                        onLike = { toggleCommentLike(thread.root) },
                         onDelete = {
                             val removing = comments.count {
                                 it.id == thread.root.id ||
@@ -4922,10 +5426,13 @@ internal fun PostDetailPage(
                             isReply = true,
                             canDelete = replyIsSelf || mine,
                             isSelf = replyIsSelf,
+                            isPostAuthor = !post.anonymous && post.author.uid.isNotBlank() &&
+                                reply.author.uid == post.author.uid,
                             onReply = {
                                 replyTarget = reply
                                 replyFocusTick++
                             },
+                            onLike = { toggleCommentLike(reply) },
                             onDelete = {
                                 val removing = comments.count {
                                     it.id == reply.id || it.replyToId == reply.id
@@ -4939,11 +5446,6 @@ internal fun PostDetailPage(
                             onReport = { reportCommentTarget = reply }
                         )
                     }
-                    HorizontalDivider(
-                        color = ImColors.hairline,
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 60.dp)
-                    )
                 }
 
                 if (commentsHasMore) {
@@ -5018,98 +5520,122 @@ internal fun PostDetailPage(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (commentAnonymous) SquareColors.brandSoft else SquareColors.inputFill)
-                            .border(1.dp, if (commentAnonymous) SquareColors.brand else Color.Transparent, RoundedCornerShape(14.dp))
-                            .clickable { commentAnonymous = !commentAnonymous }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = if (commentAnonymous) "🎭匿名" else "匿名",
-                            color = if (commentAnonymous) SquareColors.brandDeep else SquareColors.muted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(SquareColors.inputFill)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        if (input.isEmpty()) {
-                            Text(
-                                text = replyTarget?.let {
-                                    "回复 @${it.author.nickName.ifBlank { "好友" }}"
-                                } ?: if (commentAnonymous) "匿名发表评论" else "评论",
-                                color = SquareColors.muted,
-                                fontSize = 12.sp
-                            )
-                        }
-                        BasicTextField(
-                            value = input,
-                            onValueChange = { input = it },
-                            singleLine = true,
-                            textStyle = TextStyle(color = SquareColors.ink, fontSize = 13.sp),
-                            cursorBrush = SolidColor(SquareColors.brand),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(inputFocus)
-                        )
-                    }
+                    SquareAvatar(
+                        text = me?.nickName?.ifBlank { "我" } ?: "我",
+                        seed = me?.avatarSeed ?: 0,
+                        size = 36.dp,
+                        avatarUrl = me?.avatarUrl.orEmpty()
+                    )
                     Spacer(Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (input.isBlank()) SquareColors.line else SquareColors.brand)
-                            .clickable(enabled = input.isNotBlank()) {
-                                val text = input.trim()
-                                val target = replyTarget
-                                val isAnon = commentAnonymous
-                                onSend(text, target?.id, isAnon) { commentId ->
-                                    comments.add(
-                                        SocialComment(
-                                            id = commentId.ifBlank {
-                                                "local_" + System.currentTimeMillis()
-                                            },
-                                            text = text,
-                                            createdAt = System.currentTimeMillis(),
-                                            author = if (isAnon) SocialProfile(nickName = "匿名同学")
-                                            else (me ?: SocialProfile(nickName = "我")),
-                                            rootId = when {
-                                                target == null -> ""
-                                                target.rootId.isNotBlank() -> target.rootId
-                                                else -> target.id
-                                            },
-                                            replyToId = target?.id.orEmpty(),
-                                            replyToName = target?.author?.nickName.orEmpty(),
-                                            anonymous = isAnon,
-                                            mine = true
-                                        )
-                                    )
-                                    input = ""
-                                    replyTarget = null
-                                    hasCommented = true
-                                    chatLockNotice = false
-                                }
-                            },
-                        contentAlignment = Alignment.Center
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(21.dp))
+                            .background(SquareColors.inputFill)
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "发送",
-                            tint = if (input.isBlank()) SquareColors.muted else Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (input.isEmpty()) {
+                                    Text(
+                                        text = replyTarget?.let {
+                                            "回复 @${it.author.nickName.ifBlank { "好友" }}"
+                                        } ?: if (commentAnonymous) "匿名发表评论" else "友善评论 传递温暖",
+                                        color = SquareColors.muted,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = input,
+                                    onValueChange = { input = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = SquareColors.ink, fontSize = 14.sp),
+                                    cursorBrush = SolidColor(SquareColors.brand),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(inputFocus)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(if (input.isBlank()) SquareColors.surface else SquareColors.brand)
+                                    .clickable(enabled = input.isNotBlank()) {
+                                        val text = input.trim()
+                                        val target = replyTarget
+                                        val isAnon = commentAnonymous
+                                        onSend(text, target?.id, isAnon) { commentId ->
+                                            comments.add(
+                                                SocialComment(
+                                                    id = commentId.ifBlank {
+                                                        "local_" + System.currentTimeMillis()
+                                                    },
+                                                    text = text,
+                                                    createdAt = System.currentTimeMillis(),
+                                                    author = if (isAnon) SocialProfile(nickName = "匿名同学")
+                                                    else (me ?: SocialProfile(nickName = "我")),
+                                                    rootId = when {
+                                                        target == null -> ""
+                                                        target.rootId.isNotBlank() -> target.rootId
+                                                        else -> target.id
+                                                    },
+                                                    replyToId = target?.id.orEmpty(),
+                                                    replyToName = target?.author?.nickName.orEmpty(),
+                                                    anonymous = isAnon,
+                                                    mine = true
+                                                )
+                                            )
+                                            input = ""
+                                            replyTarget = null
+                                            hasCommented = true
+                                            chatLockNotice = false
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "发送",
+                                    tint = if (input.isBlank()) SquareColors.muted else Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
                     }
+                    Spacer(Modifier.width(4.dp))
+                    DetailBottomAction(
+                        icon = Icons.Outlined.Share,
+                        label = "分享",
+                        onClick = onShareToChat
+                    )
+                    DetailBottomAction(
+                        icon = Icons.Outlined.BookmarkBorder,
+                        label = "马住",
+                        active = favorited,
+                        onClick = toggleFavorite
+                    )
+                    DetailBottomAction(
+                        icon = Icons.Outlined.ThumbUp,
+                        label = "赞噢",
+                        active = post.liked,
+                        onClick = onLike
+                    )
                 }
                 }
             }
@@ -5208,14 +5734,183 @@ internal fun PostDetailPage(
 }
 
 @Composable
+private fun DetailAuthorBadge(text: String) {
+    Text(
+        text = text,
+        color = SquareColors.sub,
+        fontSize = 11.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .widthIn(max = 96.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .border(0.5.dp, SquareColors.line, RoundedCornerShape(12.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun DetailCommentSort(
+    sort: CommentSort,
+    onSort: (CommentSort) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .width(152.dp)
+            .height(36.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(SquareColors.inputFill)
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        listOf(
+            CommentSort.HOT to "按赞数",
+            CommentSort.TIME to "按时间"
+        ).forEach { (value, label) ->
+            val selected = sort == value
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(if (selected) SquareColors.surface else Color.Transparent)
+                    .clickable { onSort(value) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) SquareColors.ink else SquareColors.sub,
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailPostActionRow(
+    postLiked: Boolean,
+    favorited: Boolean,
+    likeCount: Int,
+    shareCount: Int,
+    onLike: () -> Unit,
+    onFavorite: () -> Unit,
+    onShare: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        DetailPostAction(
+            icon = Icons.Outlined.ArrowUpward,
+            label = if (likeCount > 0) "帮顶 $likeCount" else "帮顶",
+            active = postLiked,
+            onClick = onLike,
+            modifier = Modifier.weight(1f)
+        )
+        DetailPostAction(
+            icon = Icons.Outlined.BookmarkBorder,
+            label = "马住",
+            active = favorited,
+            onClick = onFavorite,
+            modifier = Modifier.weight(1f)
+        )
+        DetailPostAction(
+            icon = Icons.Outlined.Share,
+            label = if (shareCount > 0) "分享 $shareCount" else "分享",
+            active = false,
+            onClick = onShare,
+            modifier = Modifier.weight(1f)
+        )
+        DetailPostAction(
+            icon = Icons.Outlined.ThumbUp,
+            label = "赞噢",
+            active = postLiked,
+            onClick = onLike,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun DetailPostAction(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) SquareColors.brandDeep else SquareColors.sub,
+            modifier = Modifier.size(28.dp)
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            color = if (active) SquareColors.brandDeep else SquareColors.sub,
+            fontSize = 13.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DetailBottomAction(
+    icon: ImageVector,
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(38.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) SquareColors.brandDeep else SquareColors.sub,
+            modifier = Modifier.size(21.dp)
+        )
+        Spacer(Modifier.height(1.dp))
+        Text(
+            text = label,
+            color = if (active) SquareColors.brandDeep else SquareColors.sub,
+            fontSize = 9.sp,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun CommentRow(
     comment: SocialComment,
     isReply: Boolean,
     canDelete: Boolean = false,
     isSelf: Boolean = false,
+    isPostAuthor: Boolean = false,
     canAccept: Boolean = false,
     onAccept: () -> Unit = {},
     onReply: () -> Unit,
+    onLike: () -> Unit = {},
     onDelete: () -> Unit = {},
     onReport: () -> Unit = {}
 ) {
@@ -5225,125 +5920,247 @@ private fun CommentRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
-                start = if (isReply) 52.dp else 0.dp,
-                end = if (isReply) 16.dp else 0.dp,
-                top = if (isReply) 4.dp else 0.dp
+                start = if (isReply) 58.dp else 16.dp,
+                end = 16.dp
             )
-            .clip(RoundedCornerShape(if (isReply) 9.dp else 0.dp))
-            .background(
-                when {
-                    comment.accepted -> Color(0xFFF0FBF5)
-                    isReply -> SquareColors.bg
-                    else -> SquareColors.surface
-                }
-            )
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (comment.accepted) SquareColors.brandSoft else Color.Transparent)
             .clickable(onClick = onReply)
             .padding(
-                start = if (isReply) 10.dp else 16.dp,
-                end = 16.dp,
-                top = 9.dp,
-                bottom = 9.dp
-            )
+                horizontal = 4.dp,
+                vertical = 10.dp
+            ),
+        verticalAlignment = Alignment.Top
     ) {
         SquareAvatar(
             text = comment.author.nickName.ifBlank { "?" },
             seed = comment.author.avatarSeed,
-            size = if (isReply) 25.dp else 30.dp,
+            size = if (isReply) 32.dp else 38.dp,
             avatarUrl = comment.author.avatarUrl
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(9.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = comment.author.nickName.ifBlank { "好友" },
-                    color = Color(0xFF3C5E69),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                if (comment.accepted) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(SquareColors.brand)
-                            .padding(horizontal = 6.dp, vertical = 1.dp)
-                    ) {
-                        Text("✅ 最佳回答", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (comment.replyToName.isNotBlank()) {
-                    Text(
-                        text = " 回复 @${comment.replyToName}",
-                        color = SquareColors.sub,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = imListTime(comment.createdAt),
-                    color = SquareColors.muted,
-                    fontSize = 10.sp
-                )
-            }
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = comment.text,
-                color = Color(0xFF263129),
-                fontSize = 12.sp,
-                lineHeight = if (isReply) 17.sp else 18.sp
-            )
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "回复", color = SquareColors.muted, fontSize = 11.sp)
-                if (canAccept && !isReply) {
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = if (comment.accepted) "取消采纳" else "采纳最佳",
-                        color = SquareColors.brandDeep,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable(onClick = onAccept)
-                    )
-                }
-                if (canDelete || !isSelf) {
-                    Spacer(Modifier.width(12.dp))
-                    Box {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "更多",
-                            color = SquareColors.muted,
-                            fontSize = 11.sp,
-                            modifier = Modifier.clickable { menuOpen = true }
+                            text = comment.author.nickName.ifBlank { "好友" },
+                            color = SquareColors.sub,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
-                        ImDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            if (canDelete) {
-                                DropdownMenuItem(
-                                    text = { Text("删除评论", color = ImColors.iconRed) },
-                                    onClick = {
-                                        menuOpen = false
-                                        onDelete()
-                                    }
-                                )
-                            }
-                            if (!isSelf) {
-                                DropdownMenuItem(
-                                    text = { Text("举报评论", color = ImColors.iconRed) },
-                                    onClick = {
-                                        menuOpen = false
-                                        onReport()
-                                    }
-                                )
-                            }
+                        val badge = when {
+                            comment.anonymous -> "匿名"
+                            comment.author.campusBadge.isNotBlank() -> comment.author.campusBadge
+                            comment.author.campus.isNotBlank() -> comment.author.campus
+                            else -> ""
+                        }
+                        if (badge.isNotBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            DetailAuthorBadge(text = badge)
+                        }
+                        if (isPostAuthor) {
+                            Spacer(Modifier.width(6.dp))
+                            DetailAuthorBadge(text = "作者")
+                        }
+                        if (comment.accepted) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "最佳回答",
+                                color = SquareColors.brandDeep,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(SquareColors.brandSoft)
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = imListTime(comment.createdAt),
+                            color = SquareColors.muted,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
+                        if (comment.replyToName.isNotBlank() && isReply) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "回复 @${comment.replyToName}",
+                                color = SquareColors.muted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
+                Box {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = "评论操作",
+                        tint = SquareColors.muted,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .clickable { menuOpen = true }
+                            .padding(5.dp)
+                    )
+                    ImDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (canAccept && !isReply) {
+                            DropdownMenuItem(
+                                text = { Text(if (comment.accepted) "取消采纳" else "采纳最佳") },
+                                onClick = {
+                                    menuOpen = false
+                                    onAccept()
+                                }
+                            )
+                        }
+                        if (canDelete) {
+                            DropdownMenuItem(
+                                text = { Text("删除评论", color = ImColors.iconRed) },
+                                onClick = {
+                                    menuOpen = false
+                                    onDelete()
+                                }
+                            )
+                        }
+                        if (!isSelf) {
+                            DropdownMenuItem(
+                                text = { Text("举报评论", color = ImColors.iconRed) },
+                                onClick = {
+                                    menuOpen = false
+                                    onReport()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = comment.text,
+                color = SquareColors.ink,
+                fontSize = 15.sp,
+                lineHeight = 22.sp
+            )
+            Spacer(Modifier.height(7.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onLike)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ThumbUp,
+                        contentDescription = if (comment.liked) "取消点赞" else "点赞",
+                        tint = if (comment.liked) SquareColors.brandDeep else SquareColors.sub,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    if (comment.likeCount > 0) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "${comment.likeCount}",
+                            color = if (comment.liked) SquareColors.brandDeep else SquareColors.sub,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Icon(
+                    imageVector = Icons.Outlined.ChatBubbleOutline,
+                    contentDescription = "回复",
+                    tint = SquareColors.sub,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onReply)
+                        .padding(1.dp)
+                )
             }
         }
     }
 }
 
 // ------------------------------------------------------------------ 群聊信息
+
+/** 群应用中心里的单个图标入口。 */
+@Composable
+private fun GroupAppEntry(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(21.dp)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            color = ImColors.textSub,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** 群设置里带开关的一行。 */
+@Composable
+private fun ImSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            color = ImColors.text,
+            fontSize = 15.sp,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = ImColors.green,
+                checkedThumbColor = Color.White
+            )
+        )
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -5364,6 +6181,7 @@ internal fun GroupChatInfoPage(
     onRequestFriend: (String, String) -> Unit = { _, _ -> },
     onBlockUser: (String) -> Unit = {},
     onUnblockUser: (String) -> Unit = {},
+    onDeleteFriend: (String) -> Unit = {},
     onReportUser: (String, String) -> Unit = { _, _ -> },
     onToggleFlag: (String) -> Unit,
     onTransferOwner: (String) -> Unit = {},
@@ -5379,6 +6197,9 @@ internal fun GroupChatInfoPage(
     onUpdateButler: (SocialGroupButler) -> Unit = {},
     onGenerateDigest: ((String) -> Unit) -> Unit = {},
     onSetFriendPermission: (String, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onClearLocal: () -> Unit = {},
+    onReportGroup: (String) -> Unit = {},
+    onOpenToolbox: () -> Unit = {},
     onLeave: () -> Unit
 ) {
     val members = remember { mutableStateListOf<SocialProfile>() }
@@ -5401,12 +6222,28 @@ internal fun GroupChatInfoPage(
     }
     var viewingMember by remember { mutableStateOf<SocialProfile?>(null) }
     var kickingMember by remember { mutableStateOf<SocialProfile?>(null) }
+    var membersExpanded by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var showHideConfirm by remember { mutableStateOf(false) }
+    var reportGroupOpen by remember { mutableStateOf(false) }
+    var editingGroupRemark by remember { mutableStateOf(false) }
+    var groupRemarkInput by remember { mutableStateOf("") }
+    val groupPrefs = remember {
+        context.getSharedPreferences("im_group_settings", Context.MODE_PRIVATE)
+    }
+    val remarkKey = "remark_${conversation?.id.orEmpty()}"
+    var groupRemark by remember(conversation?.id) {
+        mutableStateOf(groupPrefs.getString(remarkKey, "").orEmpty())
+    }
     val muted = conversation?.muted == true
     val pinned = conversation?.pinned == true
     val ownerUid = conversation?.owner.orEmpty()
     val isOwner = ownerUid.isNotBlank() && ownerUid == selfUid
     val memberUids = members.map { it.uid }.toSet()
     val friendUids = friends.map { it.uid }.toSet()
+    val selfMember = members.firstOrNull { it.uid == selfUid }
+    val visibleMembers = if (membersExpanded) members else members.take(14)
+    val groupNo = conversation?.id.orEmpty().takeLast(9).ifBlank { conversation?.id.orEmpty() }
 
     LaunchedEffect(conversation?.id, conversation?.memberCount) {
         onLoadMembers { list ->
@@ -5427,7 +6264,7 @@ internal fun GroupChatInfoPage(
                 onOpenSingleChat(member.uid)
             },
             onAddFriend = { note -> onRequestFriend(member.uid, note) },
-            onDeleteFriend = {},
+            onDeleteFriend = { onDeleteFriend(member.uid) },
             onToggleBlock = {
                 if (member.uid in blockedUids) onUnblockUser(member.uid)
                 else onBlockUser(member.uid)
@@ -5456,30 +6293,120 @@ internal fun GroupChatInfoPage(
         return
     }
 
-    ImPageScaffold(title = "聊天信息", onBack = onBack) {
+    ImPageScaffold(
+        title = "群聊设置",
+        onBack = onBack,
+        trailing = {
+            IconButton(
+                onClick = {
+                    conversation?.id?.takeIf { it.isNotBlank() }?.let { convId ->
+                        clipboard.setText(AnnotatedString("pocketagent://group/$convId"))
+                        AuraTip.success("已复制群邀请链接")
+                    }
+                },
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    Icons.Outlined.Share,
+                    contentDescription = "分享群聊",
+                    tint = ImColors.text,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+    ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            item(key = "grid") {
+            item(key = "group_header") {
+                Row(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ImColors.surface)
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ImAvatar(
+                        text = conversation?.avatarText?.ifBlank { conversation?.name.orEmpty() }
+                            ?: conversation?.name.orEmpty(),
+                        seed = conversation?.avatarSeed ?: 0,
+                        size = 52.dp,
+                        avatarUrl = conversation?.avatarUrl.orEmpty()
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = conversation?.name?.ifBlank { "未命名群聊" } ?: "未命名群聊",
+                            color = ImColors.text,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = conversation?.description?.ifBlank {
+                                "${conversation?.memberCount ?: members.size} 位成员 · 群号 $groupNo"
+                            } ?: "${members.size} 位成员 · 群号 $groupNo",
+                            color = ImColors.textMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "›",
+                        color = ImColors.textMuted,
+                        fontSize = 20.sp
+                    )
+                }
+            }
+
+            item(key = "members") {
                 Column(
                     modifier = Modifier
+                        .padding(horizontal = 12.dp)
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
                         .background(ImColors.surface)
-                        .padding(horizontal = 12.dp, vertical = 14.dp)
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
                 ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "群聊成员",
+                            color = ImColors.text,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = if (membersExpanded) "收起 ›"
+                            else "查看${conversation?.memberCount ?: members.size}名群成员 ›",
+                            color = ImColors.textMuted,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { membersExpanded = !membersExpanded }
+                                .padding(horizontal = 4.dp, vertical = 3.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         maxItemsInEachRow = 5
                     ) {
-                        members.forEach { member ->
+                        visibleMembers.forEach { member ->
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
-                                    .width(56.dp)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .width(52.dp)
+                                    .clip(RoundedCornerShape(7.dp))
                                     .clickable {
                                         if (member.uid != selfUid) viewingMember = member
                                     }
@@ -5489,7 +6416,8 @@ internal fun GroupChatInfoPage(
                                     ImAvatar(
                                         text = member.nickName.ifBlank { "?" },
                                         seed = member.avatarSeed,
-                                        size = 44.dp
+                                        size = 42.dp,
+                                        avatarUrl = member.avatarUrl
                                     )
                                     if (member.uid == ownerUid) {
                                         Box(
@@ -5508,18 +6436,18 @@ internal fun GroupChatInfoPage(
                                     text = if (member.uid == selfUid) "我"
                                     else member.nickName.ifBlank { "群友" },
                                     color = ImColors.textMuted,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (SocialConfig.isBotUid(member.uid)) {
-                                    Text("机器人", color = ImColors.aiAccent, fontSize = 9.sp)
+                                    Text("机器人", color = ImColors.aiAccent, fontSize = 8.sp)
                                 }
                                 if (isOwner && member.uid != selfUid) {
                                     Text(
                                         text = "移出",
                                         color = ImColors.iconRed,
-                                        fontSize = 10.sp,
+                                        fontSize = 9.sp,
                                         modifier = Modifier
                                             .clickable { kickingMember = member }
                                             .padding(top = 1.dp)
@@ -5530,13 +6458,13 @@ internal fun GroupChatInfoPage(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .width(56.dp)
+                                .width(52.dp)
                                 .clickable { picking = true }
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(4.dp))
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(21.dp))
                                     .background(ImColors.fieldFill),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -5544,11 +6472,11 @@ internal fun GroupChatInfoPage(
                                     Icons.Outlined.Add,
                                     contentDescription = "添加成员",
                                     tint = ImColors.textMuted,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
-                            Text("添加", color = ImColors.textMuted, fontSize = 11.sp)
+                            Text("添加", color = ImColors.textMuted, fontSize = 10.sp)
                         }
                     }
                     if (members.isEmpty()) {
@@ -5558,17 +6486,18 @@ internal fun GroupChatInfoPage(
                 }
             }
 
-            item(key = "name") {
-                Spacer(Modifier.height(10.dp))
+            item(key = "info") {
+                ImSectionLabel("群聊信息")
                 Column(
                     modifier = Modifier
+                        .padding(horizontal = 12.dp)
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
                         .background(ImColors.surface)
                 ) {
                     ImCell(
                         title = "群聊名称",
                         value = conversation?.name?.ifBlank { "未命名群聊" } ?: "-",
-                        chevron = true,
                         onClick = {
                             nameInput = conversation?.name.orEmpty()
                             editingName = true
@@ -5576,184 +6505,347 @@ internal fun GroupChatInfoPage(
                     )
                     ImDivider()
                     ImCell(
+                        title = "群号和二维码",
+                        value = groupNo,
+                        onClick = { showQrDialog = true },
+                        trailing = {
+                            Icon(
+                                Icons.Outlined.QrCode2,
+                                contentDescription = null,
+                                tint = ImColors.textMuted,
+                                modifier = Modifier
+                                    .padding(end = 6.dp)
+                                    .size(17.dp)
+                            )
+                        }
+                    )
+                    ImDivider()
+                    ImCell(
                         title = "群公告",
                         value = conversation?.announcement?.ifBlank { "未设置" } ?: "未设置",
-                        chevron = true,
                         onClick = {
                             announcementInput = conversation?.announcement.orEmpty()
                             editingAnnouncement = true
                         }
                     )
-                    if (isOwner || selfIsAdmin) {
-                        ImDivider()
-                        ImCell(
-                            title = "慢速模式",
-                            value = conversation?.slowModeSeconds?.let {
-                                if (it > 0) "每 ${it} 秒 1 条" else "已关闭"
-                            } ?: "已关闭",
-                            chevron = true,
-                            onClick = { showSlowModeDialog = true }
-                        )
-                    }
-                    val pinned = conversation?.pinnedMessage
-                    if (pinned != null && pinned.text.isNotBlank() && (isOwner || selfIsAdmin)) {
-                        ImDivider()
-                        ImCell(
-                            title = "置顶消息",
-                            value = pinned.text.take(18),
-                            chevron = true,
-                            onClick = { onPinMessage("") }
-                        )
-                    }
                     ImDivider()
                     ImCell(
-                        title = "🤖 群 AI 管家",
-                        value = if (conversation?.aiButler?.enabled == true) "已开启" else "未开启",
-                        chevron = true,
-                        onClick = { showButlerDialog = true }
-                    )
-                    ImDivider()
-                    ImCell(
-                        title = "群二维码 / 口令",
-                        value = "扫码或口令进群",
-                        chevron = true,
-                        onClick = { showQrDialog = true }
-                    )
-                    if (isOwner) {
-                        ImDivider()
-                        ImCell(
-                            title = "极搜公开收录",
-                            value = if (conversation?.discoverable == true) "已公开" else "仅限内部",
-                            chevron = true,
-                            onClick = { showVisibilityDialog = true }
-                        )
-                    }
-                    if (isOwner && members.any { it.uid != selfUid }) {
-                        ImDivider()
-                        ImCell(
-                            title = "转让群主",
-                            value = "移交给其他成员",
-                            chevron = true,
-                            onClick = { showTransferPicker = true }
-                        )
-                    }
-                    ImDivider()
-                    ImCell(
-                        title = "查找聊天内容",
-                        value = "图片 / 文件 / 投票",
-                        chevron = true,
-                        onClick = onOpenMediaGallery
-                    )
-                    ImDivider()
-                    ImCell(
-                        title = "群相册",
-                        value = "图片与视频",
-                        chevron = true,
-                        onClick = onOpenAlbum
-                    )
-                    ImDivider()
-                    ImCell(
-                        title = "群文件",
-                        value = "文档与压缩包",
-                        chevron = true,
-                        onClick = onOpenFiles
-                    )
-                    ImDivider()
-                    ImCell(
-                        title = "群精华",
-                        value = "重要消息沉淀",
-                        chevron = true,
-                        onClick = onOpenEssence
-                    )
-                    ImDivider()
-                    ImCell(
-                        title = "群成员",
-                        value = "${conversation?.memberCount ?: members.size} 人",
-                        chevron = false
+                        title = "群聊备注",
+                        value = groupRemark.ifBlank { "未设置" },
+                        onClick = {
+                            groupRemarkInput = groupRemark
+                            editingGroupRemark = true
+                        }
                     )
                 }
             }
 
-            item(key = "switch") {
-                Spacer(Modifier.height(10.dp))
+            item(key = "apps") {
+                ImSectionLabel("群内功能")
                 Column(
                     modifier = Modifier
+                        .padding(horizontal = 12.dp)
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
                         .background(ImColors.surface)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.Outlined.NotificationsOff,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = ImColors.textSub
-                        )
-                        Spacer(Modifier.width(12.dp))
                         Text(
-                            text = "消息免打扰",
+                            text = "群应用中心",
                             color = ImColors.text,
-                            fontSize = 16.sp,
-                            modifier = Modifier.weight(1f)
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
                         )
-                        Switch(
-                            checked = muted,
-                            onCheckedChange = { onToggleFlag("muted") },
-                            colors = SwitchDefaults.colors(
-                                checkedTrackColor = ImColors.green,
-                                checkedThumbColor = Color.White
-                            )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "更多 ›",
+                            color = ImColors.textMuted,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onOpenFiles() }
+                                .padding(horizontal = 4.dp, vertical = 3.dp)
                         )
                     }
-                    ImDivider(start = 46)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
                     ) {
-                        Icon(
-                            Icons.Outlined.PushPin,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = ImColors.textSub
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = "置顶聊天",
-                            color = ImColors.text,
-                            fontSize = 16.sp,
+                        GroupAppEntry(
+                            label = "文件",
+                            icon = Icons.Outlined.Description,
+                            tint = ImColors.iconYellow,
                             modifier = Modifier.weight(1f)
-                        )
-                        Switch(
-                            checked = pinned,
-                            onCheckedChange = { onToggleFlag("pinned") },
-                            colors = SwitchDefaults.colors(
-                                checkedTrackColor = ImColors.green,
-                                checkedThumbColor = Color.White
-                            )
+                        ) { onOpenFiles() }
+                        GroupAppEntry(
+                            label = "相册",
+                            icon = Icons.Outlined.PhotoLibrary,
+                            tint = ImColors.iconBlue,
+                            modifier = Modifier.weight(1f)
+                        ) { onOpenAlbum() }
+                        GroupAppEntry(
+                            label = "精华消息",
+                            icon = Icons.Outlined.Star,
+                            tint = ImColors.iconGreen,
+                            modifier = Modifier.weight(1f)
+                        ) { onOpenEssence() }
+                        GroupAppEntry(
+                            label = "闪传文件",
+                            icon = Icons.Outlined.Storage,
+                            tint = ImColors.iconPurple,
+                            modifier = Modifier.weight(1f)
+                        ) { onOpenFiles() }
+                    }
+                    ImDivider(start = 16)
+                    ImCell(
+                        title = "群文件",
+                        value = "查看本群共享文件",
+                        onClick = onOpenFiles
+                    )
+                }
+            }
+
+            item(key = "session") {
+                ImSectionLabel("聊天会话")
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ImColors.surface)
+                ) {
+                    ImCell(
+                        title = "查找聊天记录",
+                        value = "图片、视频、文件等",
+                        onClick = onOpenMediaGallery
+                    )
+                    ImDivider()
+                    ImSwitchRow(
+                        title = "设为置顶",
+                        checked = pinned,
+                        onCheckedChange = { onToggleFlag("pinned") }
+                    )
+                    ImDivider()
+                    ImSwitchRow(
+                        title = "隐藏会话",
+                        checked = false,
+                        onCheckedChange = { if (it) showHideConfirm = true }
+                    )
+                    ImDivider()
+                    ImSwitchRow(
+                        title = "消息免打扰",
+                        checked = muted,
+                        onCheckedChange = { onToggleFlag("muted") }
+                    )
+                    if (muted) {
+                        ImDivider()
+                        ImCell(
+                            title = "消息提醒方式",
+                            value = "接收消息但不提醒",
+                            chevron = false
                         )
                     }
                 }
             }
 
-            item(key = "leave") {
-                Spacer(Modifier.height(24.dp))
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ImPrimaryButton(text = "删除并退出", danger = true) { confirmLeave = true }
-                    if (isOwner) {
-                        ImPrimaryButton(text = "解散群聊", danger = true) { confirmDismiss = true }
+            if (isOwner || selfIsAdmin) {
+                item(key = "manage") {
+                    ImSectionLabel("群管理")
+                    Column(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ImColors.surface)
+                    ) {
+                        ImCell(
+                            title = "慢速模式",
+                            value = conversation?.slowModeSeconds?.let {
+                                if (it > 0) "每 ${it} 秒 1 条" else "已关闭"
+                            } ?: "已关闭",
+                            onClick = { showSlowModeDialog = true }
+                        )
+                        ImDivider()
+                        ImCell(
+                            title = "置顶消息",
+                            value = conversation?.pinnedMessage?.text?.take(18)?.ifBlank { null }
+                                ?: "未设置",
+                            chevron = false
+                        )
+                        ImDivider()
+                        ImCell(
+                            title = "群 AI 管家",
+                            value = if (conversation?.aiButler?.enabled == true) "已开启" else "未开启",
+                            onClick = { showButlerDialog = true }
+                        )
+                        if (isOwner) {
+                            ImDivider()
+                            ImCell(
+                                title = "极搜公开收录",
+                                value = if (conversation?.discoverable == true) "已公开" else "仅限内部",
+                                onClick = { showVisibilityDialog = true }
+                            )
+                            if (members.any { it.uid != selfUid }) {
+                                ImDivider()
+                                ImCell(
+                                    title = "转让群主",
+                                    value = "移交给其他成员",
+                                    onClick = { showTransferPicker = true }
+                                )
+                            }
+                        }
                     }
                 }
             }
+
+            item(key = "other") {
+                ImSectionLabel("个性设置和其他")
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ImColors.surface)
+                ) {
+                    ImCell(
+                        title = "AI 与聊天工具",
+                        value = "总结、回忆海报、主题等",
+                        onClick = onOpenToolbox
+                    )
+                }
+            }
+
+            item(key = "danger") {
+                Spacer(Modifier.height(14.dp))
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ImColors.surface)
+                ) {
+                    ImCell(
+                        title = "删除聊天记录",
+                        chevron = false,
+                        onClick = { confirmClear = true }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ImColors.surface)
+                ) {
+                    ImCell(
+                        title = "退出该群",
+                        danger = true,
+                        chevron = false,
+                        onClick = { confirmLeave = true }
+                    )
+                }
+                if (isOwner) {
+                    Spacer(Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ImColors.surface)
+                    ) {
+                        ImCell(
+                            title = "解散群聊",
+                            danger = true,
+                            chevron = false,
+                            onClick = { confirmDismiss = true }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "被骚扰了？举报该群",
+                    color = ImColors.link,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { reportGroupOpen = true }
+                        .padding(vertical = 8.dp)
+                )
+            }
         }
+    }
+
+    if (confirmClear) {
+        ImActionDialog(
+            title = "删除聊天记录",
+            message = "将清除本机的群聊记录，其他成员不受影响。删除后无法恢复。",
+            icon = Icons.Outlined.Delete,
+            confirmText = "删除",
+            danger = true,
+            onConfirm = {
+                confirmClear = false
+                onClearLocal()
+            },
+            onDismiss = { confirmClear = false }
+        )
+    }
+
+    if (showHideConfirm) {
+        ImActionDialog(
+            title = "隐藏会话",
+            message = "隐藏后该群不会出现在会话列表，收到新消息时会重新出现。",
+            icon = Icons.Outlined.Lock,
+            confirmText = "隐藏",
+            onConfirm = {
+                showHideConfirm = false
+                onToggleFlag("hide")
+            },
+            onDismiss = { showHideConfirm = false }
+        )
+    }
+
+    if (editingGroupRemark) {
+        ImFormDialog(
+            title = "群聊备注",
+            subtitle = "仅自己可见，用来区分名字相近的群",
+            onDismiss = { editingGroupRemark = false },
+            onPrimary = {
+                val value = groupRemarkInput.trim().take(20)
+                groupPrefs.edit().putString(remarkKey, value).apply()
+                groupRemark = value
+                editingGroupRemark = false
+            }
+        ) {
+            ImTextField(
+                value = groupRemarkInput,
+                onValueChange = { if (it.length <= 20) groupRemarkInput = it },
+                label = "备注名",
+                placeholder = "例如：考研资料群"
+            )
+        }
+    }
+
+    if (reportGroupOpen) {
+        val reasons = listOf("垃圾广告", "诈骗信息", "色情低俗", "人身攻击", "其他")
+        ImChoiceDialog(
+            title = "举报该群",
+            subtitle = "请选择举报「${conversation?.name?.ifBlank { "该群聊" } ?: "该群聊"}」的原因",
+            options = reasons.map { ImDialogChoice(label = it, emoji = "🚩", danger = true) },
+            onSelect = { index ->
+                reportGroupOpen = false
+                onReportGroup(reasons[index])
+            },
+            onDismiss = { reportGroupOpen = false }
+        )
     }
 
     if (showButlerDialog) {
@@ -5973,6 +7065,7 @@ internal fun GroupChatInfoPage(
             confirmButton = {
                 TextButton(onClick = {
                     clipboard.setText(AnnotatedString(groupCode))
+                    showQrDialog = false
                     AuraTip.success("已复制群口令")
                 }) { Text("复制口令") }
             },
@@ -6780,8 +7873,8 @@ internal fun SettingsPage(
     onOpenRemoteControl: () -> Unit = {},
     onOpenBlacklist: () -> Unit = {},
     onOpenInterests: () -> Unit = {},
-    onOpenQqHome: () -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
+    onOpenIdentity: () -> Unit = {},
     onOpenModeration: () -> Unit = {},
     onOpenMyReports: () -> Unit = {},
     onChangePassword: (oldPwd: String, newPwd: String, onDone: () -> Unit) -> Unit = { _, _, _ -> },
@@ -6818,6 +7911,9 @@ internal fun SettingsPage(
     var pullStyle by remember { mutableStateOf(initialPullStyle) }
     var settingsQuery by remember { mutableStateOf("") }
     var settingsPanel by remember { mutableStateOf<SettingsPanel?>(null) }
+    val profileStyle by ProfileStyleStore.style.collectAsState()
+    var showProfileStyleDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { ProfileStyleStore.init(context) }
     val fontIndex by com.pocketagent.app.ui.theme.FontScaleStore.index.collectAsState()
     val askNotifyPerm = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -6918,7 +8014,9 @@ internal fun SettingsPage(
 
     val searchEntries = buildList {
         add(SettingsSearchEntry("账号与安全", "账号资料、修改密码、复制账号 ID") { settingsPanel = SettingsPanel.ACCOUNT })
+        add(SettingsSearchEntry("身份认证", "校园实名认证（测试阶段非必填）") { onOpenIdentity() })
         add(SettingsSearchEntry("外观与显示", "AURA 风格与液态玻璃参数") { settingsPanel = SettingsPanel.APPEARANCE })
+        add(SettingsSearchEntry("个人主页样式", "聊天头像进入的个人主页：经典 / 展开封面") { showProfileStyleDialog = true })
         add(SettingsSearchEntry("字体大小", "调整聊天和广场动态的字号") { settingsPanel = SettingsPanel.FONT_SIZE })
         add(SettingsSearchEntry("通知与提醒", "新消息、@你、好友申请的通知开关") { settingsPanel = SettingsPanel.NOTIFICATIONS })
         add(SettingsSearchEntry("聊天与 AI", "AI 分身、兴趣偏好、举报与内容审核") { settingsPanel = SettingsPanel.CHAT_AI })
@@ -7096,6 +8194,13 @@ internal fun SettingsPage(
                                     subtitle = "AURA 双模、液态玻璃参数",
                                     tint = Color(0xFF7C5CFF)
                                 ) { settingsPanel = SettingsPanel.APPEARANCE },
+                                SettingsHubEntry(
+                                    icon = Icons.Outlined.Person,
+                                    title = "个人主页样式",
+                                    subtitle = "聊天头像进入时的个人主页样式",
+                                    value = profileStyle.label,
+                                    tint = ImColors.green
+                                ) { showProfileStyleDialog = true },
                                 SettingsHubEntry(
                                     icon = Icons.Outlined.Notifications,
                                     title = "通知与提醒",
@@ -7283,6 +8388,19 @@ internal fun SettingsPage(
                         "登录安全",
                         listOf(
                             SettingsHubEntry(
+                                icon = Icons.Outlined.Badge,
+                                title = "身份认证",
+                                subtitle = when {
+                                    me?.identityVerified == true -> "已认证 · 校园身份已核验"
+                                    me?.identityStatus == "pending" -> "审核中 · 请等待人工审核"
+                                    me?.identityStatus == "rejected" -> "未通过 · 点击查看原因并重新提交"
+                                    else -> "测试阶段非必填，可随时补充认证"
+                                },
+                                tint = ImColors.green
+                            ) {
+                                onOpenIdentity()
+                            },
+                            SettingsHubEntry(
                                 icon = Icons.Outlined.Lock,
                                 title = "修改密码",
                                 subtitle = "定期更换密码，账号更安全",
@@ -7348,18 +8466,6 @@ internal fun SettingsPage(
                     UiStyleSwitcherCard(
                         current = LocalUiStyle.current,
                         onSelect = { UiStyleStore.set(context, it) }
-                    )
-                    SettingsHubGroup(
-                        "界面入口",
-                        listOf(
-                            SettingsHubEntry(
-                                icon = Icons.Outlined.ChatBubbleOutline,
-                                title = "QQ 式新界面",
-                                subtitle = "四栏社交布局，进入会话后使用 QQ 聊天气泡",
-                                value = "进入",
-                                tint = Color(0xFF2F7BF6)
-                            ) { onOpenQqHome() }
-                        )
                     )
                     SettingsHubGroup(
                         "显示",
@@ -7683,13 +8789,6 @@ internal fun SettingsPage(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)
                     )
-                    ImCell(
-                        title = "QQ 式新界面",
-                        value = "新版",
-                        subtitle = "新增的四栏社交界面，原有界面保持不变",
-                        onClick = onOpenQqHome
-                    )
-                    ImDivider()
                     ImCell(
                         title = "兴趣偏好",
                         value = me?.interests?.size?.let { if (it > 0) "$it 个" else "未选择" } ?: "未选择",
@@ -8051,6 +9150,27 @@ internal fun SettingsPage(
                 placeholder = "微信号 / 邮箱，方便回访"
             )
         }
+    }
+
+    if (showProfileStyleDialog) {
+        val styles = ProfileUiStyle.entries
+        ImChoiceDialog(
+            title = "个人主页样式",
+            subtitle = "选择从聊天头像进入个人主页时使用的界面，随时可以切换",
+            options = styles.map { style ->
+                ImDialogChoice(
+                    label = style.label,
+                    emoji = if (style == profileStyle) "✅" else "▫️"
+                )
+            },
+            onSelect = { index ->
+                styles.getOrNull(index)?.let { style ->
+                    ProfileStyleStore.set(context, style)
+                }
+                showProfileStyleDialog = false
+            },
+            onDismiss = { showProfileStyleDialog = false }
+        )
     }
 
     if (changingPwd) {
