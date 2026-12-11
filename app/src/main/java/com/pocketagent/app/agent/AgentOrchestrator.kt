@@ -447,7 +447,10 @@ class AgentOrchestrator(
             /** 上下文超限只自动压缩重试一次，避免死循环。 */
             var ctxRetried = false
             /** 动态窗口：超限后收紧，本轮后续请求沿用。 */
-            var historyWindow = MAX_HISTORY_MESSAGES
+            val narrowContext = profile.model.lowercase().let { m ->
+                m.contains("strata") || m.contains("compact")
+            }
+            var historyWindow = if (narrowContext) 16 else MAX_HISTORY_MESSAGES
             val effectiveSpeedLoop = speedMode.uppercase().ifBlank {
                 if (expertMode) "EXPERT" else "FAST"
             }
@@ -592,7 +595,8 @@ class AgentOrchestrator(
                     openAiClient.streamChatCompletion(
                         profile = profile,
                         messages = apiMessages,
-                        tools = toolsForRequest
+                        tools = toolsForRequest,
+                        feature = com.pocketagent.app.data.model.AiFeature.CHAT
                     ).collect { event ->
                         when (event) {
                             is StreamEvent.ReasoningDelta -> {
@@ -667,7 +671,10 @@ class AgentOrchestrator(
                         failureText.contains("context_length", true) ||
                         failureText.contains("too long", true) ||
                         failureText.contains("maximum context", true) ||
-                        failureText.contains("token limit", true)
+                        failureText.contains("token limit", true) ||
+                        failureText.contains("exceeds the context window", true) ||
+                        failureText.contains("context window", true) ||
+                        failureText.contains("token context", true)
                     if (ctxOverflow && step < maxSteps && !ctxRetried) {
                         ctxRetried = true
                         // 收紧窗口：保留系统提示 + 最近 24 条（约原来的一半）

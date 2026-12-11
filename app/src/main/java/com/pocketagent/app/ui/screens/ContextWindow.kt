@@ -18,6 +18,9 @@ fun contextWindowOf(model: String): Long {
         m.contains("deepseek-reasoner") -> 128_000L
         m.contains("deepseek") -> 128_000L
 
+        // 自建 STRATA Qwen4-35B-A3B Compact：8K 上下文
+        m.contains("strata") || m.contains("compact") -> 8_192L
+
         // Qwen
         m.contains("qwen2.5") || m.contains("qwen-max") -> 128_000L
         m.contains("qwen") -> 32_000L

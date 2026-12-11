@@ -788,6 +788,9 @@ private fun ApiProfileEditorSheet(
                                     model = preset.defaultModel
                                 }
                                 supportsToolCalling = preset.supportsTools
+                                if (preset.defaultMaxTokens != null) {
+                                    maxTokensText = preset.defaultMaxTokens.toString()
+                                }
                                 // 自建中继不校验 Key，填个占位值避免被当成「走云端网关」。
                                 if (preset.keyless) {
                                     apiKey = DefaultApiConfig.RELAY_PLACEHOLDER_KEY

@@ -29,7 +29,9 @@ data class ApiPreset(
     /** 自建中继不校验 Key：客户端会用占位值填上，避免被当成「走云端网关」。 */
     val keyless: Boolean = false,
     /** 该接口是否支持 function calling / tools。 */
-    val supportsTools: Boolean = true
+    val supportsTools: Boolean = true,
+    /** 预设自带的输出上限；null 保留编辑框默认值。 */
+    val defaultMaxTokens: Int? = null
 )
 
 object DefaultApiConfig {
@@ -87,7 +89,8 @@ object ApiPresets {
             defaultModel = DefaultApiConfig.RELAY_MODEL,
             hint = "走自己的阿里云中继，不用填 Key；单请求排队，首字约 5-20 秒",
             keyless = true,
-            supportsTools = false
+            supportsTools = false,
+            defaultMaxTokens = 1024
         ),
         ApiPreset(
             name = "DeepSeek",
