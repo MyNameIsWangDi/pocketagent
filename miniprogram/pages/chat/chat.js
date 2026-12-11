@@ -32,6 +32,20 @@ function splitMentions(text) {
   return segs
 }
 
+function formatSize(bytes) {
+  const n = Number(bytes) || 0
+  if (!n) return ''
+  if (n < 1024) return n + ' B'
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB'
+  return (n / 1024 / 1024).toFixed(1) + ' MB'
+}
+
+function extOf(name) {
+  const parts = String(name || '').split('.')
+  if (parts.length < 2) return 'FILE'
+  return parts.pop().slice(0, 4).toUpperCase()
+}
+
 Page({
   data: {
     convId: '',
@@ -46,7 +60,11 @@ Page({
     showEmoji: false,
     pickingMention: false,
     members: [],
-    mentions: []
+    mentions: [],
+    voiceMode: false,
+    recording: false,
+    recordSeconds: 0,
+    playingId: ''
   },
 
   onLoad(query) {
@@ -105,6 +123,8 @@ Page({
 
   onUnload() {
     this.stopPolling()
+    this.stopAudio()
+    if (this.timerRecord) clearInterval(this.timerRecord)
   },
 
   onHide() {
@@ -145,13 +165,18 @@ Page({
       ? (m.fromMe ? '你撤回了一条消息' : '对方撤回了一条消息')
       : (m.text || '')
     const segs = recalled ? [] : splitMentions(m.text)
+    const voiceSeconds = Math.max(1, m.voiceSeconds || 1)
     return Object.assign({}, m, {
       timeText: chatTime(m.createdAt),
       text: text,
       segs: segs,
       recalled: recalled,
       showName: !m.fromMe,
-      canRecall: !!m.fromMe && !recalled && Date.now() - m.createdAt < RECALL_WINDOW
+      canRecall: !!m.fromMe && !recalled && Date.now() - m.createdAt < RECALL_WINDOW,
+      voiceSeconds: voiceSeconds,
+      voiceWidth: Math.min(360, 150 + voiceSeconds * 14),
+      sizeText: formatSize(m.fileSize),
+      extLabel: extOf(m.text)
     })
   },
 
@@ -364,6 +389,207 @@ Page({
           })
       }
     })
+  },
+
+  openMediaMenu() {
+    wx.showActionSheet({
+      itemList: ['相册选图', '发文件'],
+      success: r => {
+        if (r.tapIndex === 0) this.sendImage()
+        else if (r.tapIndex === 1) this.pickFile()
+      }
+    })
+  },
+
+  pickFile() {
+    wx.chooseMessageFile({
+      count: 1,
+      type: 'file',
+      success: res => {
+        const file = res.tempFiles[0]
+        const name = file.name || '文件'
+        const ext = (name.split('.').pop() || 'bin').toLowerCase()
+        wx.showLoading({ title: '上传中' })
+        api.uploadFile(file.path, 'file', file.type || 'application/octet-stream', ext)
+          .then(fileId => {
+            const payload = {
+              convId: this.data.convId,
+              kind: 'file',
+              imageUrl: fileId,
+              text: name,
+              mime: file.type || 'application/octet-stream',
+              fileSize: file.size || 0
+            }
+            if (this.data.reply) payload.replyToId = this.data.reply.id
+            return api.request('chat.send', payload)
+          })
+          .then(() => {
+            wx.hideLoading()
+            this.setData({ reply: null })
+            this.poll()
+          })
+          .catch(err => {
+            wx.hideLoading()
+            api.toastError(err)
+          })
+      }
+    })
+  },
+
+  toggleVoice() {
+    this.setData({ voiceMode: !this.data.voiceMode, showEmoji: false, pickingMention: false })
+  },
+
+  ensureRecorder() {
+    if (this.recorder) return this.recorder
+    const rm = wx.getRecorderManager()
+    rm.onStart(() => {
+      this.setData({ recording: true, recordSeconds: 0 })
+      this.timerRecord = setInterval(() => {
+        this.setData({ recordSeconds: this.data.recordSeconds + 1 })
+        if (this.data.recordSeconds >= 60) this.stopRecord()
+      }, 1000)
+    })
+    rm.onStop(res => {
+      if (this.timerRecord) {
+        clearInterval(this.timerRecord)
+        this.timerRecord = null
+      }
+      const seconds = Math.max(1, Math.round((res.duration || 0) / 1000))
+      const cancelled = this.cancelRecord
+      this.cancelRecord = false
+      this.setData({ recording: false, recordSeconds: 0 })
+      if (cancelled) return
+      if ((res.duration || 0) < 1000) {
+        wx.showToast({ title: '说话时间太短', icon: 'none' })
+        return
+      }
+      wx.showLoading({ title: '发送中' })
+      api.uploadFile(res.tempFilePath, 'audio', 'audio/mp3', 'mp3')
+        .then(fileId => {
+          const payload = {
+            convId: this.data.convId,
+            kind: 'voice',
+            imageUrl: fileId,
+            voiceSeconds: seconds,
+            mime: 'audio/mp3'
+          }
+          if (this.data.reply) payload.replyToId = this.data.reply.id
+          return api.request('chat.send', payload)
+        })
+        .then(() => {
+          wx.hideLoading()
+          this.setData({ reply: null })
+          this.poll()
+        })
+        .catch(err => {
+          wx.hideLoading()
+          api.toastError(err)
+        })
+    })
+    rm.onError(() => {
+      if (this.timerRecord) {
+        clearInterval(this.timerRecord)
+        this.timerRecord = null
+      }
+      this.setData({ recording: false, recordSeconds: 0 })
+      wx.showToast({ title: '录音失败，检查麦克风权限', icon: 'none' })
+    })
+    this.recorder = rm
+    return rm
+  },
+
+  startRecord() {
+    if (this.data.recording) return
+    this.cancelRecord = false
+    this.ensureRecorder().start({
+      duration: 60000,
+      format: 'mp3',
+      sampleRate: 16000,
+      numberOfChannels: 1,
+      encodeBitRate: 48000
+    })
+  },
+
+  stopRecord() {
+    if (!this.data.recording) return
+    this.ensureRecorder().stop()
+  },
+
+  cancelRecordTap() {
+    this.cancelRecord = true
+    this.stopRecord()
+    wx.showToast({ title: '已取消', icon: 'none' })
+  },
+
+  stopAudio() {
+    if (this.audio) {
+      try {
+        this.audio.stop()
+      } catch (e) {}
+    }
+    if (this.data.playingId) this.setData({ playingId: '' })
+  },
+
+  playVoice(e) {
+    const { id, url } = e.currentTarget.dataset
+    if (this.data.playingId === id) {
+      this.stopAudio()
+      return
+    }
+    this.stopAudio()
+    this.resolveMedia(url)
+      .then(real => {
+        if (!this.audio) {
+          this.audio = wx.createInnerAudioContext()
+          this.audio.onEnded(() => this.setData({ playingId: '' }))
+          this.audio.onError(() => this.setData({ playingId: '' }))
+        }
+        this.audio.src = real
+        this.audio.play()
+        this.setData({ playingId: id })
+      })
+      .catch(api.toastError)
+  },
+
+  resolveMedia(fileId) {
+    const cached = this.mediaCache[fileId]
+    if (cached) return Promise.resolve(cached)
+    return api.request('media.url', { fileId: fileId }).then(res => {
+      const url = (res && res.url) || fileId
+      this.mediaCache[fileId] = url
+      return url
+    })
+  },
+
+  openFile(e) {
+    const { url, name } = e.currentTarget.dataset
+    if (!url) return
+    wx.showLoading({ title: '准备文件' })
+    this.resolveMedia(url)
+      .then(real => new Promise((resolve, reject) => {
+        wx.downloadFile({
+          url: real,
+          success(r) {
+            if (r.statusCode === 200) resolve(r.tempFilePath)
+            else reject(new Error('下载失败(' + r.statusCode + ')'))
+          },
+          fail() { reject(new Error('下载失败')) }
+        })
+      }))
+      .then(path => {
+        wx.hideLoading()
+        wx.openDocument({
+          filePath: path,
+          showMenu: true,
+          fileType: (String(name || '').split('.').pop() || '').toLowerCase() || undefined,
+          fail() { wx.showToast({ title: '这个格式打不开', icon: 'none' }) }
+        })
+      })
+      .catch(err => {
+        wx.hideLoading()
+        api.toastError(err)
+      })
   },
 
   previewImage(e) {

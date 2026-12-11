@@ -18,11 +18,33 @@
     <view wx:for="{{messages}}" wx:key="id" id="m{{item.id}}" class="msg {{item.fromMe ? 'me' : ''}}"
           data-index="{{index}}" bindlongpress="onLongPress">
       <view wx:if="{{!item.fromMe && item.showName}}" class="sender">{{item.senderName}}</view>
+
       <view wx:if="{{item.kind === 'image' && item.imageUrl && !item.recalled}}" class="bubble image-bubble">
         <image class="bubble-img" src="{{item.imageUrl}}" mode="widthFix" bindtap="previewImage"
                data-url="{{item.imageUrl}}" />
       </view>
       <view wx:elif="{{item.kind === 'image' && !item.recalled}}" class="bubble image-loading">图片加载中…</view>
+
+      <view wx:elif="{{item.kind === 'voice' && !item.recalled}}"
+            class="bubble voice-bubble {{playingId === item.id ? 'playing' : ''}}"
+            style="width: {{item.voiceWidth}}rpx"
+            data-id="{{item.id}}" data-url="{{item.imageUrl}}" bindtap="playVoice">
+        <text class="voice-icon">{{playingId === item.id ? '❚❚' : '▶'}}</text>
+        <view class="voice-wave">
+          <view class="wave-bar" wx:for="{{[1,2,3]}}" wx:key="*this"></view>
+        </view>
+        <text class="voice-sec">{{item.voiceSeconds}}"</text>
+      </view>
+
+      <view wx:elif="{{item.kind === 'file' && !item.recalled}}" class="bubble file-bubble"
+            data-url="{{item.imageUrl}}" data-name="{{item.text}}" bindtap="openFile">
+        <view class="file-icon">{{item.extLabel}}</view>
+        <view class="file-body">
+          <text class="file-name ellipsis">{{item.text || '文件'}}</text>
+          <text class="file-meta">{{item.sizeText || '点击打开'}}</text>
+        </view>
+      </view>
+
       <view wx:else class="bubble {{item.recalled ? 'recalled' : ''}}">
         <view wx:if="{{item.replyTo && !item.recalled}}" class="quote">
           <text class="quote-name">{{item.replyTo.senderName}}</text>
@@ -32,6 +54,7 @@
         <text wx:else><text wx:for="{{item.segs}}" wx:for-item="seg" wx:key="index"
                            class="{{seg.at ? 'at' : ''}}">{{seg.t}}</text></text>
       </view>
+
       <view class="stamp">{{item.timeText}}</view>
     </view>
 
@@ -68,12 +91,22 @@
     </view>
 
     <view class="composer">
-      <view class="plus" bindtap="sendImage">＋</view>
-      <view class="tool" wx:if="{{type === 'group'}}" bindtap="toggleMention">@</view>
-      <view class="tool" bindtap="toggleEmoji">☺</view>
-      <input class="input" value="{{draft}}" placeholder="发消息…" placeholder-class="ph"
-             confirm-type="send" bindinput="onDraft" bindconfirm="send" adjust-position />
-      <view class="send {{draft ? 'on' : ''}}" bindtap="send">发送</view>
+      <view class="plus" bindtap="openMediaMenu">＋</view>
+      <view class="tool" bindtap="toggleVoice">{{voiceMode ? '⌨' : '🎤'}}</view>
+      <view class="tool" wx:if="{{type === 'group' && !voiceMode}}" bindtap="toggleMention">@</view>
+      <view class="tool" wx:if="{{!voiceMode}}" bindtap="toggleEmoji">☺</view>
+
+      <block wx:if="{{voiceMode}}">
+        <view class="record-btn {{recording ? 'on' : ''}}"
+              bindtouchstart="startRecord" bindtouchend="stopRecord" bindtouchcancel="cancelRecordTap">
+          {{recording ? '松开发送 ' + recordSeconds + '"' : '按住 说话'}}
+        </view>
+      </block>
+      <block wx:else>
+        <input class="input" value="{{draft}}" placeholder="发消息…" placeholder-class="ph"
+               confirm-type="send" bindinput="onDraft" bindconfirm="send" adjust-position />
+        <view class="send {{draft ? 'on' : ''}}" bindtap="send">发送</view>
+      </block>
     </view>
   </view>
 </view>

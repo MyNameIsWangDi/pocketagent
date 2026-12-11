@@ -65,7 +65,7 @@ function toastError(err) {
 }
 
 /** 上传本地文件，返回服务端 fileId（可直接用于 images 或聊天 imageUrl）。 */
-function uploadFile(filePath, kind, mime) {
+function uploadFile(filePath, kind, mime, extOverride) {
   const size = (() => {
     try {
       return wx.getFileSystemManager().statSync(filePath).size || 0
@@ -73,7 +73,8 @@ function uploadFile(filePath, kind, mime) {
       return 0
     }
   })()
-  const ext = (filePath.split('.').pop() || 'jpg').toLowerCase()
+  let ext = (filePath.split('.').pop() || 'jpg').toLowerCase()
+  if (extOverride) ext = String(extOverride).toLowerCase()
   return request('media.prepare', {
     kind: kind || 'image',
     ext: ext,
