@@ -2423,6 +2423,10 @@ fun ChatThreadScreen(
                     onSubmit = {
                         submitInput()
                         keepComposerFocused()
+                    },
+                    onTapAiWrite = {
+                        panel = 0
+                        showAiWriterDialog = true
                     }
                 )
             } else {

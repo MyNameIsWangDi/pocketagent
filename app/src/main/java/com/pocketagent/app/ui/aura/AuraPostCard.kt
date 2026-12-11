@@ -405,7 +405,7 @@ internal fun AuraPostCard(
                         modifier = Modifier
                             .clip(RoundedCornerShape(AuraRadius.micro))
                             .auraSquish(pressedScale = 0.94f) { onClickTag(tag) }
-                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
                     )
                 }
             }
