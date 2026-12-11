@@ -59,6 +59,10 @@ Page({
     wx.navigateTo({ url: '/pages/rooms/rooms' })
   },
 
+  createGroup() {
+    wx.navigateTo({ url: '/pages/groupcreate/groupcreate' })
+  },
+
   chatWith(e) {
     const uid = e.currentTarget.dataset.uid
     wx.showLoading({ title: '打开会话' })

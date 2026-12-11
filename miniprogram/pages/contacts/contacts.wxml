@@ -41,6 +41,10 @@
   </view>
 
   <view wx:else>
+    <view class="group-bar">
+      <text class="group-count">我加入的群 {{groups.length}}</text>
+      <view class="create-btn" bindtap="createGroup">＋ 建群</view>
+    </view>
     <view wx:if="{{groups.length === 0 && !loading}}" class="empty">还没有加入群聊</view>
     <view wx:for="{{groups}}" wx:key="id" class="item">
       <view class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})"

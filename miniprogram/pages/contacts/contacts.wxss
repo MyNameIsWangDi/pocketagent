@@ -82,6 +82,29 @@
   padding: 22rpx 24rpx;
 }
 
+.group-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 26rpx 14rpx;
+}
+
+.group-count {
+  font-size: 23rpx;
+  color: #646B76;
+}
+
+.create-btn {
+  padding: 0 22rpx;
+  height: 54rpx;
+  line-height: 54rpx;
+  border-radius: 27rpx;
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #007A52;
+  background: rgba(0, 184, 124, 0.12);
+}
+
 .tab {
   height: 62rpx;
   padding: 0 28rpx;

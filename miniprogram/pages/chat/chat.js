@@ -10,6 +10,7 @@ Page({
     type: 'single',
     messages: [],
     draft: '',
+    reply: null,
     hasMore: false,
     anchor: ''
   },
@@ -153,13 +154,44 @@ Page({
   send() {
     const text = (this.data.draft || '').trim()
     if (!text) return
-    this.setData({ draft: '' })
-    api.request('chat.send', { convId: this.data.convId, kind: 'text', text: text })
+    const payload = { convId: this.data.convId, kind: 'text', text: text }
+    if (this.data.reply) payload.replyToId = this.data.reply.id
+    this.setData({ draft: '', reply: null })
+    api.request('chat.send', payload)
       .then(() => this.poll())
       .catch(err => {
         api.toastError(err)
         this.setData({ draft: text })
       })
+  },
+
+  onLongPress(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const msg = this.data.messages[index]
+    if (!msg || msg.recalled) return
+    const items = msg.kind === 'text' ? ['回复', '复制'] : ['回复']
+    wx.showActionSheet({
+      itemList: items,
+      success: r => {
+        if (r.tapIndex === 0) {
+          this.setData({
+            reply: {
+              id: msg.id,
+              name: msg.fromMe ? '我' : (msg.senderName || '对方'),
+              text: msg.kind === 'image' ? '[图片]' : (msg.text || '')
+            }
+          })
+          return
+        }
+        if (items[r.tapIndex] === '复制') {
+          wx.setClipboardData({ data: msg.text || '' })
+        }
+      }
+    })
+  },
+
+  cancelReply() {
+    this.setData({ reply: null })
   },
 
   sendImage() {
@@ -171,13 +203,14 @@ Page({
         const path = res.tempFiles[0].tempFilePath
         wx.showLoading({ title: '发送中' })
         api.uploadFile(path, 'image', 'image/jpeg')
-          .then(fileId => api.request('chat.send', {
-            convId: this.data.convId,
-            kind: 'image',
-            imageUrl: fileId
-          }))
+          .then(fileId => {
+            const payload = { convId: this.data.convId, kind: 'image', imageUrl: fileId }
+            if (this.data.reply) payload.replyToId = this.data.reply.id
+            return api.request('chat.send', payload)
+          })
           .then(() => {
             wx.hideLoading()
+            this.setData({ reply: null })
             this.poll()
           })
           .catch(err => {

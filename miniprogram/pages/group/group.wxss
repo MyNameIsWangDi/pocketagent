@@ -92,6 +92,19 @@
   flex-shrink: 0;
 }
 
+.edit {
+  margin-left: 14rpx;
+  font-size: 23rpx;
+  color: #6D5DFB;
+  flex-shrink: 0;
+}
+
+.tip {
+  padding: 4rpx 0 16rpx;
+  font-size: 21rpx;
+  color: #A8AEB8;
+}
+
 .members-head {
   display: flex;
   align-items: center;

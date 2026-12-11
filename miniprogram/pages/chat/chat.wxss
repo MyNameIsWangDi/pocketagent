@@ -102,13 +102,78 @@
   color: #A8AEB8;
 }
 
+.composer-wrap {
+  background: #fff;
+  box-shadow: 0 -4rpx 20rpx rgba(17, 20, 24, 0.05);
+}
+
+.reply-bar {
+  display: flex;
+  align-items: center;
+  padding: 12rpx 24rpx 0;
+}
+
+.reply-name {
+  display: block;
+  font-size: 22rpx;
+  color: #6D5DFB;
+  font-weight: 600;
+}
+
+.reply-text {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 21rpx;
+  color: #9AA1AC;
+  max-width: 480rpx;
+}
+
+.reply-close {
+  margin-left: 16rpx;
+  font-size: 22rpx;
+  color: #F25C54;
+  flex-shrink: 0;
+}
+
+.quote {
+  padding: 10rpx 14rpx;
+  margin-bottom: 10rpx;
+  border-radius: 12rpx;
+  background: rgba(17, 20, 24, 0.06);
+  font-size: 23rpx;
+  line-height: 1.45;
+}
+
+.msg.me .quote {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.quote-name {
+  display: block;
+  color: #6D5DFB;
+  font-weight: 600;
+  font-size: 21rpx;
+}
+
+.msg.me .quote-name {
+  color: #fff;
+}
+
+.quote-text {
+  display: block;
+  color: #646B76;
+}
+
+.msg.me .quote-text {
+  color: rgba(255, 255, 255, 0.9);
+}
+
 .composer {
   display: flex;
   align-items: center;
   gap: 14rpx;
   padding: 14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));
   background: #fff;
-  box-shadow: 0 -4rpx 20rpx rgba(17, 20, 24, 0.05);
 }
 
 .plus {

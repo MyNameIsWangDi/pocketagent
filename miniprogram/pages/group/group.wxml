@@ -4,7 +4,7 @@
       <view class="avatar">{{conv.avatarText}}</view>
       <view class="hero-text">
         <text class="name">{{conv.name}}</text>
-        <text class="sub">{{conv.memberCount}} 人<text wx:if="{{isOwner}}"> · 我是群主</text></text>
+        <text class="sub">{{conv.memberCount}} 人<text wx:if="{{isOwner}}"> · 我是群主</text><text wx:else> · {{discoverable ? '可被搜索' : '仅邀请加入'}}</text></text>
       </view>
     </view>
 
@@ -17,10 +17,17 @@
       <view class="row">
         <text class="label">群介绍</text>
         <text class="value">{{conv.description || '还没有群介绍'}}</text>
+        <text class="edit" wx:if="{{isOwner}}" catchtap="editVisibility">编辑</text>
       </view>
-      <view class="row" wx:if="{{conv.announcement}}">
+      <view class="row">
         <text class="label">群公告</text>
-        <text class="value">{{conv.announcement}}</text>
+        <text class="value">{{conv.announcement || '还没有群公告'}}</text>
+        <text class="edit" wx:if="{{isOwner}}" catchtap="editAnnouncement">编辑</text>
+      </view>
+      <view class="row" wx:if="{{isOwner}}">
+        <text class="label">群名称</text>
+        <text class="value">{{conv.name}}</text>
+        <text class="edit" catchtap="rename">改名</text>
       </view>
       <view class="row" wx:if="{{conv.tags.length}}">
         <text class="label">标签</text>
@@ -39,7 +46,8 @@
       </view>
       <view class="members">
         <view wx:for="{{members}}" wx:key="uid" class="member"
-              data-uid="{{item.uid}}" data-name="{{item.name}}" data-seed="{{item.uid}}" bindtap="openMember">
+              data-uid="{{item.uid}}" data-name="{{item.name}}" data-seed="{{item.uid}}"
+              bindtap="openMember" bindlongpress="manageMember">
           <view class="m-avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})">
             <image wx:if="{{item.avatarUrl}}" class="m-avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" />
             <text wx:else>{{item.avatarText}}</text>
@@ -47,11 +55,13 @@
           <text class="m-name">{{item.name}}<text wx:if="{{item.isOwner}}" class="owner">群主</text></text>
         </view>
       </view>
+      <view class="tip" wx:if="{{isOwner}}">长按成员可以转让群主或移出群聊</view>
     </view>
 
     <view class="foot">
       <view class="btn primary" bindtap="openChat">进入群聊</view>
       <view class="btn danger" bindtap="leave">退出群聊</view>
+      <view class="btn danger" wx:if="{{isOwner}}" bindtap="dismiss">解散群聊</view>
     </view>
   </block>
 

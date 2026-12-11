@@ -9,6 +9,7 @@ Page({
     owner: '',
     isOwner: false,
     me: {},
+    discoverable: false,
     loading: false,
     error: ''
   },
@@ -31,6 +32,7 @@ Page({
         const conv = (res.conversations || []).find(c => c.id === this.data.convId) || null
         this.setData({
           conv: conv,
+          discoverable: !!(conv && conv.discoverable),
           isOwner: !!(conv && conv.owner && conv.owner === me.uid),
           me: me
         })
@@ -113,6 +115,134 @@ Page({
         wx.hideLoading()
         api.toastError(err)
       })
+  },
+
+  rename() {
+    wx.showModal({
+      title: '修改群名称',
+      editable: true,
+      placeholderText: (this.data.conv && this.data.conv.name) || '新的群名称',
+      success: r => {
+        if (!r.confirm) return
+        const name = (r.content || '').trim()
+        if (!name) return
+        api.request('group.rename', { convId: this.data.convId, name: name })
+          .then(() => {
+            wx.showToast({ title: '已改名', icon: 'none' })
+            this.load()
+          })
+          .catch(api.toastError)
+      }
+    })
+  },
+
+  editAnnouncement() {
+    wx.showModal({
+      title: '群公告',
+      editable: true,
+      placeholderText: (this.data.conv && this.data.conv.announcement) || '写点群规或通知，最多 500 字',
+      success: r => {
+        if (!r.confirm) return
+        api.request('group.announcement', {
+          convId: this.data.convId,
+          announcement: (r.content || '').trim()
+        })
+          .then(() => {
+            wx.showToast({ title: '公告已更新', icon: 'none' })
+            this.load()
+          })
+          .catch(api.toastError)
+      }
+    })
+  },
+
+  editVisibility() {
+    wx.showModal({
+      title: '群介绍',
+      editable: true,
+      placeholderText: (this.data.conv && this.data.conv.description) || '这大概是个什么群',
+      success: r => {
+        if (!r.confirm) return
+        const description = (r.content || '').trim()
+        wx.showModal({
+          title: '允许被搜索到？',
+          content: '公开后其他同学能在「发现群聊」里搜到这个群',
+          confirmText: '公开',
+          cancelText: '不公开',
+          success: r2 => {
+            api.request('group.visibility', {
+              convId: this.data.convId,
+              description: description,
+              discoverable: !!r2.confirm,
+              tags: (this.data.conv && this.data.conv.tags) || []
+            })
+              .then(() => {
+                wx.showToast({ title: '已保存', icon: 'none' })
+                this.load()
+              })
+              .catch(api.toastError)
+          }
+        })
+      }
+    })
+  },
+
+  manageMember(e) {
+    const d = e.currentTarget.dataset
+    if (!this.data.isOwner || !d.uid || d.uid === this.data.owner) return
+    wx.showActionSheet({
+      itemList: ['设为群主', '移出群聊'],
+      success: r => {
+        if (r.tapIndex === 0) {
+          wx.showModal({
+            title: '转让群主',
+            content: '转让后你将变成普通成员，且不能撤回',
+            confirmColor: '#F25C54',
+            success: m => {
+              if (!m.confirm) return
+              api.request('group.transfer', { convId: this.data.convId, uid: d.uid })
+                .then(() => {
+                  wx.showToast({ title: '已转让', icon: 'none' })
+                  this.load()
+                })
+                .catch(api.toastError)
+            }
+          })
+          return
+        }
+        wx.showModal({
+          title: '移出群聊',
+          content: '把 ' + (d.name || '该成员') + ' 移出群聊？',
+          confirmColor: '#F25C54',
+          success: m => {
+            if (!m.confirm) return
+            api.request('group.kick', { convId: this.data.convId, uid: d.uid })
+              .then(() => {
+                wx.showToast({ title: '已移出', icon: 'none' })
+                this.load()
+              })
+              .catch(api.toastError)
+          }
+        })
+      }
+    })
+  },
+
+  dismiss() {
+    wx.showModal({
+      title: '解散群聊',
+      content: '解散后所有成员都会失去这个群，聊天记录保留在各自设备上，操作不可恢复。',
+      confirmColor: '#F25C54',
+      success: r => {
+        if (!r.confirm) return
+        api.request('group.dismiss', { convId: this.data.convId })
+          .then(() => {
+            wx.showToast({ title: '群已解散', icon: 'none' })
+            setTimeout(() => wx.reLaunch({ url: '/pages/messages/messages' }), 600)
+          })
+          .catch(api.toastError)
+      }
+    })
   },
 
   leave() {

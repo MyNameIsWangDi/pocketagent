@@ -13,7 +13,8 @@
     "pages/user/user",
     "pages/people/people",
     "pages/rooms/rooms",
-    "pages/group/group"
+    "pages/group/group",
+    "pages/groupcreate/groupcreate"
   ],
   "window": {
     "backgroundTextStyle": "dark",

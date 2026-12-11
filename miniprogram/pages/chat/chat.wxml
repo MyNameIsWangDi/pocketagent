@@ -12,24 +12,40 @@
   >
     <view wx:if="{{hasMore}}" class="more" bindtap="loadMore">查看更早消息</view>
 
-    <view wx:for="{{messages}}" wx:key="id" id="m{{item.id}}" class="msg {{item.fromMe ? 'me' : ''}}">
+    <view wx:for="{{messages}}" wx:key="id" id="m{{item.id}}" class="msg {{item.fromMe ? 'me' : ''}}"
+          data-index="{{index}}" bindlongpress="onLongPress">
       <view wx:if="{{!item.fromMe && item.showName}}" class="sender">{{item.senderName}}</view>
       <view wx:if="{{item.kind === 'image' && item.imageUrl}}" class="bubble image-bubble">
         <image class="bubble-img" src="{{item.imageUrl}}" mode="widthFix" bindtap="previewImage"
                data-url="{{item.imageUrl}}" />
       </view>
       <view wx:elif="{{item.kind === 'image'}}" class="bubble image-loading">图片加载中…</view>
-      <view wx:else class="bubble {{item.recalled ? 'recalled' : ''}}">{{item.text}}</view>
+      <view wx:else class="bubble {{item.recalled ? 'recalled' : ''}}">
+        <view wx:if="{{item.replyTo}}" class="quote">
+          <text class="quote-name">{{item.replyTo.senderName}}</text>
+          <text class="quote-text">{{item.replyTo.text}}</text>
+        </view>
+        <text>{{item.text}}</text>
+      </view>
       <view class="stamp">{{item.timeText}}</view>
     </view>
 
     <view id="bottom" style="height: 8rpx"></view>
   </scroll-view>
 
-  <view class="composer">
-    <view class="plus" bindtap="sendImage">＋</view>
-    <input class="input" value="{{draft}}" placeholder="发消息…" placeholder-class="ph"
-           confirm-type="send" bindinput="onDraft" bindconfirm="send" adjust-position />
-    <view class="send {{draft ? 'on' : ''}}" bindtap="send">发送</view>
+  <view class="composer-wrap">
+    <view class="reply-bar" wx:if="{{reply}}">
+      <view class="grow">
+        <text class="reply-name">回复 {{reply.name}}</text>
+        <text class="reply-text ellipsis">{{reply.text}}</text>
+      </view>
+      <text class="reply-close" bindtap="cancelReply">取消</text>
+    </view>
+    <view class="composer">
+      <view class="plus" bindtap="sendImage">＋</view>
+      <input class="input" value="{{draft}}" placeholder="发消息…" placeholder-class="ph"
+             confirm-type="send" bindinput="onDraft" bindconfirm="send" adjust-position />
+      <view class="send {{draft ? 'on' : ''}}" bindtap="send">发送</view>
+    </view>
   </view>
 </view>
