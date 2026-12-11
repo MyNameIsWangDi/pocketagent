@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pocketagent.app.data.model.ApiPresets
 import com.pocketagent.app.data.model.ApiProfile
+import com.pocketagent.app.data.model.DefaultApiConfig
 import com.pocketagent.app.data.model.DefaultVoiceApiConfig
 import com.pocketagent.app.data.model.VoiceConfig
 import com.pocketagent.app.overlay.OverlayController
@@ -91,7 +92,6 @@ import com.pocketagent.app.ui.ConnectionUiState
 import com.pocketagent.app.ui.MainViewModel
 import com.pocketagent.app.ui.components.OverlayToggleCard
 import com.pocketagent.app.ui.components.StatusDashboardCard
-import com.pocketagent.app.ui.components.ThemeModeCard
 import com.pocketagent.app.ui.components.frostBackground
 import com.pocketagent.app.ui.theme.LocalPocketColors
 import java.util.Locale
@@ -117,29 +117,39 @@ fun ApiSettingsScreen(
         contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { overlayEnabled = OverlayController.canDrawOverlays(context) }
 
-    LaunchedEffect(Unit) { viewModel.refreshDashboard(activeProfile) }
-
     val defaultProfile = remember(profiles, activeProfile) {
         activeProfile ?: profiles.firstOrNull { it.isDefault } ?: profiles.firstOrNull()
     }
+    LaunchedEffect(defaultProfile) { viewModel.refreshDashboard(defaultProfile) }
 
     var editingProfile by remember { mutableStateOf<ApiProfile?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    var savingProfile by remember { mutableStateOf(false) }
 
     if (showEditor) {
         ApiProfileEditorSheet(
             initial = editingProfile,
             connectionState = connectionState,
+            saving = savingProfile,
             onDismiss = {
                 showEditor = false
+                savingProfile = false
                 viewModel.resetConnectionState()
             },
             onTestConnection = { viewModel.testApiConnection(it) },
             onFetchModels = { url, key -> viewModel.fetchAvailableModels(url, key) },
             onSave = { profile ->
-                viewModel.saveApiProfile(profile) {
-                    showEditor = false
-                    viewModel.resetConnectionState()
+                if (!savingProfile) {
+                    savingProfile = true
+                    viewModel.saveApiProfile(
+                        profile,
+                        onSaved = {
+                            savingProfile = false
+                            showEditor = false
+                            viewModel.resetConnectionState()
+                        },
+                        onFailed = { savingProfile = false }
+                    )
                 }
             }
         )
@@ -211,16 +221,9 @@ fun ApiSettingsScreen(
                 .fillMaxSize()
                 .frostBackground(extra)
                 .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                ThemeModeCard(
-                    current = viewModel.themeMode.collectAsStateWithLifecycle().value,
-                    onSelect = { viewModel.setThemeMode(it) }
-                )
-            }
-
             item {
                 ConcurrencyLimitCard(
                     limit = viewModel.concurrencyLimit.collectAsStateWithLifecycle().value,
@@ -374,7 +377,11 @@ fun ApiSettingsScreen(
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "API Key 经 Android Keystore 本地加密保存",
+                                text = if (profiles.any { it.apiKey.isBlank() }) {
+                                    "留空 Key = 云端默认；填写后 Keystore 加密并优先直连"
+                                } else {
+                                    "API Key 经 Android Keystore 本地加密保存"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -555,7 +562,7 @@ fun ApiSettingsScreen(
                                         color = MaterialTheme.colorScheme.surfaceVariant
                                     ) {
                                         Text(
-                                            text = prof.maskedApiKey(),
+                                            text = if (prof.apiKey.isBlank()) "云端默认" else prof.maskedApiKey(),
                                             fontFamily = FontFamily.Monospace,
                                             style = MaterialTheme.typography.labelSmall,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -701,6 +708,7 @@ private fun ConcurrencyLimitCard(
 private fun ApiProfileEditorSheet(
     initial: ApiProfile?,
     connectionState: ConnectionUiState,
+    saving: Boolean,
     onDismiss: () -> Unit,
     onTestConnection: (ApiProfile) -> Unit,
     onFetchModels: (String, String) -> Unit,
@@ -779,6 +787,11 @@ private fun ApiProfileEditorSheet(
                                 if (preset.defaultModel.isNotEmpty()) {
                                     model = preset.defaultModel
                                 }
+                                supportsToolCalling = preset.supportsTools
+                                // 自建中继不校验 Key，填个占位值避免被当成「走云端网关」。
+                                if (preset.keyless) {
+                                    apiKey = DefaultApiConfig.RELAY_PLACEHOLDER_KEY
+                                }
                             }
                     ) {
                         Text(
@@ -814,9 +827,20 @@ private fun ApiProfileEditorSheet(
                 value = apiKey,
                 onValueChange = { apiKey = it },
                 label = { Text("API Key") },
-                placeholder = { Text("sk-...") },
+                placeholder = { Text("留空使用云端默认，或填写 sk-...") },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
+                supportingText = {
+                    Text(
+                        if (apiKey == DefaultApiConfig.RELAY_PLACEHOLDER_KEY) {
+                            "自建中继不做鉴权，这里已自动填好占位值，不用改。"
+                        } else {
+                            "留空 = 使用已登录账号的云端默认模型；填写 = 用你的 Key 直连，" +
+                                "Key 只加密保存在本机。"
+                        },
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                },
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     IconButton(onClick = { showKey = !showKey }) {
@@ -842,12 +866,25 @@ private fun ApiProfileEditorSheet(
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         } else {
                             IconButton(
+                                enabled = apiKey.isNotBlank(),
                                 onClick = {
                                     onFetchModels(baseUrl.trim(), apiKey.trim())
                                     showModelPicker = true
                                 }
                             ) {
-                                Icon(Icons.Outlined.CloudDownload, contentDescription = "拉取模型列表")
+                                Icon(
+                                    Icons.Outlined.CloudDownload,
+                                    contentDescription = if (apiKey.isBlank()) {
+                                        "云端默认模型由服务端管理"
+                                    } else {
+                                        "拉取模型列表"
+                                    },
+                                    tint = if (apiKey.isBlank()) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
                             }
                         }
                     },
@@ -934,7 +971,8 @@ private fun ApiProfileEditorSheet(
 
             OutlinedButton(
                 onClick = { onTestConnection(buildDraft()) },
-                enabled = !connectionState.isTesting && baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank(),
+                enabled = !connectionState.isTesting &&
+                    (apiKey.isBlank() || (baseUrl.isNotBlank() && model.isNotBlank())),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -977,7 +1015,8 @@ private fun ApiProfileEditorSheet(
                 }
                 Button(
                     onClick = { onSave(buildDraft()) },
-                    enabled = baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank(),
+                    enabled = !saving &&
+                        (apiKey.isBlank() || (baseUrl.isNotBlank() && model.isNotBlank())),
                     shape = RoundedCornerShape(50),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                         containerColor = extra.coral,
@@ -985,7 +1024,7 @@ private fun ApiProfileEditorSheet(
                     ),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("保存配置")
+                    Text(if (saving) "保存中…" else "保存配置")
                 }
             }
         }

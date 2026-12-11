@@ -25,14 +25,30 @@ data class ApiPreset(
     val name: String,
     val baseUrl: String,
     val defaultModel: String,
-    val hint: String
+    val hint: String,
+    /** 自建中继不校验 Key：客户端会用占位值填上，避免被当成「走云端网关」。 */
+    val keyless: Boolean = false,
+    /** 该接口是否支持 function calling / tools。 */
+    val supportsTools: Boolean = true
 )
 
 object DefaultApiConfig {
     const val NAME = "TeleAI (Xing4.1-Preview)"
+    const val PLATFORM_NAME = "云端默认 AI"
     const val BASE_URL = "https://api-maas.teleai.com.cn/v1/chat/completions"
-    const val API_KEY = "sk-POs8H5QZqKYrafbT49H8r3e98J6tLLp9G7J2nEqSUV5Hjo2FX5AJ"
+    /** No shared key is shipped in the APK. Users must configure their own key or use the platform gateway. */
+    const val API_KEY = ""
     const val MODEL = "Xing4.1-Preview"
+
+    /** 自建 Qwen 中继（阿里云 101.201.51.220/qwen）地址与模型。 */
+    const val RELAY_NAME = "自建 Qwen (我的服务器)"
+    const val RELAY_BASE_URL = "http://101.201.51.220/qwen/v1"
+    const val RELAY_MODEL = "strata/qwen4-35b-a3b-compact"
+    /**
+     * 中继不做鉴权，但 OpenAiClient 把「空 Key」解释为走平台网关，
+     * 所以这里给一个占位 Key，让请求按自带 Key 直连中继。
+     */
+    const val RELAY_PLACEHOLDER_KEY = "relay-no-key"
 }
 
 /** 天翼 AI（TeleAI）语音识别默认配置（对齐 2202011 短语音识别文档）。 */
@@ -64,6 +80,14 @@ object ApiPresets {
             baseUrl = DefaultApiConfig.BASE_URL,
             defaultModel = DefaultApiConfig.MODEL,
             hint = "默认星辰大模型接口"
+        ),
+        ApiPreset(
+            name = DefaultApiConfig.RELAY_NAME,
+            baseUrl = DefaultApiConfig.RELAY_BASE_URL,
+            defaultModel = DefaultApiConfig.RELAY_MODEL,
+            hint = "走自己的阿里云中继，不用填 Key；单请求排队，首字约 5-20 秒",
+            keyless = true,
+            supportsTools = false
         ),
         ApiPreset(
             name = "DeepSeek",
