@@ -1,7 +1,10 @@
 <view class="chat">
-  <view class="chat-head" wx:if="{{type === 'group'}}">
+  <view class="chat-head">
     <text class="head-title ellipsis">{{title}}</text>
-    <text class="head-link" bindtap="openGroup">群资料</text>
+    <view class="head-ops">
+      <text class="head-link" bindtap="goSearch">搜索</text>
+      <text class="head-link" wx:if="{{type === 'group'}}" bindtap="openGroup">群资料</text>
+    </view>
   </view>
 
   <scroll-view

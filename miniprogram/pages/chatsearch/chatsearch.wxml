@@ -1,0 +1,46 @@
+<view class="page">
+  <view class="search card">
+    <input class="search-input" value="{{keyword}}" placeholder="搜消息内容、图片和文件" placeholder-class="ph"
+           confirm-type="search" focus bindinput="onKeyword" bindconfirm="search" />
+    <view class="clear" wx:if="{{keyword}}" bindtap="clear">×</view>
+    <view class="search-btn" bindtap="search">搜索</view>
+  </view>
+
+  <view class="scope" wx:if="{{convId}}">
+    <text class="scope-text">只在「{{convName}}」里搜</text>
+    <text class="scope-x" bindtap="clearScope">搜全部会话</text>
+  </view>
+
+  <view class="filters">
+    <view wx:for="{{filters}}" wx:key="key" class="filter {{sender === item.key ? 'on' : ''}}"
+          data-key="{{item.key}}" bindtap="pickFilter">{{item.label}}</view>
+  </view>
+
+  <skeleton wx:if="{{loading && !items.length}}" kind="list" count="4" />
+
+  <view wx:if="{{!loading && !searched}}" class="tip">
+    <text class="tip-title">找一条旧消息</text>
+    <text class="tip-sub">输入关键词，会搜你参与的所有会话；聊天页右上角进来可以只搜当前会话</text>
+  </view>
+
+  <view wx:if="{{searched && !loading && !items.length}}" class="tip">
+    <text class="tip-title">{{error ? '搜索失败' : '没有找到相关消息'}}</text>
+    <text class="tip-sub">{{error || '换个词试试，或者放宽筛选项'}}</text>
+  </view>
+
+  <view class="count" wx:if="{{items.length}}">共 {{items.length}} 条结果</view>
+
+  <view wx:for="{{items}}" wx:key="messageId" class="item card"
+        data-convid="{{item.convId}}" data-convname="{{item.convName}}" data-convtype="{{item.convType}}"
+        bindtap="openResult">
+    <view class="avatar" style="background: linear-gradient(135deg, {{item.from}}, {{item.to}})">{{item.avatarText}}</view>
+    <view class="grow info">
+      <view class="row between">
+        <text class="conv ellipsis">{{item.convName}}</text>
+        <text class="time">{{item.timeText}}</text>
+      </view>
+      <text class="who">{{item.whoText}}</text>
+      <text class="preview">{{item.preview}}</text>
+    </view>
+  </view>
+</view>

@@ -27,6 +27,13 @@
   font-weight: 600;
 }
 
+.head-ops {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  flex-shrink: 0;
+}
+
 .image-loading {
   font-size: 24rpx;
   color: #9AA1AC;

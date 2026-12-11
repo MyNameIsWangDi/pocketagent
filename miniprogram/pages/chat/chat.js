@@ -63,6 +63,13 @@ Page({
     wx.navigateTo({ url: '/pages/group/group?id=' + this.data.convId })
   },
 
+  goSearch() {
+    wx.navigateTo({
+      url: '/pages/chatsearch/chatsearch?convId=' + this.data.convId +
+        '&name=' + encodeURIComponent(this.data.title)
+    })
+  },
+
   // 聊天图片是私密媒体，直链会 403，必须用 media.url 换带签名的临时地址。
   resolveImages(list) {
     const todo = (list || []).filter(m => m.kind === 'image' && m.imageUrl && !m.mediaResolved)

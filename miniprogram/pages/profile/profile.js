@@ -119,18 +119,7 @@ Page({
   },
 
   editProfile() {
-    const me = this.data.me || {}
-    wx.showModal({
-      title: '改个签名',
-      editable: true,
-      placeholderText: me.signature || '一句话介绍自己',
-      success: res => {
-        if (!res.confirm) return
-        api.request('auth.update', { signature: res.content || '' })
-          .then(() => this.loadProfile())
-          .catch(api.toastError)
-      }
-    })
+    wx.navigateTo({ url: '/pages/profileedit/profileedit' })
   },
 
   aboutServer() {

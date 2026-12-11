@@ -22,7 +22,9 @@
     "pages/bottle/bottle",
     "pages/bottledetail/bottledetail",
     "pages/capsule/capsule",
-    "pages/capsulecreate/capsulecreate"
+    "pages/capsulecreate/capsulecreate",
+    "pages/chatsearch/chatsearch",
+    "pages/profileedit/profileedit"
   ],
   "window": {
     "backgroundTextStyle": "dark",

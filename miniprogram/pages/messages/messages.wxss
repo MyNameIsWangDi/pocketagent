@@ -6,6 +6,26 @@
   margin-bottom: 2rpx;
 }
 
+.search-bar {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin: 16rpx 24rpx;
+  padding: 0 24rpx;
+  height: 72rpx;
+  border-radius: 36rpx;
+  background: #fff;
+}
+
+.search-icon {
+  font-size: 24rpx;
+}
+
+.search-text {
+  font-size: 25rpx;
+  color: #9AA1AC;
+}
+
 .avatar-wrap {
   position: relative;
   margin-right: 20rpx;

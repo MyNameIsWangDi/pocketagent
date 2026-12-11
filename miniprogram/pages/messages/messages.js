@@ -71,6 +71,10 @@ Page({
     getApp().setUnread(localTotal)
   },
 
+  goSearch() {
+    wx.navigateTo({ url: '/pages/chatsearch/chatsearch' })
+  },
+
   openChat(e) {
     const { id, name, type } = e.currentTarget.dataset
     wx.navigateTo({

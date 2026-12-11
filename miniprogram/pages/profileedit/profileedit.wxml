@@ -1,0 +1,74 @@
+<view class="page">
+  <view class="card block avatar-block">
+    <view class="avatar-wrap" bindtap="pickAvatar">
+      <image wx:if="{{preview}}" class="avatar-big" src="{{preview}}" mode="aspectFill" />
+      <view wx:else class="avatar-big fallback" style="background: linear-gradient(135deg, {{from}}, {{to}})">{{avatarText}}</view>
+      <view class="avatar-mask">{{uploading ? '上传中' : '换头像'}}</view>
+    </view>
+    <text class="hint">点头像从相册选一张，方图效果最好</text>
+  </view>
+
+  <view class="card block">
+    <view class="field">
+      <text class="label">昵称</text>
+      <input class="input" value="{{nickName}}" maxlength="20" data-field="nickName"
+             placeholder="同学怎么称呼你" placeholder-class="ph" bindinput="onField" />
+    </view>
+
+    <view class="field">
+      <text class="label">签名</text>
+      <input class="input" value="{{signature}}" maxlength="80" data-field="signature"
+             placeholder="一句话介绍自己" placeholder-class="ph" bindinput="onField" />
+    </view>
+
+    <view class="field">
+      <text class="label">校区</text>
+      <input class="input" value="{{campus}}" maxlength="40" data-field="campus"
+             placeholder="比如 中原校区" placeholder-class="ph" bindinput="onField" />
+    </view>
+
+    <view class="field">
+      <text class="label">院系</text>
+      <input class="input" value="{{department}}" maxlength="40" data-field="department"
+             placeholder="比如 工程造价" placeholder-class="ph" bindinput="onField" />
+    </view>
+
+    <view class="field">
+      <text class="label">年级</text>
+      <input class="input" value="{{grade}}" maxlength="20" data-field="grade"
+             placeholder="比如 23 级" placeholder-class="ph" bindinput="onField" />
+    </view>
+
+    <view class="field no-border">
+      <text class="label">MBTI</text>
+      <picker mode="selector" range="{{mbtiOptions}}" bindchange="pickMbti">
+        <view class="picker">{{mbti || '不填也行'}}</view>
+      </picker>
+    </view>
+  </view>
+
+  <view class="card block">
+    <text class="label">兴趣标签</text>
+    <view class="tags">
+      <view class="tag" wx:for="{{interests}}" wx:key="*this">
+        <text>{{item}}</text>
+        <text class="tag-x" data-index="{{index}}" catchtap="removeInterest">×</text>
+      </view>
+      <text wx:if="{{!interests.length}}" class="tag-empty">还没有标签，加几个让同学更容易找到你</text>
+    </view>
+    <view class="add-row">
+      <input class="input small" value="{{interestDraft}}" maxlength="8"
+             placeholder="最多 8 个字" placeholder-class="ph" bindinput="onInterestDraft" bindconfirm="addInterest" />
+      <view class="add-btn" bindtap="addInterest">添加</view>
+    </view>
+  </view>
+
+  <view class="card block">
+    <text class="label">交友手册</text>
+    <textarea class="textarea" value="{{socialManual}}" maxlength="400"
+              placeholder="想认识什么样的朋友、平时爱做什么，写清楚别人更好开口"
+              placeholder-class="ph" bindinput="onField" data-field="socialManual" />
+  </view>
+
+  <view class="btn-primary {{saving || uploading ? 'disabled' : ''}}" bindtap="save">{{saving ? '保存中…' : '保存'}}</view>
+</view>

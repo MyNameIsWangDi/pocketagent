@@ -1,4 +1,9 @@
 <view class="page">
+  <view class="search-bar" bindtap="goSearch">
+    <text class="search-icon">🔍</text>
+    <text class="search-text">搜索聊天记录</text>
+  </view>
+
   <view wx:if="{{conversations.length === 0 && loading}}">
     <skeleton kind="list" count="6" />
   </view>

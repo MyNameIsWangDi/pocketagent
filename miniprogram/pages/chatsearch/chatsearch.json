@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "搜索聊天记录",
+  "usingComponents": {
+    "skeleton": "/components/skeleton/skeleton"
+  }
+}
