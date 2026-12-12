@@ -143,6 +143,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -231,6 +232,7 @@ import com.pocketagent.app.ui.components.ImmersiveDialogBars
 import com.pocketagent.app.ui.components.lightIconsOn
 import com.pocketagent.app.ui.components.rememberScreenActive
 import com.pocketagent.app.ui.components.ImMotion
+import com.pocketagent.app.ui.components.FullscreenVideoDialog
 import com.pocketagent.app.ui.components.ImageViewerDialog
 import com.pocketagent.app.ui.components.MarkdownText
 import com.pocketagent.app.ui.components.RichCard
@@ -242,6 +244,7 @@ import com.pocketagent.app.ui.components.imEmojiCatalog
 import com.pocketagent.app.ui.components.imShouldShowTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import java.io.File
 import kotlin.math.max
@@ -395,6 +398,7 @@ fun ChatThreadScreen(
     var replyTarget by remember(activeConvId) { mutableStateOf<SocialMessage?>(null) }
     var forwardTarget by remember { mutableStateOf<SocialMessage?>(null) }
     var previewImageMessage by remember { mutableStateOf<SocialMessage?>(null) }
+    var previewVideoMessage by remember { mutableStateOf<SocialMessage?>(null) }
     var previewFileMessage by remember { mutableStateOf<SocialMessage?>(null) }
     var locationDraft by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var locationLabel by remember { mutableStateOf("") }
@@ -408,8 +412,10 @@ fun ChatThreadScreen(
             delay(3000)
         }
     }
-    LaunchedEffect(activeConvId, input) {
-        viewModel.noteTyping(activeConvId, input.isNotBlank())
+    LaunchedEffect(activeConvId) {
+        snapshotFlow { input.isNotBlank() }
+            .distinctUntilChanged()
+            .collect { active -> viewModel.noteTyping(activeConvId, active) }
     }
     var groupMembersList by remember(activeConvId) { mutableStateOf<List<SocialProfile>>(emptyList()) }
     var replySuggestions by remember(activeConvId) { mutableStateOf<List<String>>(emptyList()) }
@@ -492,10 +498,14 @@ fun ChatThreadScreen(
         }
     }
 
-    LaunchedEffect(activeConvId, input) {
-        if (initialInput.isBlank() || input != initialInput) {
-            viewModel.setChatDraft(activeConvId, input)
-        }
+    LaunchedEffect(activeConvId) {
+        snapshotFlow { input }
+            .distinctUntilChanged()
+            .collect { draft ->
+                if (initialInput.isBlank() || draft != initialInput) {
+                    viewModel.setChatDraft(activeConvId, draft)
+                }
+            }
     }
     var playingId by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -1970,6 +1980,7 @@ fun ChatThreadScreen(
                             },
                             onPlayVoice = { target -> toggleVoice(target) },
                             onPreviewImage = { target -> previewImageMessage = target },
+                            onPreviewVideo = { target -> previewVideoMessage = target },
                             onOpenFile = { target -> previewFileMessage = target },
                             onOpenLocation = { target ->
                                 val label = Uri.encode(target.text.ifBlank { "位置" })
@@ -2927,6 +2938,17 @@ fun ChatThreadScreen(
             privateMedia = true,
             onDismiss = { previewImageMessage = null }
         )
+    }
+
+    previewVideoMessage?.let { target ->
+        val fileId = target.imageUrl.ifBlank { target.localPath }
+        val (videoUrl, _) = rememberMediaUrl(fileId, sign = target.imageUrl.isNotBlank())
+        if (videoUrl != null) {
+            FullscreenVideoDialog(
+                url = videoUrl,
+                onDismiss = { previewVideoMessage = null }
+            )
+        }
     }
 
     previewFileMessage?.let { target ->
@@ -3897,6 +3919,7 @@ private fun MessageRow(
     onCopy: (String) -> Unit,
     onPlayVoice: (SocialMessage) -> Unit,
     onPreviewImage: (SocialMessage) -> Unit,
+    onPreviewVideo: (SocialMessage) -> Unit = {},
     onOpenFile: (SocialMessage) -> Unit,
     onOpenLocation: (SocialMessage) -> Unit,
     onJumpToReply: (SocialReplyRef) -> Unit,
@@ -4109,7 +4132,8 @@ private fun MessageRow(
                         .padding(bottom = 4.dp, start = 2.dp, end = 4.dp)
                 ) {
                     Text(
-                        text = if (isCustomBot) "$botName · 机器人" else "$botName · 在线",
+                        text = if (isCustomBot) "$botName · 机器人 · AI 生成"
+                        else "$botName · 在线 · AI 生成",
                         color = botAccent,
                         fontSize = 11.sp
                     )
@@ -4722,27 +4746,12 @@ private fun MessageRow(
                         )
                     }
                 } else if (message.kind == "video") {
-                    Box(
-                        modifier = Modifier
-                            .clip(activeBubbleShape)
-                            .background(activeBubbleBg)
-                            .then(activeBubbleBorderMod)
-                            .combinedClickable(
-                                onClick = {},
-                                onLongClick = { menuOpen = true }
-                            )
-                            .padding(6.dp)
-                    ) {
-                        SocialMediaVideo(
-                            fileId = message.imageUrl,
-                            modifier = Modifier
-                                .widthIn(min = 200.dp, max = 248.dp)
-                                .height(160.dp)
-                                .clip(RoundedCornerShape(8.dp)),
-                            title = "聊天视频",
-                            privateMedia = true
-                        )
-                    }
+                    ChatVideoBubble(
+                        message = message,
+                        onOpen = { onPreviewVideo(message) },
+                        onLongPress = { menuOpen = true },
+                        onRetry = onRetry
+                    )
                 } else if (message.kind == "search_card") {
                     val sc = message.searchCard ?: SocialSearchCard(query = message.text)
                     Column(

@@ -61,10 +61,15 @@ import androidx.media3.ui.PlayerView
 import com.pocketagent.app.ui.theme.LocalPocketColors
 import com.pocketagent.app.ui.theme.PocketMotion
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 轻量图片加载器：不引入 Coil/Glide，直接用 HttpURLConnection + BitmapFactory。
@@ -85,14 +90,24 @@ fun RemoteImage(
     fillBounds: Boolean = false,
     /** 首次拿到位图时淡入，避免刷新 feed 时满屏图片“啪”地出现 */
     fadeIn: Boolean = true,
+    /** 列表缩略图可以关闭 500ms 后的转圈，减少大量图片同时等待时的协程与重绘。 */
+    showLoadingIndicator: Boolean = true,
     /** 圆角半径；传 0.dp 显示直角（广场帖子图片用直角） */
-    cornerRadius: Dp = 12.dp
+    cornerRadius: Dp = 12.dp,
+    /**
+     * 解码后的最长边上限。
+     *
+     * 列表缩略图不需要按原图尺寸解码；同一张图在不同场景会按各自尺寸
+     * 写入内存缓存，预览页也不会被缩略图覆盖。
+     */
+    maxDecodeDim: Int = 1080
 ) {
     val extra = LocalPocketColors.current
     val appContext = LocalContext.current.applicationContext
-    var bitmap by remember(url) { mutableStateOf(ImageMemoryCache.get(url)) }
-    var failed by remember(url) { mutableStateOf(false) }
-    var showSpinner by remember(url) { mutableStateOf(false) }
+    val cacheKey = remember(url, maxDecodeDim) { ImageMemoryCache.key(url, maxDecodeDim) }
+    var bitmap by remember(cacheKey) { mutableStateOf(ImageMemoryCache.get(url, maxDecodeDim)) }
+    var failed by remember(cacheKey) { mutableStateOf(false) }
+    var showSpinner by remember(cacheKey) { mutableStateOf(false) }
     val imageAlpha by animateFloatAsState(
         targetValue = when {
             !fadeIn -> 1f
@@ -103,20 +118,18 @@ fun RemoteImage(
         label = "remote_image_fade"
     )
 
-    LaunchedEffect(url) {
+    LaunchedEffect(cacheKey) {
         if (bitmap != null) {
             bitmap?.let { onIntrinsicSize?.invoke(it.width, it.height) }
             return@LaunchedEffect
         }
-        val cached = ImageMemoryCache.get(url)
+        val cached = ImageMemoryCache.get(url, maxDecodeDim)
         if (cached != null) {
             bitmap = cached
             onIntrinsicSize?.invoke(cached.width, cached.height)
             return@LaunchedEffect
         }
-        val bmp = withContext(Dispatchers.IO) {
-            loadScaledBitmap(appContext, url, 1080)?.also { ImageMemoryCache.put(url, it) }
-        }
+        val bmp = ImageDecodeCoordinator.load(appContext, url, maxDecodeDim)
         if (bmp != null) {
             bitmap = bmp
             onIntrinsicSize?.invoke(bmp.width, bmp.height)
@@ -125,8 +138,8 @@ fun RemoteImage(
         }
     }
 
-    LaunchedEffect(url) {
-        if (bitmap != null) return@LaunchedEffect
+    LaunchedEffect(cacheKey) {
+        if (bitmap != null || !showLoadingIndicator) return@LaunchedEffect
         delay(500)
         if (bitmap == null) showSpinner = true
     }
@@ -151,9 +164,13 @@ fun RemoteImage(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = imageAlpha }
+                modifier = if (fadeIn) {
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = imageAlpha }
+                } else {
+                    Modifier.fillMaxSize()
+                }
             )
             failed -> Text(
                 text = "图片加载失败\n$url",
@@ -172,10 +189,53 @@ fun RemoteImage(
     }
 }
 
+// 首屏/横滑时可能同时有 9 张图进入组合；限制解码并发，避免短时间分配
+// 大量位图导致 GC 抖动。缓存命中不会走到这里。
+private val imageDecodeSemaphore = Semaphore(4)
+
+/**
+ * 同一个 URL 在九宫格、快速滑动的复用项和相邻预加载之间可能同时进入组合。
+ * 只允许第一个请求真正下载/解码，其余请求等待同一个结果，避免重复网络和位图分配。
+ */
+private object ImageDecodeCoordinator {
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Bitmap?>>()
+
+    suspend fun load(context: android.content.Context, url: String, maxDecodeDim: Int): Bitmap? {
+        val key = ImageMemoryCache.key(url, maxDecodeDim)
+        val mine = CompletableDeferred<Bitmap?>()
+        val existing = inFlight.putIfAbsent(key, mine)
+        if (existing != null) return existing.await()
+        try {
+            val bitmap = withContext(Dispatchers.IO) {
+                imageDecodeSemaphore.withPermit {
+                    loadScaledBitmap(context, url, maxDecodeDim)?.also {
+                        ImageMemoryCache.put(url, maxDecodeDim, it)
+                    }
+                }
+            }
+            mine.complete(bitmap)
+            return bitmap
+        } catch (error: Throwable) {
+            mine.completeExceptionally(error)
+            throw error
+        } finally {
+            inFlight.remove(key, mine)
+        }
+    }
+}
+
 /** 视频首帧缓存：客户端抽帧，避免列表里先是黑块。 */
 internal object VideoPosterCache {
-    // 列表里纯视频帖的封面也走这里，8 条太小会反复解码，调到 24 条。
-    private val cache = LruCache<String, Bitmap>(24)
+    // 按像素内存而不是条数淘汰：一张未缩放的 1080p 首帧就有 8MB，
+    // 24 条会撑到近 200MB 并引发 GC 卡顿。这里限制 24MB，并统一缩到列表宽度。
+    private const val MAX_KB = 24 * 1024
+    private const val MAX_POSTER_WIDTH_PX = 720
+    private val cache = object : LruCache<String, Bitmap>(MAX_KB) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.byteCount / 1024).coerceAtLeast(1)
+    }
+    // 横滑进入视频页时会有多张卡片同时抽帧；限制并发，避免抢占主线程与网络。
+    private val loadSemaphore = Semaphore(2)
     // 时长角标：同样按 URL 缓存，避免每次重组都重新读元数据。
     private val durations = LruCache<String, Long>(64)
 
@@ -184,39 +244,57 @@ internal object VideoPosterCache {
     fun getDuration(url: String): Long = durations.get(url) ?: 0L
 
     suspend fun loadDuration(url: String): Long = withContext(Dispatchers.IO) {
-        val cached = durations.get(url)
-        if (cached != null) return@withContext cached
-        runCatching {
-            val retriever = MediaMetadataRetriever()
-            try {
-                runCatching { retriever.setDataSource(url, emptyMap()) }
-                    .recoverCatching { retriever.setDataSource(url) }
-                    .getOrThrow()
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    ?.toLongOrNull()
-                    ?: 0L
-            } finally {
-                runCatching { retriever.release() }
-            }
-        }.getOrDefault(0L).also { if (it > 0L) durations.put(url, it) }
+        durations.get(url)?.let { return@withContext it }
+        loadSemaphore.withPermit {
+            durations.get(url)?.let { return@withPermit it }
+            runCatching {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    runCatching { retriever.setDataSource(url, emptyMap()) }
+                        .recoverCatching { retriever.setDataSource(url) }
+                        .getOrThrow()
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()
+                        ?: 0L
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            }.getOrDefault(0L).also { if (it > 0L) durations.put(url, it) }
+        }
     }
 
     suspend fun load(url: String): Bitmap? = withContext(Dispatchers.IO) {
         cache.get(url)?.let { return@withContext it }
-        runCatching {
-            val retriever = MediaMetadataRetriever()
-            try {
-                runCatching { retriever.setDataSource(url, emptyMap()) }
-                    .recoverCatching { retriever.setDataSource(url) }
-                    .getOrThrow()
-                retriever.getFrameAtTime(
-                    1_000_000L,
-                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                ) ?: retriever.frameAtTime
-            } finally {
-                runCatching { retriever.release() }
+        loadSemaphore.withPermit {
+            cache.get(url)?.let { return@withPermit it }
+            runCatching {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    runCatching { retriever.setDataSource(url, emptyMap()) }
+                        .recoverCatching { retriever.setDataSource(url) }
+                        .getOrThrow()
+                    retriever.getFrameAtTime(
+                        1_000_000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    ) ?: retriever.frameAtTime
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            }.getOrNull()?.let { raw ->
+                val scaled = raw.scalePosterForList()
+                if (scaled !== raw) raw.recycle()
+                cache.put(url, scaled)
+                scaled
             }
-        }.getOrNull()?.also { cache.put(url, it) }
+        }
+    }
+
+    private fun Bitmap.scalePosterForList(): Bitmap {
+        if (width <= MAX_POSTER_WIDTH_PX || width <= 0) return this
+        val targetHeight = (height.toLong() * MAX_POSTER_WIDTH_PX / width)
+            .toInt()
+            .coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(this, MAX_POSTER_WIDTH_PX, targetHeight, true)
     }
 }
 
@@ -233,18 +311,26 @@ internal object VideoPlaybackPositions {
     }
 }
 
-/** 按字节大小淘汰的进程内图片缓存（上限 24MB），并限制解码尺寸防止 OOM。 */
+/** 按字节大小淘汰的进程内图片缓存（上限 32MB），并限制解码尺寸防止 OOM。 */
 object ImageMemoryCache {
-    private const val MAX_KB = 24 * 1024
+    private const val MAX_KB = 32 * 1024
     private val cache = object : android.util.LruCache<String, Bitmap>(MAX_KB) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
 
     fun get(key: String): Bitmap? = cache.get(key)
 
+    fun get(url: String, maxDecodeDim: Int): Bitmap? = cache.get(key(url, maxDecodeDim))
+
     fun put(key: String, bmp: Bitmap) {
         cache.put(key, bmp)
     }
+
+    fun put(url: String, maxDecodeDim: Int, bmp: Bitmap) {
+        cache.put(key(url, maxDecodeDim), bmp)
+    }
+
+    fun key(url: String, maxDecodeDim: Int): String = "$url@$maxDecodeDim"
 
     fun clear() = cache.evictAll()
 }
@@ -289,16 +375,63 @@ private fun decodeSampledBytes(bytes: ByteArray, maxDim: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
-        sample *= 2
-    }
-    return BitmapFactory.decodeByteArray(
+    val sample = bestSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+    val decoded = BitmapFactory.decodeByteArray(
         bytes,
         0,
         bytes.size,
         BitmapFactory.Options().apply { inSampleSize = sample }
-    )
+    ) ?: return null
+    return decoded.limitLongestEdge(maxDim)
+}
+
+/**
+ * 选一个不会把图缩得过小的采样倍率。
+ *
+ * Android 的 inSampleSize 只能按 2 的幂跳变；如果直接取“小于目标”的下一个档，
+ * 480px 的格子会解成 250px，九宫格会明显糊。这里保留 0.9 倍余量，再在解码后
+ * 精确缩到目标长边，兼顾画质和内存。
+ */
+private fun bestSampleSize(width: Int, height: Int, maxDim: Int): Int {
+    val longest = maxOf(width, height)
+    val threshold = (maxDim * 0.9f).toInt().coerceAtLeast(1)
+    var sample = 1
+    while (longest / (sample * 2) >= threshold && sample < 64) {
+        sample *= 2
+    }
+    return sample
+}
+
+private fun Bitmap.limitLongestEdge(maxDim: Int): Bitmap {
+    val longest = maxOf(width, height)
+    if (longest <= 0 || longest <= (maxDim * 1.15f).toInt()) return this
+    val scale = maxDim.toFloat() / longest.toFloat()
+    val targetWidth = (width * scale).toInt().coerceAtLeast(1)
+    val targetHeight = (height * scale).toInt().coerceAtLeast(1)
+    return runCatching {
+        Bitmap.createScaledBitmap(this, targetWidth, targetHeight, true)
+    }.getOrNull()?.also { scaled ->
+        if (scaled !== this) recycle()
+    } ?: this
+}
+
+private const val MAX_REMOTE_IMAGE_BYTES = 20 * 1024 * 1024
+
+private fun readLimitedBytes(
+    input: java.io.InputStream,
+    maxBytes: Int
+): ByteArray? {
+    val output = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+    val buffer = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) return null
+        output.write(buffer, 0, read)
+    }
+    return output.toByteArray()
 }
 
 private fun downloadBytes(rawUrl: String): ByteArray? = runCatching {
@@ -313,7 +446,8 @@ private fun downloadBytes(rawUrl: String): ByteArray? = runCatching {
     }
     try {
         if (conn.responseCode !in 200..299) return null
-        conn.inputStream.use { it.readBytes() }
+        if (conn.contentLengthLong > MAX_REMOTE_IMAGE_BYTES) return null
+        conn.inputStream.use { readLimitedBytes(it, MAX_REMOTE_IMAGE_BYTES) }
     } finally {
         conn.disconnect()
     }
@@ -341,14 +475,11 @@ internal fun fetchScaledBitmap(rawUrl: String, maxDim: Int = 1080): Bitmap? = ru
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(localFile.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
-            sample *= 2
-        }
+        val sample = bestSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
         return BitmapFactory.decodeFile(
             localFile.absolutePath,
             BitmapFactory.Options().apply { inSampleSize = sample }
-        )
+        )?.limitLongestEdge(maxDim)
     }
     val bytes = downloadBytes(rawUrl) ?: return null
     decodeSampledBytes(bytes, maxDim)
@@ -465,25 +596,29 @@ fun InlineVideoCard(
             .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    this.player = player
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                }
-            },
-            update = { pv ->
-                val target = if (fullscreen) null else player
-                if (pv.player !== target) pv.player = target
-            },
-            onRelease = { pv ->
-                pv.player = null
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        // 未点播放前不创建原生 PlayerView：列表/横滑页里每条视频都挂一个
+        // AndroidView 会显著拖慢组合与首次滑动，封面用 Compose 图片即可。
+        if (player != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        this.player = player
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    }
+                },
+                update = { pv ->
+                    val target = if (fullscreen) null else player
+                    if (pv.player !== target) pv.player = target
+                },
+                onRelease = { pv ->
+                    pv.player = null
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // 封面：客户端抽首帧，抽不到时回退业务方给的 poster。
         if (!started) {
@@ -623,6 +758,166 @@ fun InlineVideoCard(
                     }
                     VideoOverlayButton(text = "✕") { fullscreen = false }
                 }
+                VideoControlBar(
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    isPlaying = isPlaying,
+                    muted = mutedState,
+                    onTogglePlay = {
+                        if (player.isPlaying) player.pause() else player.play()
+                    },
+                    onMute = { mutedState = !mutedState },
+                    onSeek = { player.seekTo(it) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 全屏视频播放层：图片预览同款用法（外部传 URL 与关闭回调），打开即自动播放。
+ * 播放器随对话框一起创建、随关闭一起释放，暂停/恢复跟随宿主生命周期。
+ */
+@Composable
+fun FullscreenVideoDialog(
+    url: String,
+    onDismiss: () -> Unit,
+    startMuted: Boolean = false
+) {
+    if (url.isBlank()) return
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isPlaying by remember(url) { mutableStateOf(true) }
+    var mutedState by remember(url) { mutableStateOf(startMuted) }
+    var positionMs by remember(url) { mutableLongStateOf(0L) }
+    var durationMs by remember(url) { mutableLongStateOf(0L) }
+    var playbackError by remember(url) { mutableStateOf<String?>(null) }
+    var retryKey by remember(url) { mutableStateOf(0) }
+
+    val player = remember(url, retryKey) {
+        ExoPlayer.Builder(context.applicationContext).build().apply {
+            val uri = if (url.startsWith("http")) {
+                android.net.Uri.parse(url)
+            } else {
+                android.net.Uri.fromFile(java.io.File(url))
+            }
+            setMediaItem(MediaItem.fromUri(uri))
+            volume = if (startMuted) 0f else 1f
+            prepare()
+            playWhenReady = true
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, url, player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                playbackError = error.errorCodeName
+            }
+        }
+        player.addListener(listener)
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> player.pause()
+                Lifecycle.Event.ON_RESUME -> player.play()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            VideoPlaybackPositions.put(url, player.currentPosition)
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    LaunchedEffect(player) {
+        player.play()
+        while (true) {
+            positionMs = player.currentPosition
+            durationMs = player.duration.coerceAtLeast(0L)
+            delay(250)
+        }
+    }
+    LaunchedEffect(player, mutedState) {
+        player.volume = if (mutedState) 0f else 1f
+    }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        ImmersiveDialogBars(lightIcons = false)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        this.player = player
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                    }
+                },
+                update = { pv -> if (pv.player !== player) pv.player = player },
+                onRelease = { pv -> pv.player = null },
+                modifier = Modifier.fillMaxSize()
+            )
+
+            playbackError?.let {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.72f)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text("视频加载失败", color = Color.White, fontSize = 14.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "点击重试",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .clickableNoRipple {
+                                playbackError = null
+                                retryKey += 1
+                            }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                VideoOverlayButton(text = if (mutedState) "🔇" else "🔊") {
+                    mutedState = !mutedState
+                }
+                VideoOverlayButton(text = "✕") { onDismiss() }
+            }
+
+            if (playbackError == null) {
                 VideoControlBar(
                     positionMs = positionMs,
                     durationMs = durationMs,
