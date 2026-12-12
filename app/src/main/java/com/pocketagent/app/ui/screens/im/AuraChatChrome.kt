@@ -24,6 +24,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,6 +69,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Campaign
@@ -137,6 +139,9 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.SolidColor
@@ -170,6 +175,7 @@ import com.pocketagent.app.data.model.CardPayload
 import com.pocketagent.app.data.model.dedupeCards
 import com.pocketagent.app.data.social.SocialTtsHelper
 import com.pocketagent.app.data.social.SocialAiStep
+import com.pocketagent.app.data.social.SocialBotAffinity
 import com.pocketagent.app.data.social.SocialChain
 import com.pocketagent.app.data.social.SocialCheckinCard
 import com.pocketagent.app.data.social.SocialPostDraft
@@ -227,6 +233,7 @@ internal fun AuraChatTopBarLeadAndTitle(
     conversation: SocialConversation?,
     onBack: () -> Unit,
     botWorldStatus: String = "",
+    botAffinity: SocialBotAffinity? = null,
     onOpenBotWorld: (() -> Unit)? = null,
     onAiGuardClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -291,6 +298,22 @@ internal fun AuraChatTopBarLeadAndTitle(
                                 .background(aura.brand)
                         )
                     }
+                    if (botAffinity != null) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(ImColors.unread.copy(alpha = 0.12f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "❤ ${botAffinity.level.title} ${botAffinity.score}",
+                                color = ImColors.unread,
+                                fontSize = 10.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
                 val sub = when {
                     conversation == null -> ""
@@ -353,19 +376,22 @@ internal fun AuraChatComposerBar(
 ) {
     val aura = LocalAuraColors.current
     val haptics = LocalHapticFeedback.current
-    val fieldBg = if (aura.isDark) aura.soft else Color(0xFFF3F4F6)
-    val pillShape = RoundedCornerShape(14.dp)
-    val ringColor = if (aura.isDark) aura.text.copy(alpha = 0.78f) else Color(0xFF23262B)
-    val placeholderColor = if (aura.isDark) Color(0xFF6C7482) else Color(0xFFB4B9C2)
+    // 以下尺寸按参考截图逐项测量（3x 密度）：整体浅灰底 #F6F6F6，胶囊与短语块 #EEEEF0。
+    val fieldBg = if (aura.isDark) aura.soft else Color(0xFFEEEEF0)
+    val pillShape = RoundedCornerShape(10.dp)
+    val ringColor = if (aura.isDark) aura.text.copy(alpha = 0.78f) else Color(0xFF272727)
+    val placeholderColor = if (aura.isDark) Color(0xFF6C7482) else Color(0xFFBABABA)
     val plusOpen = panel == 2
     val hasText = input.isNotBlank() && !voiceMode
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            // 浅色主题下整块输入栏铺参考截图的浅灰底；深色主题沿用页面背景。
+            .then(if (aura.isDark) Modifier else Modifier.background(Color(0xFFF6F6F6)))
             .then(if (panel == 0) Modifier.navigationBarsPadding() else Modifier)
-            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp)
+            .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 8.dp)
     ) {
-        // 快捷短语条：点一下把整句填进输入框
+        // 快捷短语条：28dp 高、10dp 圆角，点一下把整句填进输入框
         if (panel == 0 && !voiceMode && input.isEmpty() && quickPhrases.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -376,58 +402,63 @@ internal fun AuraChatComposerBar(
                 quickPhrases.forEach { (emoji, label) ->
                     Row(
                         modifier = Modifier
-                            .height(40.dp)
+                            .height(28.dp)
                             .clip(pillShape)
                             .background(fieldBg)
                             .auraSquish(pressedScale = 0.95f) { onInputChange(label) }
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (emoji.isNotEmpty()) {
                             Text(text = emoji, fontSize = 15.sp)
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                         }
                         Text(
                             text = label,
-                            color = aura.text,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
+                            color = if (aura.isDark) aura.text else Color(0xFF1A1A1A),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Normal,
                             maxLines = 1
                         )
                     }
                 }
             }
-            Spacer(Modifier.height(9.dp))
+            Spacer(Modifier.height(10.dp))
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // 语音 / 键盘：描边圆圈
+            // 语音 / 键盘：26dp 细描边圆圈，圈内是「圆点 + 两道声波弧」
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
-                    .border(1.6.dp, ringColor, CircleShape)
+                    .border(1.dp, ringColor, CircleShape)
                     .auraSquish { onToggleVoiceMode() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = if (voiceMode) Icons.Outlined.Keyboard else Icons.Outlined.GraphicEq,
-                    contentDescription = if (voiceMode) "键盘" else "语音",
-                    tint = ringColor,
-                    modifier = Modifier.size(21.dp)
-                )
+                if (voiceMode) {
+                    Icon(
+                        imageVector = Icons.Outlined.Keyboard,
+                        contentDescription = "键盘",
+                        tint = ringColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                } else {
+                    VoiceWaveGlyph(color = ringColor, modifier = Modifier.size(18.dp))
+                }
             }
+
+            Spacer(Modifier.width(11.dp))
 
             if (voiceMode) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
-                        .clip(pillShape)
+                        .heightIn(min = 42.dp)
+                        .clip(CircleShape)
                         .background(if (recording) aura.brandSoft else fieldBg)
                         .pointerInput(voiceGranted) {
                             awaitEachGesture {
@@ -460,19 +491,25 @@ internal fun AuraChatComposerBar(
                     )
                 }
             } else {
-                // 输入框：大圆角浅灰胶囊，内部右侧是 AI 与表情
+                // 输入框：42dp 高的全圆角浅灰胶囊，内部右侧是 AI 与表情
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 46.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .heightIn(min = 42.dp)
+                        .clip(CircleShape)
                         .background(fieldBg)
-                        .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(start = 15.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
                         if (input.isEmpty()) {
-                            Text("文明聊天，友善交友~", color = placeholderColor, fontSize = 15.sp)
+                            Text(
+                                text = "文明聊天，友善交友~",
+                                color = placeholderColor,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         BasicTextField(
                             value = input,
@@ -499,30 +536,36 @@ internal fun AuraChatComposerBar(
                             modifier = Modifier.padding(end = 6.dp)
                         )
                     }
-                    // AI 帮写：蓝紫渐变圆钮
+                    // AI 帮写：27dp 蓝紫渐变圆钮（下蓝上紫），中间白色对话气泡
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(27.dp)
                             .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(
-                                    listOf(Color(0xFF7EA8FF), Color(0xFF9C7BFF))
+                                    colorStops = arrayOf(
+                                        0f to Color(0xFF82A4FE),
+                                        0.55f to Color(0xFFA9B4FF),
+                                        1f to Color(0xFFD2C2FF)
+                                    ),
+                                    start = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+                                    end = Offset.Zero
                                 )
                             )
                             .auraSquish(pressedScale = 0.9f) { onTapAiWrite?.invoke() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            Icons.Outlined.AutoAwesome,
+                            Icons.Outlined.ChatBubbleOutline,
                             contentDescription = "AI 帮写",
                             tint = Color.White,
                             modifier = Modifier.size(15.dp)
                         )
                     }
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(14.dp))
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(26.dp)
                             .clip(CircleShape)
                             .clickable { onToggleEmoji() },
                         contentAlignment = Alignment.Center
@@ -531,16 +574,19 @@ internal fun AuraChatComposerBar(
                             Icons.Outlined.EmojiEmotions,
                             contentDescription = "表情",
                             tint = if (panel == 1) aura.brand else ringColor.copy(alpha = 0.85f),
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(31.dp)
                         )
                     }
                 }
             }
 
+            Spacer(Modifier.width(18.dp))
+
             if (hasText) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .align(Alignment.CenterVertically)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(aura.brand)
                         .focusProperties { canFocus = false }
@@ -554,16 +600,16 @@ internal fun AuraChatComposerBar(
                         imageVector = Icons.AutoMirrored.Filled.Send,
                         contentDescription = "发送",
                         tint = if (aura.isDark) aura.bubbleOutText else Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             } else {
-                Box(modifier = Modifier.size(42.dp)) {
+                Box(modifier = Modifier.size(26.dp)) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape)
-                            .border(1.6.dp, ringColor, CircleShape)
+                            .border(1.dp, ringColor, CircleShape)
                             .auraSquish { onTogglePlus() },
                         contentAlignment = Alignment.Center
                     ) {
@@ -576,7 +622,7 @@ internal fun AuraChatComposerBar(
                             contentDescription = "更多",
                             tint = ringColor,
                             modifier = Modifier
-                                .size(23.dp)
+                                .size(21.dp)
                                 .graphicsLayer { rotationZ = rot }
                         )
                     }
@@ -584,15 +630,43 @@ internal fun AuraChatComposerBar(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .offset(x = 1.dp, y = (-1).dp)
-                                .size(9.dp)
+                                .offset(x = 3.dp, y = (-3).dp)
+                                .size(7.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFF04438))
+                                .background(Color(0xFFFE3C3C))
                         )
                     }
                 }
             }
         }
+    }
+}
+
+/** 语音按钮内部图形：左侧实心圆点 + 向右展开的两道声波弧。 */
+@Composable
+private fun VoiceWaveGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+        val origin = Offset(2.5.dp.toPx(), size.height / 2f)
+        drawCircle(color = color, radius = 1.7.dp.toPx(), center = origin)
+        drawArc(
+            color = color,
+            startAngle = -48f,
+            sweepAngle = 96f,
+            useCenter = false,
+            style = stroke,
+            topLeft = Offset(origin.x - 5.2.dp.toPx(), origin.y - 5.2.dp.toPx()),
+            size = androidx.compose.ui.geometry.Size(10.4.dp.toPx(), 10.4.dp.toPx())
+        )
+        drawArc(
+            color = color,
+            startAngle = -48f,
+            sweepAngle = 96f,
+            useCenter = false,
+            style = stroke,
+            topLeft = Offset(origin.x - 8.4.dp.toPx(), origin.y - 8.4.dp.toPx()),
+            size = androidx.compose.ui.geometry.Size(16.8.dp.toPx(), 16.8.dp.toPx())
+        )
     }
 }
 
@@ -604,40 +678,31 @@ internal val AuraQuickPhrases: List<Pair<String, String>> = listOf(
     "🎁" to "礼物"
 )
 @Composable
-internal fun AuraChatBentoDrawer(
-    selectedTab: Int,
-    onSelectTab: (Int) -> Unit,
-    onAction: (String) -> Unit
-) {
+internal fun AuraChatBentoDrawer(onAction: (String) -> Unit) {
     val aura = LocalAuraColors.current
-    val auraTabs = remember(aura) {
+    val gridItems = remember(aura) {
         listOf(
-            "常用" to (listOf(
-                Triple("相册", AuraIconKey.SQUARE, aura.brand),
-                Triple("拍摄", AuraIconKey.CHECKIN, aura.cyan),
-                Triple("文件", AuraIconKey.QUIZ, aura.iris),
-                Triple("位置", AuraIconKey.CITYWALK, aura.coral),
-                Triple("视频", AuraIconKey.SPARK, aura.amber),
-                Triple("语音转字", AuraIconKey.VOICE_FX, aura.iris),
-                Triple("阅后即焚", AuraIconKey.BOTTLE, aura.coral),
-                Triple("趣味变声", AuraIconKey.VOICE_FX, aura.brand)
-            )),
-            "群互动" to listOf(
-                Triple("投票", AuraIconKey.QUIZ, aura.iris),
-                Triple("接龙", AuraIconKey.SPARK, aura.brand),
-                Triple("AA 记账", AuraIconKey.LEDGER, aura.amber),
-                Triple("对时间", AuraIconKey.STUDY, aura.cyan),
-                Triple("抽签转盘", AuraIconKey.DISCOVER, aura.coral),
-                Triple("共享清单", AuraIconKey.CHECKIN, aura.brand),
-                Triple("发红包", AuraIconKey.FLEA, aura.coral),
-                Triple("猜词游戏", AuraIconKey.ORB, aura.iris)
-            ),
-            "AI 工具" to listOf(
-                Triple("AI 帮写", AuraIconKey.ORB, aura.iris),
-                Triple("暗号签到", AuraIconKey.SHIELD, aura.brand),
-                Triple("问卷表单", AuraIconKey.QUIZ, aura.cyan),
-                Triple("@AI 助手", AuraIconKey.SPARK, aura.amber)
-            )
+            Triple("相册", AuraIconKey.SQUARE, aura.brand),
+            Triple("拍摄", AuraIconKey.CHECKIN, aura.cyan),
+            Triple("文件", AuraIconKey.QUIZ, aura.iris),
+            Triple("位置", AuraIconKey.CITYWALK, aura.coral),
+            Triple("视频", AuraIconKey.SPARK, aura.amber),
+            Triple("语音转字", AuraIconKey.VOICE_FX, aura.iris),
+            Triple("阅后即焚", AuraIconKey.BOTTLE, aura.coral),
+            Triple("趣味变声", AuraIconKey.VOICE_FX, aura.brand),
+            Triple("投票", AuraIconKey.QUIZ, aura.iris),
+            Triple("接龙", AuraIconKey.SPARK, aura.brand),
+            Triple("AA 记账", AuraIconKey.LEDGER, aura.amber),
+            Triple("对时间", AuraIconKey.STUDY, aura.cyan),
+            Triple("抽签转盘", AuraIconKey.DISCOVER, aura.coral),
+            Triple("共享清单", AuraIconKey.CHECKIN, aura.brand),
+            Triple("发红包", AuraIconKey.FLEA, aura.coral),
+            Triple("猜词游戏", AuraIconKey.ORB, aura.iris),
+            Triple("AI 帮写", AuraIconKey.ORB, aura.iris),
+            Triple("暗号签到", AuraIconKey.SHIELD, aura.brand),
+            Triple("问卷表单", AuraIconKey.QUIZ, aura.cyan),
+            Triple("小程序", AuraIconKey.SQUARE, aura.iris),
+            Triple("@AI 助手", AuraIconKey.SPARK, aura.amber)
         )
     }
     Column(
@@ -650,33 +715,10 @@ internal fun AuraChatBentoDrawer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(aura.card)
-                .border(1.dp, aura.border, RoundedCornerShape(22.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .heightIn(max = 260.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                auraTabs.forEachIndexed { idx, (tabLabel, _) ->
-                    val sel = selectedTab == idx
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (sel) aura.brandSoft else Color.Transparent)
-                            .auraSquish(pressedScale = 0.95f) { onSelectTab(idx) }
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = tabLabel,
-                            color = if (sel) aura.brandInk else aura.sub,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            val gridItems = auraTabs[selectedTab.coerceIn(0, auraTabs.lastIndex)].second
             gridItems.chunked(4).forEach { rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),

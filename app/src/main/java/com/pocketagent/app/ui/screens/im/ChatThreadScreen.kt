@@ -86,6 +86,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.GridView
@@ -228,6 +229,7 @@ import com.pocketagent.app.ui.components.ImAvatar
 import com.pocketagent.app.ui.components.ImColors
 import com.pocketagent.app.ui.components.ImmersiveDialogBars
 import com.pocketagent.app.ui.components.lightIconsOn
+import com.pocketagent.app.ui.components.rememberScreenActive
 import com.pocketagent.app.ui.components.ImMotion
 import com.pocketagent.app.ui.components.ImageViewerDialog
 import com.pocketagent.app.ui.components.MarkdownText
@@ -276,7 +278,6 @@ fun ChatThreadScreen(
     val isAura = uiStyle.isAura
     val isMarket = uiStyle.isMarket
     val aura = LocalAuraColors.current
-    var auraDrawerTab by remember { mutableIntStateOf(0) }
 
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val friends by viewModel.friends.collectAsStateWithLifecycle()
@@ -300,6 +301,7 @@ fun ChatThreadScreen(
     val miniApps by remember(appContext) {
         miniAppRepository?.observeAppsByRecentUse() ?: flowOf(emptyList())
     }.collectAsStateWithLifecycle(initialValue = emptyList<MiniAppEntity>())
+    val screenActive = rememberScreenActive()
     var showMiniAppPicker by remember { mutableStateOf(false) }
     LaunchedEffect(me?.uid) {
         if (!me?.uid.isNullOrBlank()) viewModel.loadBots()
@@ -331,6 +333,15 @@ fun ChatThreadScreen(
         if (showBotWorld) {
             (botWorldTarget ?: companionBot)?.id?.takeIf { it.isNotBlank() }
                 ?.let { viewModel.loadBotWorld(it) }
+        }
+    }
+    // 机器人可能在聊天里改变自己的状态，顶栏那行状态和世界页每分钟同步一次。
+    LaunchedEffect(companionBot?.id, screenActive) {
+        val botId = companionBot?.id?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (!screenActive) return@LaunchedEffect
+        while (true) {
+            delay(60_000L)
+            if (!showBotWorld) viewModel.loadBotWorld(botId)
         }
     }
     val botWorldBot = botWorldTarget ?: companionBot
@@ -378,6 +389,7 @@ fun ChatThreadScreen(
     var recordSeconds by remember { mutableIntStateOf(0) }
     var showMembers by remember { mutableStateOf(false) }
     var showMemory by remember { mutableStateOf(false) }
+    var memoryInitialTab by remember { mutableIntStateOf(0) }
     var showChatTools by remember { mutableStateOf(false) }
     var reportTarget by remember { mutableStateOf<SocialMessage?>(null) }
     var replyTarget by remember(activeConvId) { mutableStateOf<SocialMessage?>(null) }
@@ -388,7 +400,8 @@ fun ChatThreadScreen(
     var locationLabel by remember { mutableStateOf("") }
     var dismissedAnnouncement by remember(activeConvId) { mutableStateOf("") }
 
-    LaunchedEffect(activeConvId) {
+    LaunchedEffect(activeConvId, screenActive) {
+        if (!screenActive) return@LaunchedEffect
         viewModel.clearTyping(activeConvId)
         while (true) {
             viewModel.pollTyping(activeConvId)
@@ -620,28 +633,78 @@ fun ChatThreadScreen(
     }
 
     var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
+    var showCameraSettings by remember { mutableStateOf(false) }
+    var showLocationSettings by remember { mutableStateOf(false) }
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { ok ->
         val uri = pendingPhotoUri
+        val file = pendingPhotoFile
         pendingPhotoUri = null
-        if (ok && uri != null) {
+        pendingPhotoFile = null
+        if (ok && uri != null && file != null && file.isFile && file.length() > 0L) {
             viewModel.sendImage(activeConvId, uri, replyTarget)
             replyTarget = null
             panel = 0
+        } else if (ok) {
+            file?.delete()
+            tip("拍摄失败，没有生成照片，请换一个相机应用再试")
+        } else {
+            file?.delete()
+        }
+    }
+
+    val openCameraCapture: () -> Unit = {
+        pendingPhotoUri = null
+        pendingPhotoFile = null
+        runCatching {
+            val dir = File(context.cacheDir, "im_camera")
+            if (!dir.exists() && !dir.mkdirs()) error("无法创建拍摄缓存目录")
+            val file = File(dir, "photo_${System.currentTimeMillis()}.jpg")
+            if (!file.createNewFile()) error("无法创建拍摄文件")
+            val uri = FileProvider.getUriForFile(
+                context,
+                context.packageName + ".fileprovider",
+                file
+            )
+            pendingPhotoUri = uri
+            pendingPhotoFile = file
+            cameraLauncher.launch(uri)
+        }.onFailure { error ->
+            pendingPhotoUri = null
+            pendingPhotoFile?.delete()
+            pendingPhotoFile = null
+            tip(
+                if (error is android.content.ActivityNotFoundException) {
+                    "这台设备没有可用的相机应用"
+                } else {
+                    "相机打开失败，请稍后重试"
+                }
+            )
+        }
+    }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            openCameraCapture()
+        } else {
+            val activity = context.findHostActivity()
+            if (activity != null && !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+                showCameraSettings = true
+            } else {
+                tip("需要相机权限才能拍摄照片")
+            }
         }
     }
 
     fun launchCameraCapture() {
-        val dir = File(context.cacheDir, "im_camera").apply { mkdirs() }
-        val file = File(dir, "photo_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(
-            context,
-            context.packageName + ".fileprovider",
-            file
-        )
-        pendingPhotoUri = uri
-        cameraLauncher.launch(uri)
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) openCameraCapture()
+        else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
     val fileLauncher = rememberLauncherForActivityResult(
@@ -691,7 +754,17 @@ fun ChatThreadScreen(
         if (grants.values.any { it }) {
             pickCurrentLocation()
         } else {
-            tip("没有定位权限，无法发送位置")
+            val activity = context.findHostActivity()
+            val canAskAgain = activity?.shouldShowRequestPermissionRationale(
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == true || activity?.shouldShowRequestPermissionRationale(
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == true
+            if (activity != null && !canAskAgain) {
+                showLocationSettings = true
+            } else {
+                tip("没有定位权限，无法发送位置")
+            }
         }
     }
 
@@ -754,6 +827,54 @@ fun ChatThreadScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showMicSettings = false }) { Text("取消") }
+            }
+        )
+    }
+
+    if (showCameraSettings) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showCameraSettings = false },
+            title = { Text("开启相机权限") },
+            text = { Text("拍摄照片需要相机权限。你已拒绝过该权限，请到系统设置里手动开启。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCameraSettings = false
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:" + context.packageName)
+                            )
+                        )
+                    }.onFailure { tip("无法打开系统设置") }
+                }) { Text("去设置") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCameraSettings = false }) { Text("取消") }
+            }
+        )
+    }
+
+    if (showLocationSettings) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showLocationSettings = false },
+            title = { Text("开启定位权限") },
+            text = { Text("发送位置需要附近位置权限。你已拒绝过该权限，请到系统设置里手动开启。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLocationSettings = false
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:" + context.packageName)
+                            )
+                        )
+                    }.onFailure { tip("无法打开系统设置") }
+                }) { Text("去设置") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLocationSettings = false }) { Text("取消") }
             }
         )
     }
@@ -1159,6 +1280,45 @@ fun ChatThreadScreen(
                 ChatToolSection(
                     title = "AI 助手",
                     actions = buildList {
+                        val bot = companionBot
+                        if (bot != null) {
+                            add(
+                                ChatToolAction(
+                                    title = "机器人记忆",
+                                    subtitle = "只属于你和 ${bot.name}",
+                                    icon = Icons.Outlined.Memory
+                                ) {
+                                    showChatTools = false
+                                    memoryInitialTab = 0
+                                    showMemory = true
+                                }
+                            )
+                        } else {
+                            add(
+                                ChatToolAction(
+                                    title = "对话记忆",
+                                    subtitle = "只在这个聊天生效",
+                                    icon = Icons.Outlined.Memory
+                                ) {
+                                    showChatTools = false
+                                    memoryInitialTab = 0
+                                    showMemory = true
+                                }
+                            )
+                            if (conv?.isGroup != true) {
+                                add(
+                                    ChatToolAction(
+                                        title = "主记忆",
+                                        subtitle = "所有私聊共享，群聊不读取",
+                                        icon = Icons.Outlined.StarBorder
+                                    ) {
+                                        showChatTools = false
+                                        memoryInitialTab = 1
+                                        showMemory = true
+                                    }
+                                )
+                            }
+                        }
                         add(
                             ChatToolAction(
                                 title = "总结未读消息",
@@ -1432,6 +1592,7 @@ fun ChatThreadScreen(
                     } else {
                         ""
                     },
+                    botAffinity = botWorld?.takeIf { it.botId == companionBot?.id }?.affinity,
                     onOpenBotWorld = companionBot?.let { bot ->
                         {
                             botWorldTarget = bot
@@ -2680,34 +2841,53 @@ fun ChatThreadScreen(
 
         // ------------------------------------------------ 更多面板（Classic 5行 / AURA 3分类 Bento 抽屉）
         val handlePlusAction: (String) -> Unit = { label ->
-            when (label) {
-                "相册" -> showImagePicker = true
-                "拍摄" -> launchCameraCapture()
-                "视频" -> videoLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                )
-                "文件" -> fileLauncher.launch(arrayOf("*/*"))
-                "位置" -> startSendLocation()
-                "小程序" -> { panel = 0; showMiniAppPicker = true }
-                "投票" -> { panel = 0; showPollDialog = true }
-                "接龙" -> { panel = 0; showChainDialog = true }
-                "语音转字" -> { panel = 0; launchSpeechToText() }
-                "AA 记账" -> { panel = 0; showSplitBillDialog = true }
-                "对时间" -> { panel = 0; showTimeVoteDialog = true }
-                "阅后即焚" -> { panel = 0; showBurnDialog = true }
-                "抽签转盘" -> { panel = 0; showDiceDialog = true }
-                "共享清单" -> { panel = 0; showChecklistDialog = true }
-                "发红包" -> { panel = 0; showRedPacketDialog = true }
-                "猜词游戏" -> { panel = 0; showWordGameDialog = true }
-                "趣味变声" -> { panel = 0; showVoiceFxDialog = true }
-                "暗号签到" -> { panel = 0; showCheckinDialog = true }
-                "问卷表单" -> { panel = 0; showSurveyDialog = true }
-                "AI 帮写" -> { panel = 0; showAiWriterDialog = true }
-                "@AI 助手" -> {
-                    panel = 0
-                    val mention = SocialConfig.AI_MENTION + " "
-                    if (!input.contains(SocialConfig.AI_MENTION)) input = mention + input
+            runCatching {
+                when (label) {
+                    "相册" -> {
+                        panel = 0
+                        showImagePicker = true
+                    }
+                    "拍摄" -> {
+                        panel = 0
+                        launchCameraCapture()
+                    }
+                    "视频" -> {
+                        panel = 0
+                        videoLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                        )
+                    }
+                    "文件" -> {
+                        panel = 0
+                        fileLauncher.launch(arrayOf("*/*"))
+                    }
+                    "位置" -> {
+                        panel = 0
+                        startSendLocation()
+                    }
+                    "小程序" -> { panel = 0; showMiniAppPicker = true }
+                    "投票" -> { panel = 0; showPollDialog = true }
+                    "接龙" -> { panel = 0; showChainDialog = true }
+                    "语音转字" -> { panel = 0; launchSpeechToText() }
+                    "AA 记账" -> { panel = 0; showSplitBillDialog = true }
+                    "对时间" -> { panel = 0; showTimeVoteDialog = true }
+                    "阅后即焚" -> { panel = 0; showBurnDialog = true }
+                    "抽签转盘" -> { panel = 0; showDiceDialog = true }
+                    "共享清单" -> { panel = 0; showChecklistDialog = true }
+                    "发红包" -> { panel = 0; showRedPacketDialog = true }
+                    "猜词游戏" -> { panel = 0; showWordGameDialog = true }
+                    "趣味变声" -> { panel = 0; showVoiceFxDialog = true }
+                    "暗号签到" -> { panel = 0; showCheckinDialog = true }
+                    "问卷表单" -> { panel = 0; showSurveyDialog = true }
+                    "AI 帮写" -> { panel = 0; showAiWriterDialog = true }
+                    "@AI 助手" -> {
+                        panel = 0
+                        val mention = SocialConfig.AI_MENTION + " "
+                        if (!input.contains(SocialConfig.AI_MENTION)) input = mention + input
+                    }
                 }
+            }.onFailure {
+                tip("$label 暂时不可用，请稍后重试")
             }
         }
 
@@ -2720,11 +2900,7 @@ fun ChatThreadScreen(
                 fadeOut(tween(PocketMotion.quickMs))
         ) {
             if (isAura) {
-                AuraChatBentoDrawer(
-                    selectedTab = auraDrawerTab,
-                    onSelectTab = { auraDrawerTab = it },
-                    onAction = handlePlusAction
-                )
+                AuraChatBentoDrawer(onAction = handlePlusAction)
             } else {
                 ClassicChatPlusDrawer(onAction = handlePlusAction)
             }
@@ -2734,46 +2910,6 @@ fun ChatThreadScreen(
 
     @Composable
     fun ChatThreadDialogsUi() {
-
-    if (showMemory) {
-        val companion = companionBot
-        if (companion != null) {
-            BotMemoryDialog(
-                bot = companion,
-                peerUid = me?.uid.orEmpty(),
-                onDismiss = { showMemory = false },
-                onLoad = { peerUid, cb ->
-                    viewModel.loadBotMemories(companion.id, peerUid, onDone = cb)
-                },
-                onAdd = { peerUid, content, cb ->
-                    viewModel.addBotMemory(
-                        botId = companion.id,
-                        content = content,
-                        peerUid = peerUid,
-                        onDone = cb
-                    )
-                },
-                onDelete = { _, memoryId ->
-                    viewModel.deleteBotMemory(companion.id, memoryId)
-                }
-            )
-        } else {
-            ChatMemorySheet(
-                convId = activeConvId,
-                chatTitle = conversation?.name.orEmpty(),
-                viewModel = viewModel,
-                onDismiss = { showMemory = false },
-                isGroup = conversation?.isGroup == true,
-                onOpenSource = { messageId, createdAt ->
-                    if (messageId.isNotBlank()) {
-                        showMemory = false
-                        localFocusId = messageId
-                        localFocusAt = createdAt
-                    }
-                }
-            )
-        }
-    }
 
     previewImageMessage?.let { target ->
         val targetKey = target.imageUrl.ifBlank { target.localPath }
@@ -3685,7 +3821,49 @@ fun ChatThreadScreen(
     }
     }
 
-    ChatThreadContentUi()
+    Box(modifier = Modifier.fillMaxSize()) {
+        ChatThreadContentUi()
+        if (showMemory) {
+            val bot = companionBot
+            if (bot != null) {
+                BotMemoryPage(
+                    bot = bot,
+                    peerUid = me?.uid.orEmpty(),
+                    onBack = { showMemory = false },
+                    onLoad = { peerUid, cb ->
+                        viewModel.loadBotMemories(bot.id, peerUid, onDone = cb)
+                    },
+                    onAdd = { peerUid, content, cb ->
+                        viewModel.addBotMemory(
+                            botId = bot.id,
+                            content = content,
+                            peerUid = peerUid,
+                            onDone = cb
+                        )
+                    },
+                    onDelete = { _, memoryId ->
+                        viewModel.deleteBotMemory(bot.id, memoryId)
+                    }
+                )
+            } else {
+                AiMemoryPage(
+                    convId = activeConvId,
+                    chatTitle = conversation?.name.orEmpty(),
+                    isGroup = conversation?.isGroup == true,
+                    initialTab = memoryInitialTab,
+                    viewModel = viewModel,
+                    onBack = { showMemory = false },
+                    onOpenSource = { messageId, createdAt ->
+                        if (messageId.isNotBlank()) {
+                            showMemory = false
+                            localFocusId = messageId
+                            localFocusAt = createdAt
+                        }
+                    }
+                )
+            }
+        }
+    }
     ChatThreadDialogsUi()
 }
 
@@ -4324,7 +4502,8 @@ private fun MessageRow(
                                     .fillMaxWidth()
                                     .height(110.dp)
                                     .clip(RoundedCornerShape(6.dp)),
-                                privateMedia = true
+                                privateMedia = true,
+                                decodeMaxDim = 360
                             )
                         }
                         if (card.productTitle.isNotBlank()) {
