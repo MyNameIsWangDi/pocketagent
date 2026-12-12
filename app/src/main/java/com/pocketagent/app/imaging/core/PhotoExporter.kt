@@ -1,0 +1,72 @@
+package com.pocketagent.app.imaging.core
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** 导出结果：可读的描述 + 落盘位置。 */
+data class ExportResult(val displayPath: String, val uri: Uri?, val bytes: Long)
+
+/**
+ * 把合成好的位图写到相册。Android 10 以上走 MediaStore 的 Pictures/PocketAgent，
+ * 不需要任何存储权限；老系统退回到应用外置目录，避免再要一次写权限。
+ */
+object PhotoExporter {
+
+    fun export(context: Context, bitmap: Bitmap, png: Boolean): ExportResult {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val name = "PA_$stamp.${if (png) "png" else "jpg"}"
+        val mime = if (png) "image/png" else "image/jpeg"
+        val quality = if (png) 100 else 100
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, mime)
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + "/PocketAgent"
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("相册不可用")
+            var bytes = 0L
+            runCatching {
+                resolver.openOutputStream(uri)?.use { out ->
+                    bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, quality, out)
+                    out.flush()
+                } ?: throw IllegalStateException("写入失败")
+                bytes = (resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L)
+            }.onFailure {
+                resolver.delete(uri, null, null)
+                throw it
+            }
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            return ExportResult("相册/Pictures/PocketAgent/$name", uri, bytes)
+        }
+
+        val dir = File(
+            context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir,
+            "PocketAgent"
+        ).apply { mkdirs() }
+        val file = File(dir, name)
+        FileOutputStream(file).use { out ->
+            bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, quality, out)
+            out.flush()
+        }
+        return ExportResult(file.absolutePath, null, file.length())
+    }
+}

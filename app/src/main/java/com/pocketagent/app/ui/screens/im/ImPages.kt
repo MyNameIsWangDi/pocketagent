@@ -74,8 +74,10 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.History
@@ -93,6 +95,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.QrCode2
@@ -112,7 +115,6 @@ import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -120,7 +122,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -128,6 +129,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -193,6 +195,7 @@ import com.pocketagent.app.data.social.SocialTtsHelper
 import com.pocketagent.app.data.social.buildCommentThreads
 import com.pocketagent.app.ui.aura.AuraPostCard
 import com.pocketagent.app.ui.aura.AuraFollowPullRefresh
+import com.pocketagent.app.ui.aura.AuraMeetNewPeopleCard
 import com.pocketagent.app.ui.aura.auraSquish
 import com.pocketagent.app.ui.aura.UiStyleSwitcherCard
 import com.pocketagent.app.ui.aura.AuraGlassSettingsCard
@@ -203,7 +206,6 @@ import com.pocketagent.app.ui.aura.AuraGlassStore
 import com.pocketagent.app.ui.aura.ProfileStyleStore
 import com.pocketagent.app.ui.aura.ProfileUiStyle
 import com.pocketagent.app.ui.aura.AuraExpandPersonProfilePane
-import com.pocketagent.app.ui.aura.AuraPullRefresh
 import com.pocketagent.app.ui.components.AiThinkingPill
 import com.pocketagent.app.ui.theme.LocalUiStyle
 import com.pocketagent.app.ui.theme.UiStyleStore
@@ -217,6 +219,9 @@ import com.pocketagent.app.ui.components.imListTime
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToLong
 
@@ -263,7 +268,9 @@ sealed interface ImRoute {
         val draftId: String = "",
         val initialDraft: SocialPostDraft? = null,
         /** school = 本校广场；public = 公共广场。 */
-        val initialVisibility: String = "school"
+        val initialVisibility: String = "school",
+        /** 非空表示从社团详情进入，帖子会归属该社团。 */
+        val initialClubId: String = ""
     ) : ImRoute
     @Serializable
     data object EditProfile : ImRoute
@@ -275,10 +282,10 @@ sealed interface ImRoute {
     data object SchoolForum : ImRoute
     @Serializable
     data object CircleSquare : ImRoute
-    /** 跨校小组列表（白底极简三段列表）。 */
+    /** 校园社团列表（白底极简三段列表）。 */
     @Serializable
     data object GroupSquare : ImRoute
-    /** 小组详情（头部统计 + 四 tab + 双列瀑布流）。 */
+    /** 社团详情（头部统计 + 四 tab + 双列瀑布流）。 */
     @Serializable
     data class GroupDetail(val club: SocialClub) : ImRoute
     @Serializable
@@ -305,8 +312,6 @@ sealed interface ImRoute {
     data object MoodJournal : ImRoute
     @Serializable
     data object Countdowns : ImRoute
-    @Serializable
-    data object Auctions : ImRoute
     @Serializable
     data object Bounties : ImRoute
     @Serializable
@@ -352,6 +357,14 @@ sealed interface ImRoute {
     @Serializable
     data object MyReports : ImRoute
     @Serializable
+    data object MyData : ImRoute
+    @Serializable
+    data object Appeals : ImRoute
+    @Serializable
+    data object ComplianceContact : ImRoute
+    @Serializable
+    data object MarketRules : ImRoute
+    @Serializable
     data object Look : ImRoute
     @Serializable
     data object Scan : ImRoute
@@ -369,8 +382,6 @@ sealed interface ImRoute {
     data object CourseBooks : ImRoute
     @Serializable
     data class GroupEssence(val convId: String) : ImRoute
-    @Serializable
-    data object ChatDetailSpec : ImRoute
     @Serializable
     data object Blacklist : ImRoute
     @Serializable
@@ -421,6 +432,7 @@ internal fun ImPageScaffold(
             .background(if (isEditorial) scheme.surfaceContainer else ImColors.bg)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .navigationBarsPadding()
+            .imePadding()
     ) {
         ImTopBar(
             title = title,
@@ -669,6 +681,12 @@ internal fun AddFriendPage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+        ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
                 .background(ImColors.surface)
         ) {
             ImSearchBar(
@@ -724,13 +742,12 @@ internal fun AddFriendPage(
             }
         } else if (results.isNotEmpty()) {
             ImSectionLabel("搜索结果")
-            LazyColumn(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(ImColors.surface)
-                    .heightIn(max = 360.dp)
             ) {
-                items(results, key = { it.profile.uid }) { item ->
+                results.forEach { item ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -834,6 +851,7 @@ internal fun AddFriendPage(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
         )
         Spacer(Modifier.height(20.dp))
+        }
     }
 
     pendingTarget?.let { target ->
@@ -890,7 +908,8 @@ internal fun FriendRequestsPage(
     onBack: () -> Unit,
     onAccept: (String) -> Unit,
     onReject: (String) -> Unit,
-    onOpenPerson: (SocialProfile, Boolean) -> Unit
+    onOpenPerson: (SocialProfile, Boolean) -> Unit,
+    onOpenDiscoverLabel: (String) -> Unit
 ) {
     var box by remember { mutableStateOf(0) } // 0 收到的 · 1 我发出的
     val currentList = if (box == 0) requests else outgoingRequests
@@ -928,38 +947,47 @@ internal fun FriendRequestsPage(
         }
         ImDivider(start = 0)
 
-        if (currentList.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 90.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    Icons.Outlined.PersonAdd,
-                    contentDescription = null,
-                    modifier = Modifier.size(38.dp),
-                    tint = ImColors.hairline
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    if (box == 0) "还没有新的朋友" else "还没有发出的好友申请",
-                    color = ImColors.textSub,
-                    fontSize = 15.sp
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (box == 0) "把微信号给朋友，对方加了会出现在这里" else "在添加朋友里搜索对方即可发起申请",
-                    color = ImColors.textMuted,
-                    fontSize = 12.sp
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(ImColors.surface)
+        ) {
+            item(key = "meet_new_people") {
+                AuraMeetNewPeopleCard(
+                    onOpen = onOpenDiscoverLabel,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                 )
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(ImColors.surface)
-            ) {
+            if (currentList.isEmpty()) {
+                item(key = "empty_$box") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 60.dp, bottom = 80.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            Icons.Outlined.PersonAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(38.dp),
+                            tint = ImColors.hairline
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            if (box == 0) "还没有新的朋友" else "还没有发出的好友申请",
+                            color = ImColors.textSub,
+                            fontSize = 15.sp
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            if (box == 0) "把微信号给朋友，对方加了会出现在这里" else "在添加朋友里搜索对方即可发起申请",
+                            color = ImColors.textMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            } else {
                 items(currentList, key = { "${box}_${it.id}" }) { request ->
                     Row(
                         modifier = Modifier
@@ -2395,6 +2423,7 @@ internal fun PostComposerPage(
     draftId: String = "",
     initialDraft: SocialPostDraft? = null,
     initialVisibility: String = "school",
+    initialClubId: String = "",
     uploading: Boolean = false,
     onBack: () -> Unit,
     onOpenSchool: () -> Unit = {},
@@ -2413,7 +2442,8 @@ internal fun PostComposerPage(
         initialText,
         initialCard,
         initialTag,
-        initialVisibility
+        initialVisibility,
+        initialClubId
     ) {
         PostComposerState(
             title = title,
@@ -2423,7 +2453,8 @@ internal fun PostComposerPage(
             initialTag = initialTag,
             initialText = initialText,
             initialCard = initialCard,
-            initialVisibility = initialVisibility
+            initialVisibility = initialVisibility,
+            initialClubId = initialClubId
         )
     }
     state.Content(
@@ -2453,7 +2484,8 @@ private class PostComposerState(
     initialTag: String,
     initialText: String,
     initialCard: CardPayload?,
-    initialVisibility: String
+    initialVisibility: String,
+    initialClubId: String
 ) {
     var text by mutableStateOf(existing?.text ?: initialText)
     val images = mutableStateListOf<String>().apply { addAll(existing?.images.orEmpty()) }
@@ -2465,6 +2497,7 @@ private class PostComposerState(
         }
     }
     var category by mutableStateOf(existing?.category ?: SocialConfig.POST_CATEGORIES.first())
+    val clubId: String = existing?.clubId ?: initialClubId
     // 发布归属：本校 / 公共广场。编辑时沿用原帖，避免编辑时误把本校帖搬到公共池。
     var visibility by mutableStateOf(
         run {
@@ -2631,6 +2664,7 @@ private class PostComposerState(
         anonymous = anonymous,
         campus = me?.campus.orEmpty(),
         visibility = visibility,
+        clubId = clubId,
         publishAt = publishAt,
         allowComments = allowComments,
         commentToChat = if (anonymous || !allowComments) false else commentToChat,
@@ -2750,7 +2784,7 @@ private class PostComposerState(
         }
     }
 
-    BackHandler(enabled = hasContent) {
+    BackHandler(enabled = hasContent && activeModuleDialog != "foodReview") {
         confirmExitDraft = true
     }
 
@@ -2789,6 +2823,23 @@ private class PostComposerState(
                 }
             }
         )
+    }
+
+    if (activeModuleDialog == "foodReview") {
+        CampusFoodReviewEditorPage(
+            initialFood = foodReview,
+            onBack = { activeModuleDialog = null },
+            onClear = {
+                foodReview = null
+                activeModuleDialog = null
+            },
+            onSave = { food ->
+                foodReview = food
+                if (category == "校园动态") category = "美食点评"
+                activeModuleDialog = null
+            }
+        )
+        return
     }
 
     Box(
@@ -3588,7 +3639,7 @@ private class PostComposerState(
             }
         )
     }
-    activeModuleDialog?.let { modKey ->
+    activeModuleDialog?.takeIf { it != "foodReview" }?.let { modKey ->
         CampusModuleEditorDialog(
             moduleType = modKey,
             initialLostFound = lostFound,
@@ -4115,7 +4166,8 @@ private fun ComposerImageTile(
         SocialMediaImage(
             fileId = fileId,
             modifier = Modifier.fillMaxSize(),
-            contentDescription = "图片 ${index + 1}"
+            contentDescription = "图片 ${index + 1}",
+            decodeMaxDim = 240
         )
         Box(
             modifier = Modifier
@@ -4483,6 +4535,8 @@ private fun PostProductEditorDialog(
     onOpenSchool: () -> Unit,
     onSave: (SocialPostProduct?) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var productEnabled by remember { mutableStateOf(enabled) }
     var title by remember { mutableStateOf(initialTitle) }
     var price by remember { mutableStateOf(initialPrice) }
@@ -4490,12 +4544,29 @@ private fun PostProductEditorDialog(
     var productCategory by remember { mutableStateOf(initialCategory) }
     var condition by remember { mutableStateOf(initialCondition) }
     var error by remember { mutableStateOf("") }
+    var rulesAccepted by remember { mutableStateOf(false) }
+    var rulesSynced by remember { mutableStateOf(false) }
+    var rulesVersion by remember { mutableStateOf(1) }
+    var savingRules by remember { mutableStateOf(false) }
+
+    LaunchedEffect(productEnabled, schoolBound) {
+        if (productEnabled && schoolBound && !rulesAccepted) {
+            runCatching {
+                com.pocketagent.app.data.social.SocialRepository.get(context)
+                    .callSocial("market.rules")
+            }.onSuccess {
+                rulesAccepted = it["accepted"]?.jsonPrimitive?.booleanOrNull == true
+                rulesSynced = rulesAccepted
+                rulesVersion = it["version"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 1
+            }
+        }
+    }
 
     ImFormDialog(
         title = "商品信息",
         subtitle = "商品卡会展示在帖子底部、标签上方",
         onDismiss = onDismiss,
-        primaryText = "完成",
+        primaryText = if (savingRules) "保存中…" else "完成",
         onPrimary = {
             if (!productEnabled) {
                 onSave(null)
@@ -4505,15 +4576,34 @@ private fun PostProductEditorDialog(
                     !schoolBound -> error = "请先绑定学校后再发布商品"
                     title.isBlank() -> error = "请输入商品标题"
                     cents == null -> error = "价格格式不对"
-                    else -> onSave(
-                        SocialPostProduct(
+                    !rulesAccepted -> error = "请先阅读并同意集市规则"
+                    else -> {
+                        val product = SocialPostProduct(
                             title = title.trim(),
                             priceCents = cents,
                             condition = condition,
                             category = productCategory,
                             campus = campus.trim()
                         )
-                    )
+                        if (rulesSynced) {
+                            onSave(product)
+                        } else {
+                            savingRules = true
+                            scope.launch {
+                                runCatching {
+                                    com.pocketagent.app.data.social.SocialRepository.get(context)
+                                        .callSocial("market.rules.accept")
+                                }.onSuccess {
+                                    rulesSynced = true
+                                    error = ""
+                                    onSave(product)
+                                }.onFailure {
+                                    error = it.message ?: "规则同意记录失败"
+                                }
+                                savingRules = false
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -4599,6 +4689,31 @@ private fun PostProductEditorDialog(
                                 condition = item
                             }
                         }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ImColors.press)
+                            .clickable { rulesAccepted = !rulesAccepted }
+                            .padding(11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            if (rulesAccepted) Icons.Outlined.CheckCircle else Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = if (rulesAccepted) ImColors.greenText else ImColors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            "我已阅读并同意集市规则 v$rulesVersion：平台仅提供信息撮合，不收款、不担保；禁止违禁品；纠纷可举报并申诉。",
+                            color = ImColors.textSub,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
                 if (error.isNotBlank()) {
@@ -6401,7 +6516,6 @@ internal fun GroupChatInfoPage(
     onOpenFiles: () -> Unit = {},
     onOpenEssence: () -> Unit = {},
     onSetSlowMode: (Int) -> Unit = {},
-    onPinMessage: (String) -> Unit = {},
     onUpdateButler: (SocialGroupButler) -> Unit = {},
     onGenerateDigest: ((String) -> Unit) -> Unit = {},
     onSetFriendPermission: (String, Boolean, Boolean) -> Unit = { _, _, _ -> },
@@ -6449,7 +6563,6 @@ internal fun GroupChatInfoPage(
     val isOwner = ownerUid.isNotBlank() && ownerUid == selfUid
     val memberUids = members.map { it.uid }.toSet()
     val friendUids = friends.map { it.uid }.toSet()
-    val selfMember = members.firstOrNull { it.uid == selfUid }
     val visibleMembers = if (membersExpanded) members else members.take(14)
     val groupNo = conversation?.id.orEmpty().takeLast(9).ifBlank { conversation?.id.orEmpty() }
 
@@ -6884,6 +6997,7 @@ internal fun GroupChatInfoPage(
                             title = "置顶消息",
                             value = conversation?.pinnedMessage?.text?.take(18)?.ifBlank { null }
                                 ?: "未设置",
+                            subtitle = "在聊天中长按任意消息即可置顶或取消",
                             chevron = false
                         )
                         ImDivider()
@@ -8294,8 +8408,18 @@ private enum class SettingsPanel {
     STORAGE,
     PERMISSIONS,
     STORE,
+    PHOTO_FRAME,
     ABOUT,
-    UPDATE_HISTORY
+    UPDATE_HISTORY,
+    SESSION_POLICY
+}
+
+/** 二级设置页的系统返回目标；返回 null 表示回到设置首页。 */
+private fun settingsPanelParent(panel: SettingsPanel): SettingsPanel? = when (panel) {
+    SettingsPanel.FONT_SIZE -> SettingsPanel.APPEARANCE
+    SettingsPanel.SESSION_POLICY -> SettingsPanel.ACCOUNT
+    SettingsPanel.UPDATE_HISTORY -> SettingsPanel.ABOUT
+    else -> null
 }
 
 @Composable
@@ -8310,6 +8434,11 @@ internal fun SettingsPage(
     onOpenIdentity: () -> Unit = {},
     onOpenModeration: () -> Unit = {},
     onOpenMyReports: () -> Unit = {},
+    onOpenMyData: () -> Unit = {},
+    onOpenAppeals: () -> Unit = {},
+    onOpenComplianceContact: () -> Unit = {},
+    onOpenMarketRules: () -> Unit = {},
+    onToggleModeration: (Boolean) -> Unit = {},
     onChangePassword: (oldPwd: String, newPwd: String, onDone: () -> Unit) -> Unit = { _, _, _ -> },
     onUpdateAutoReply: (Boolean, String) -> Unit = { _, _ -> },
     onDeleteAccount: (password: String, onResult: (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "暂不支持") },
@@ -8333,6 +8462,17 @@ internal fun SettingsPage(
     var showClearCache by remember { mutableStateOf(false) }
     var checkingUpdate by remember { mutableStateOf(false) }
     val updateScope = rememberCoroutineScope()
+    val minorToggle: (Boolean) -> Unit = { enabled ->
+        com.pocketagent.app.data.social.MinorModeStore.setEnabled(context, enabled)
+        updateScope.launch {
+            runCatching {
+                com.pocketagent.app.data.social.SocialRepository.get(context)
+                    .callSocial("user.minorMode", mapOf("enabled" to enabled))
+            }.onFailure {
+                AuraTip.error(it.message ?: "未成年人模式同步失败")
+            }
+        }
+    }
     var changingPwd by remember { mutableStateOf(false) }
     var oldPwd by remember { mutableStateOf("") }
     var newPwd by remember { mutableStateOf("") }
@@ -8340,6 +8480,7 @@ internal fun SettingsPage(
     var pwdError by remember { mutableStateOf("") }
     var showAutoReplyDialog by remember { mutableStateOf(false) }
     var notifyEnabled by remember { mutableStateOf(SocialNotifier.isEnabled(context)) }
+    val minorMode by com.pocketagent.app.data.social.MinorModeStore.flow(context).collectAsState()
     val initialPullStyle = rememberAuraPullStyle()
     var pullStyle by remember { mutableStateOf(initialPullStyle) }
     var settingsQuery by remember { mutableStateOf("") }
@@ -8452,6 +8593,9 @@ internal fun SettingsPage(
 
     val searchEntries = buildList {
         add(SettingsSearchEntry("账号与安全", "账号资料、修改密码、复制账号 ID") { settingsPanel = SettingsPanel.ACCOUNT })
+        add(SettingsSearchEntry("登录设备管理", "手机 / Web / 电脑 / 小程序允许同时登录的数量") {
+            settingsPanel = SettingsPanel.SESSION_POLICY
+        })
         add(SettingsSearchEntry("身份认证", "校园实名认证（测试阶段非必填）") { onOpenIdentity() })
         add(SettingsSearchEntry("外观与显示", "AURA 风格与液态玻璃参数") { settingsPanel = SettingsPanel.APPEARANCE })
         add(SettingsSearchEntry("主页侧栏按钮", "显示或隐藏主页左下角的侧栏快捷入口") {
@@ -8464,7 +8608,16 @@ internal fun SettingsPage(
         add(SettingsSearchEntry("存储与同步", "刷新云端数据、清理本机缓存") { settingsPanel = SettingsPanel.STORAGE })
         add(SettingsSearchEntry("兴趣偏好", "影响广场推荐与灵魂匹配破冰") { onOpenInterests() })
         add(SettingsSearchEntry("隐私设置", "动态可见范围、在线状态、加好友与私聊权限") { onOpenPrivacy() })
+        add(SettingsSearchEntry("未成年人模式", "隐藏交易入口，限制陌生人私聊与附近发现") {
+            settingsQuery = ""
+        })
         add(SettingsSearchEntry("举报记录", "查看自己提交的举报处理进度") { onOpenMyReports() })
+        add(SettingsSearchEntry("我的数据", "查看、导出和更正个人数据") { onOpenMyData() })
+        add(SettingsSearchEntry("申诉", "对账号处罚或内容下架提交独立申诉") { onOpenAppeals() })
+        add(SettingsSearchEntry("举报与申诉渠道", "公开举报邮箱、热线和规则版本") { onOpenComplianceContact() })
+        add(SettingsSearchEntry("集市规则", "交易风险提示、禁止品类、举报和下架规则") {
+            onOpenMarketRules()
+        })
         if (me?.isAdmin == true) {
             add(SettingsSearchEntry("内容审核", "举报处理、违规内容下架") { onOpenModeration() })
         }
@@ -8499,10 +8652,12 @@ internal fun SettingsPage(
         })
         add(SettingsSearchEntry("用户服务协议", "查看用户服务协议") { legalDialogType = "terms" })
         add(SettingsSearchEntry("隐私政策", "查看隐私政策") { legalDialogType = "privacy" })
+        add(SettingsSearchEntry("社区公约", "社区规范、违规处理与申诉时限") { legalDialogType = "community" })
         add(SettingsSearchEntry("关于 PocketAgent", "版本信息、检查更新与协议") { settingsPanel = SettingsPanel.ABOUT })
         add(SettingsSearchEntry("更新历史", "查看每个版本新增和修复了什么") { settingsPanel = SettingsPanel.UPDATE_HISTORY })
         add(SettingsSearchEntry("系统权限", "通知、相机、存储等系统授权") { settingsPanel = SettingsPanel.PERMISSIONS })
         add(SettingsSearchEntry("应用商店", "下载并安装云端提供的安装包") { settingsPanel = SettingsPanel.STORE })
+        add(SettingsSearchEntry("图片工具", "加边框、圆角、模糊背景、水印") { settingsPanel = SettingsPanel.PHOTO_FRAME })
         add(SettingsSearchEntry("手机远程连接", "用电脑网页控制这台手机") { onOpenRemoteControl() })
     }
     val normalizedQuery = settingsQuery.trim()
@@ -8546,7 +8701,9 @@ internal fun SettingsPage(
         }.getOrDefault("-")
     }
 
-    BackHandler(enabled = settingsPanel != null) { settingsPanel = null }
+    BackHandler(enabled = settingsPanel != null) {
+        settingsPanel = settingsPanel?.let(::settingsPanelParent)
+    }
 
     val panel = settingsPanel
     if (panel == null) {
@@ -8617,7 +8774,13 @@ internal fun SettingsPage(
                                     subtitle = "被拉黑的用户和屏蔽关系",
                                     value = if (blockedCount > 0) "$blockedCount 人" else null,
                                     tint = Color(0xFFEC4899)
-                                ) { onOpenBlacklist() }
+                                ) { onOpenBlacklist() },
+                                SettingsHubEntry(
+                                    icon = Icons.Outlined.Storage,
+                                    title = "我的数据",
+                                    subtitle = "查看数据量、导出副本、更正个人资料",
+                                    tint = Color(0xFF06B6D4)
+                                ) { onOpenMyData() }
                             )
                         )
                     }
@@ -8675,7 +8838,13 @@ internal fun SettingsPage(
                                     title = "应用商店",
                                     subtitle = "下载并安装云端提供的安装包",
                                     tint = Color(0xFF7C5CFF)
-                                ) { settingsPanel = SettingsPanel.STORE }
+                                ) { settingsPanel = SettingsPanel.STORE },
+                                SettingsHubEntry(
+                                    icon = Icons.Outlined.PhotoLibrary,
+                                    title = "图片工具",
+                                    subtitle = "给照片加边框、圆角、模糊背景和水印",
+                                    tint = Color(0xFF0EA5A5)
+                                ) { settingsPanel = SettingsPanel.PHOTO_FRAME }
                             )
                         )
                     }
@@ -8717,6 +8886,18 @@ internal fun SettingsPage(
                                     feedbackContact = ""
                                     showFeedbackDialog = true
                                 },
+                                SettingsHubEntry(
+                                    icon = Icons.Outlined.Gavel,
+                                    title = "申诉",
+                                    subtitle = "账号处罚、内容下架与交易纠纷申诉",
+                                    tint = Color(0xFFF59E0B)
+                                ) { onOpenAppeals() },
+                                SettingsHubEntry(
+                                    icon = Icons.Outlined.Email,
+                                    title = "举报与申诉渠道",
+                                    subtitle = "公开举报邮箱、热线和规则版本",
+                                    tint = Color(0xFFEC4899)
+                                ) { onOpenComplianceContact() },
                                 SettingsHubEntry(
                                     icon = Icons.Outlined.Description,
                                     title = "用户服务协议",
@@ -8862,6 +9043,14 @@ internal fun SettingsPage(
                                 changingPwd = true
                             },
                             SettingsHubEntry(
+                                icon = Icons.Outlined.PhoneAndroid,
+                                title = "登录设备管理",
+                                subtitle = "手机 / Web / 电脑 / 小程序分别设置同时在线数量",
+                                tint = Color(0xFF0EA5E9)
+                            ) {
+                                settingsPanel = SettingsPanel.SESSION_POLICY
+                            },
+                            SettingsHubEntry(
                                 icon = Icons.Outlined.ContentCopy,
                                 title = "复制账号 ID",
                                 subtitle = me?.uid.orEmpty().ifBlank { "-" },
@@ -8883,6 +9072,20 @@ internal fun SettingsPage(
                             ) { confirmLogout = true }
                         )
                     )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(ImColors.surface)
+                    ) {
+                        SettingsSwitchRow(
+                            title = "未成年人模式",
+                            subtitle = "阻止陌生人私聊，隐藏集市/消费，限制同校发现并每 40 分钟提醒休息",
+                            checked = minorMode,
+                            onCheckedChange = minorToggle
+                        )
+                    }
                     SettingsHubGroup(
                         "危险操作",
                         listOf(
@@ -8901,6 +9104,9 @@ internal fun SettingsPage(
                     )
                 }
             }
+            SettingsPanel.SESSION_POLICY -> LoginSessionPolicyPage(
+                onBack = { settingsPanel = SettingsPanel.ACCOUNT }
+            )
             SettingsPanel.APPEARANCE -> ImPageScaffold(
                 title = "外观与显示",
                 onBack = { settingsPanel = null }
@@ -9090,6 +9296,12 @@ internal fun SettingsPage(
                             }
                         }
                     )
+                    SettingsSwitchRow(
+                        title = "自动违规词审核",
+                        subtitle = "发送聊天、评论或发布帖子前自动检查违规词；关闭后不再拦截",
+                        checked = me?.moderationEnabled != false,
+                        onCheckedChange = onToggleModeration
+                    )
                 }
             }
             SettingsPanel.STORAGE -> ImPageScaffold(
@@ -9133,6 +9345,9 @@ internal fun SettingsPage(
                 onBack = { settingsPanel = null }
             )
             SettingsPanel.STORE -> AppStorePage(
+                onBack = { settingsPanel = null }
+            )
+            SettingsPanel.PHOTO_FRAME -> com.pocketagent.app.ui.screens.photo.PhotoFramePage(
                 onBack = { settingsPanel = null }
             )
             SettingsPanel.ABOUT -> AboutPocketAgentPanel(
@@ -9302,6 +9517,27 @@ internal fun SettingsPage(
                         title = "隐私设置",
                         subtitle = "动态可见范围、在线状态、加好友与私聊权限",
                         onClick = onOpenPrivacy
+                    )
+                    ImDivider()
+                    ImCell(
+                        title = "未成年人模式",
+                        subtitle = "隐藏交易入口，限制陌生人私聊与附近发现",
+                        chevron = false,
+                        onClick = {
+                            com.pocketagent.app.data.social.MinorModeStore.setEnabled(context, !minorMode)
+                        },
+                        trailing = {
+                            Switch(
+                                checked = minorMode,
+                                onCheckedChange = { checked ->
+                                    com.pocketagent.app.data.social.MinorModeStore.setEnabled(context, checked)
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = ImColors.green
+                                )
+                            )
+                        }
                     )
                     ImDivider()
                     ImCell(
@@ -9523,6 +9759,12 @@ internal fun SettingsPage(
                     )
                     ImDivider()
                     ImCell(
+                        title = "社区公约与违规处理规则",
+                        subtitle = "违法内容 24 小时内处理，其他举报 7 天内答复",
+                        onClick = { legalDialogType = "community" }
+                    )
+                    ImDivider()
+                    ImCell(
                         title = "检查更新",
                         value = if (checkingUpdate) "检查中…" else "v$version",
                         onClick = {
@@ -9551,7 +9793,8 @@ internal fun SettingsPage(
 
     legalDialogType?.let { kind ->
         com.pocketagent.app.ui.components.LegalAgreementDialog(
-            isPrivacy = kind == "privacy",
+            isPrivacy = false,
+            kind = kind,
             onDismiss = { legalDialogType = null }
         )
     }
@@ -9883,6 +10126,8 @@ internal fun MyPostsPage(
     var list by remember { mutableStateOf<List<SocialPost>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(me?.uid) {
         onLoad {
@@ -9890,9 +10135,19 @@ internal fun MyPostsPage(
             loaded = true
         }
     }
+    LaunchedEffect(refreshTick) {
+        if (refreshTick > 0) {
+            onLoad {
+                list = it
+                loaded = true
+                refreshing = false
+            }
+        }
+    }
     LaunchedEffect(refreshing) {
         if (refreshing) {
-            delay(1600)
+            // 正常由 onLoad 回调收起；8 秒仅兜底请求异常。
+            delay(8_000)
             refreshing = false
         }
     }
@@ -9902,29 +10157,36 @@ internal fun MyPostsPage(
             !loaded -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.dp, color = ImColors.green)
             }
-            else -> AuraPullRefresh(refreshing, onRefresh = {
-                refreshing = true
-                onLoad {
-                    list = it
-                    loaded = true
-                }
-            }) {
-                if (list.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("还没有发布过动态，下拉刷新试试", color = ImColors.textMuted, fontSize = 14.sp)
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize().background(SquareColors.bg),
-                        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+            else -> AuraFollowPullRefresh(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    refreshing = true
+                    refreshTick++
+                },
+                listState = listState
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().background(SquareColors.bg),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (list.isEmpty()) {
+                        item(key = "empty") {
+                            Box(
+                                modifier = Modifier.fillParentMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("还没有发布过动态，下拉刷新试试", color = ImColors.textMuted, fontSize = 14.sp)
+                            }
+                        }
+                    } else {
                         items(list, key = { it.id }) { post ->
                             AuraPostCard(
                                 post = post,
                                 selfUid = me?.uid.orEmpty(),
                                 onOpen = { onOpenPost(post) },
-                                onOpenPerson = {},
+                                onOpenPerson = { onOpenPost(post) },
                                 onLike = { onLike(post) },
                                 onComment = { onOpenPost(post) },
                                 onShareToChat = null,
@@ -9934,13 +10196,13 @@ internal fun MyPostsPage(
                                     list = list.filterNot { it.id == post.id }
                                 },
                                 onFeedback = null,
-                                onClickTag = {},
-                                onToggleActivityJoin = {},
-                                onCreateActivityGroup = {},
-                                onModuleAction = { _, _ -> },
-                                onContactAuthor = {},
-                                onSummarizeCourse = {},
-                                onAskFoodAi = {},
+                                onClickTag = { onOpenPost(post) },
+                                onToggleActivityJoin = { onOpenPost(post) },
+                                onCreateActivityGroup = { onOpenPost(post) },
+                                onModuleAction = { _, _ -> onOpenPost(post) },
+                                onContactAuthor = { onOpenPost(post) },
+                                onSummarizeCourse = { onOpenPost(post) },
+                                onAskFoodAi = { onOpenPost(post) },
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
@@ -9963,48 +10225,63 @@ internal fun FavoritesPage(
     onDelete: (SocialPost) -> Unit
 ) {
     var refreshing by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
     LaunchedEffect(Unit) { onRefresh() }
+    LaunchedEffect(posts) {
+        if (refreshing) refreshing = false
+    }
     LaunchedEffect(refreshing) {
         if (refreshing) {
-            delay(1600)
+            // 列表没有变化时（例如仍为空）由这里的超时收起，避免指示器一直转。
+            delay(8_000)
             refreshing = false
         }
     }
 
     ImPageScaffold(title = "我的收藏", onBack = onBack) {
-        AuraPullRefresh(refreshing, onRefresh = {
-            refreshing = true
-            onRefresh()
-        }) {
-            if (posts.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("还没有收藏过帖子，下拉刷新试试", color = ImColors.textMuted, fontSize = 14.sp)
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().background(SquareColors.bg),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+        AuraFollowPullRefresh(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                onRefresh()
+            },
+            listState = listState
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().background(SquareColors.bg),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (posts.isEmpty()) {
+                    item(key = "empty") {
+                        Box(
+                            modifier = Modifier.fillParentMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("还没有收藏过帖子，下拉刷新试试", color = ImColors.textMuted, fontSize = 14.sp)
+                        }
+                    }
+                } else {
                     items(posts, key = { it.id }) { post ->
                         AuraPostCard(
                             post = post,
                             selfUid = me?.uid.orEmpty(),
                             onOpen = { onOpenPost(post) },
-                            onOpenPerson = {},
+                            onOpenPerson = { onOpenPost(post) },
                             onLike = { onLike(post) },
                             onComment = { onOpenPost(post) },
                             onShareToChat = null,
                             onEdit = { onEdit(post) },
                             onDelete = { onDelete(post) },
                             onFeedback = null,
-                            onClickTag = {},
-                            onToggleActivityJoin = {},
-                            onCreateActivityGroup = {},
-                            onModuleAction = { _, _ -> },
-                            onContactAuthor = {},
-                            onSummarizeCourse = {},
-                            onAskFoodAi = {},
+                            onClickTag = { onOpenPost(post) },
+                            onToggleActivityJoin = { onOpenPost(post) },
+                            onCreateActivityGroup = { onOpenPost(post) },
+                            onModuleAction = { _, _ -> onOpenPost(post) },
+                            onContactAuthor = { onOpenPost(post) },
+                            onSummarizeCourse = { onOpenPost(post) },
+                            onAskFoodAi = { onOpenPost(post) },
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
@@ -10023,24 +10300,40 @@ internal fun DraftsPage(
     onDeleteDraft: (String) -> Unit
 ) {
     var refreshing by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
     LaunchedEffect(Unit) { onRefresh() }
+    LaunchedEffect(drafts) {
+        if (refreshing) refreshing = false
+    }
     LaunchedEffect(refreshing) {
         if (refreshing) {
-            delay(1200)
+            delay(8_000)
             refreshing = false
         }
     }
     ImPageScaffold(title = "草稿箱", onBack = onBack) {
-        AuraPullRefresh(refreshing, onRefresh = {
-            refreshing = true
-            onRefresh()
-        }) {
-            if (drafts.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("还没有草稿，发帖时可随时存入草稿箱", color = ImColors.textMuted, fontSize = 14.sp)
-                }
-            } else {
-                LazyColumn(modifier = Modifier.fillMaxSize().background(SquareColors.surface)) {
+        AuraFollowPullRefresh(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                onRefresh()
+            },
+            listState = listState
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().background(SquareColors.surface)
+            ) {
+                if (drafts.isEmpty()) {
+                    item(key = "empty") {
+                        Box(
+                            modifier = Modifier.fillParentMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("还没有草稿，发帖时可随时存入草稿箱", color = ImColors.textMuted, fontSize = 14.sp)
+                        }
+                    }
+                } else {
                     items(drafts, key = { it.id }) { item ->
                         Row(
                             modifier = Modifier
@@ -10100,24 +10393,40 @@ internal fun VisitorsPage(
     onOpenPerson: (SocialProfile) -> Unit
 ) {
     var refreshing by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
     LaunchedEffect(Unit) { onRefresh() }
+    LaunchedEffect(visitors) {
+        if (refreshing) refreshing = false
+    }
     LaunchedEffect(refreshing) {
         if (refreshing) {
-            delay(1200)
+            delay(8_000)
             refreshing = false
         }
     }
     ImPageScaffold(title = "主页访客", onBack = onBack) {
-        AuraPullRefresh(refreshing, onRefresh = {
-            refreshing = true
-            onRefresh()
-        }) {
-            if (visitors.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("最近还没有人来看过你", color = ImColors.textMuted, fontSize = 14.sp)
-                }
-            } else {
-                LazyColumn(modifier = Modifier.fillMaxSize().background(SquareColors.surface)) {
+        AuraFollowPullRefresh(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                onRefresh()
+            },
+            listState = listState
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().background(SquareColors.surface)
+            ) {
+                if (visitors.isEmpty()) {
+                    item(key = "empty") {
+                        Box(
+                            modifier = Modifier.fillParentMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("最近还没有人来看过你", color = ImColors.textMuted, fontSize = 14.sp)
+                        }
+                    }
+                } else {
                     items(visitors, key = { it.profile.uid }) { item ->
                         Row(
                             modifier = Modifier
@@ -10200,7 +10509,6 @@ internal fun VisitorsRouteContent(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NotificationsPage(
     items: List<SocialNotification>,
@@ -10214,9 +10522,13 @@ internal fun NotificationsPage(
 ) {
     LaunchedEffect(Unit) { onRefresh() }
     var refreshing by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(items) {
+        if (refreshing) refreshing = false
+    }
     LaunchedEffect(refreshing) {
         if (refreshing) {
-            delay(800)
+            delay(8_000)
             refreshing = false
         }
     }
@@ -10239,31 +10551,43 @@ internal fun NotificationsPage(
             }
         }
     ) {
-        if (items.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("暂时没有新消息", color = ImColors.textMuted, fontSize = 14.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "刷新试试",
-                        color = ImColors.greenText,
-                        fontSize = 13.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onRefresh() }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-            }
-        } else {
-            PullToRefreshBox(
-                isRefreshing = refreshing,
-                onRefresh = {
-                    refreshing = true
-                    onRefresh()
-                }
+        AuraFollowPullRefresh(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                onRefresh()
+            },
+            listState = listState
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().background(ImColors.surface)
             ) {
-            LazyColumn(modifier = Modifier.fillMaxSize().background(ImColors.surface)) {
+                if (items.isEmpty()) {
+                    item(key = "empty") {
+                        Box(
+                            modifier = Modifier.fillParentMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("暂时没有新消息", color = ImColors.textMuted, fontSize = 14.sp)
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = "刷新试试",
+                                    color = ImColors.greenText,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            refreshing = true
+                                            onRefresh()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
                 items(items, key = { it.id }) { item ->
                     val label = when (item.type) {
                         "like" -> "赞了你的动态"
@@ -10342,7 +10666,7 @@ internal fun NotificationsPage(
                     }
                     ImDivider(start = 70)
                 }
-            }
+                }
             }
         }
     }
