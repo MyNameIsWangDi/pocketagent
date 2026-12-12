@@ -8293,6 +8293,7 @@ private enum class SettingsPanel {
     CHAT_AI,
     STORAGE,
     PERMISSIONS,
+    STORE,
     ABOUT,
     UPDATE_HISTORY
 }
@@ -8346,6 +8347,11 @@ internal fun SettingsPage(
     val profileStyle by ProfileStyleStore.style.collectAsState()
     var showProfileStyleDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { ProfileStyleStore.init(context) }
+    val showSidebarHandle by
+        com.pocketagent.app.ui.aura.AuraSidebarHandleStore.showHandle.collectAsState()
+    LaunchedEffect(Unit) {
+        com.pocketagent.app.ui.aura.AuraSidebarHandleStore.init(context)
+    }
     val fontIndex by com.pocketagent.app.ui.theme.FontScaleStore.index.collectAsState()
     val askNotifyPerm = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -8448,6 +8454,9 @@ internal fun SettingsPage(
         add(SettingsSearchEntry("账号与安全", "账号资料、修改密码、复制账号 ID") { settingsPanel = SettingsPanel.ACCOUNT })
         add(SettingsSearchEntry("身份认证", "校园实名认证（测试阶段非必填）") { onOpenIdentity() })
         add(SettingsSearchEntry("外观与显示", "AURA 风格与液态玻璃参数") { settingsPanel = SettingsPanel.APPEARANCE })
+        add(SettingsSearchEntry("主页侧栏按钮", "显示或隐藏主页左下角的侧栏快捷入口") {
+            settingsPanel = SettingsPanel.APPEARANCE
+        })
         add(SettingsSearchEntry("个人主页样式", "聊天头像进入的个人主页：经典 / 展开封面") { showProfileStyleDialog = true })
         add(SettingsSearchEntry("字体大小", "调整聊天和广场动态的字号") { settingsPanel = SettingsPanel.FONT_SIZE })
         add(SettingsSearchEntry("通知与提醒", "新消息、@你、好友申请的通知开关") { settingsPanel = SettingsPanel.NOTIFICATIONS })
@@ -8493,6 +8502,7 @@ internal fun SettingsPage(
         add(SettingsSearchEntry("关于 PocketAgent", "版本信息、检查更新与协议") { settingsPanel = SettingsPanel.ABOUT })
         add(SettingsSearchEntry("更新历史", "查看每个版本新增和修复了什么") { settingsPanel = SettingsPanel.UPDATE_HISTORY })
         add(SettingsSearchEntry("系统权限", "通知、相机、存储等系统授权") { settingsPanel = SettingsPanel.PERMISSIONS })
+        add(SettingsSearchEntry("应用商店", "下载并安装云端提供的安装包") { settingsPanel = SettingsPanel.STORE })
         add(SettingsSearchEntry("手机远程连接", "用电脑网页控制这台手机") { onOpenRemoteControl() })
     }
     val normalizedQuery = settingsQuery.trim()
@@ -8659,7 +8669,13 @@ internal fun SettingsPage(
                                     title = "系统权限",
                                     subtitle = "通知、相机、相册、位置等授权状态",
                                     tint = Color(0xFF64748B)
-                                ) { settingsPanel = SettingsPanel.PERMISSIONS }
+                                ) { settingsPanel = SettingsPanel.PERMISSIONS },
+                                SettingsHubEntry(
+                                    icon = Icons.Outlined.Storefront,
+                                    title = "应用商店",
+                                    subtitle = "下载并安装云端提供的安装包",
+                                    tint = Color(0xFF7C5CFF)
+                                ) { settingsPanel = SettingsPanel.STORE }
                             )
                         )
                     }
@@ -8912,6 +8928,36 @@ internal fun SettingsPage(
                             ) { settingsPanel = SettingsPanel.FONT_SIZE }
                         )
                     )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp)
+                    ) {
+                        Text(
+                            text = "主页",
+                            color = ImColors.textMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 18.dp, bottom = 6.dp)
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(ImColors.surface)
+                        ) {
+                            SettingsSwitchRow(
+                                title = "显示主页侧栏按钮",
+                                subtitle = "关闭后隐藏左下角把手，仍可从左边缘右滑打开侧栏",
+                                checked = showSidebarHandle,
+                                onCheckedChange = { visible ->
+                                    com.pocketagent.app.ui.aura.AuraSidebarHandleStore
+                                        .set(context, visible)
+                                }
+                            )
+                        }
+                    }
                     val glassConfig by AuraGlassStore.config.collectAsState()
                     AuraGlassSettingsCard(
                         config = glassConfig,
@@ -9084,6 +9130,9 @@ internal fun SettingsPage(
                 }
             }
             SettingsPanel.PERMISSIONS -> SystemPermissionsPage(
+                onBack = { settingsPanel = null }
+            )
+            SettingsPanel.STORE -> AppStorePage(
                 onBack = { settingsPanel = null }
             )
             SettingsPanel.ABOUT -> AboutPocketAgentPanel(
