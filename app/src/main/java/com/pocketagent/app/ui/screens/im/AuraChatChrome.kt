@@ -60,6 +60,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -705,51 +707,75 @@ internal fun AuraChatBentoDrawer(onAction: (String) -> Unit) {
             Triple("@AI 助手", AuraIconKey.SPARK, aura.amber)
         )
     }
+    val pages = remember(gridItems) { gridItems.chunked(8) }
+    val pagerState = rememberPagerState(pageCount = { pages.size })
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(aura.bg)
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 260.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            gridItems.chunked(4).forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowItems.forEach { (label, iconKey, tint) ->
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(aura.soft)
-                                .border(1.dp, aura.border, RoundedCornerShape(16.dp))
-                                .auraSquish { onAction(label) }
-                                .padding(vertical = 10.dp, horizontal = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            AuraIcon(key = iconKey, tint = tint, duotone = true, size = 20.dp)
-                            Text(
-                                text = label,
-                                color = aura.text,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth(),
+            pageSpacing = 12.dp
+        ) { page ->
+            val pageItems = pages.getOrElse(page) { emptyList() }
+            val rows = pageItems.chunked(4).toMutableList()
+            while (rows.size < 2) rows.add(emptyList())
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rows.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowItems.forEach { (label, iconKey, tint) ->
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(aura.soft)
+                                    .border(1.dp, aura.border, RoundedCornerShape(16.dp))
+                                    .auraSquish { onAction(label) }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                AuraIcon(key = iconKey, tint = tint, duotone = true, size = 20.dp)
+                                Text(
+                                    text = label,
+                                    color = aura.text,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        repeat((4 - rowItems.size).coerceAtLeast(0)) {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
-                    repeat((4 - rowItems.size).coerceAtLeast(0)) {
-                        Spacer(Modifier.weight(1f))
-                    }
+                }
+            }
+        }
+        if (pages.size > 1) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(pages.size) { idx ->
+                    val sel = pagerState.currentPage == idx
+                    Box(
+                        modifier = Modifier
+                            .height(5.dp)
+                            .width(if (sel) 14.dp else 5.dp)
+                            .clip(CircleShape)
+                            .background(if (sel) aura.brand else aura.border)
+                    )
                 }
             }
         }
