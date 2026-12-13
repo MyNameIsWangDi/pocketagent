@@ -27,8 +27,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -99,9 +101,19 @@ internal fun RawInfoPage(onBack: () -> Unit) {
     var exporting by remember { mutableStateOf(false) }
     var exportNote by remember { mutableStateOf<String?>(null) }
 
-    var aiText by remember { mutableStateOf<String?>(null) }
+    var aiResult by remember { mutableStateOf<RawAiAnalyzer.AiResult?>(null) }
     var aiLoading by remember { mutableStateOf(false) }
     var aiError by remember { mutableStateOf<String?>(null) }
+    var aiApplied by remember { mutableStateOf(false) }
+    var aiSnapshot by remember { mutableStateOf<RawAiAnalyzer.Adjustments?>(null) }
+    var followUpText by remember { mutableStateOf("") }
+
+    fun currentAdjustments() = RawAiAnalyzer.Adjustments(
+        exposureEv = exposure,
+        contrast = contrast,
+        saturation = saturation,
+        temperature = temperature
+    )
 
     val matrix = remember(exposure, contrast, saturation, temperature) {
         buildColorMatrix(exposure, contrast, saturation, temperature)
@@ -113,8 +125,11 @@ internal fun RawInfoPage(onBack: () -> Unit) {
         loading = true
         error = null
         exportNote = null
-        aiText = null
+        aiResult = null
         aiError = null
+        aiApplied = false
+        aiSnapshot = null
+        followUpText = ""
         result = null
         bitmap = null
         scope.launch {
@@ -265,13 +280,17 @@ internal fun RawInfoPage(onBack: () -> Unit) {
                     )
 
                     AiPanel(
-                        text = aiText,
+                        result = aiResult,
                         loading = aiLoading,
                         error = aiError,
+                        applied = aiApplied,
+                        followUp = followUpText,
+                        onFollowUpChange = { followUpText = it },
                         onAnalyze = {
                             val source = bitmap
                             aiLoading = true
                             aiError = null
+                            followUpText = ""
                             scope.launch {
                                 val outcome = withContext(Dispatchers.IO) {
                                     runCatching {
@@ -284,19 +303,68 @@ internal fun RawInfoPage(onBack: () -> Unit) {
                                             context = context,
                                             meta = info,
                                             stats = decoded.stats,
-                                            adjustments = RawAiAnalyzer.Adjustments(
-                                                exposureEv = exposure,
-                                                contrast = contrast,
-                                                saturation = saturation,
-                                                temperature = temperature,
-                                            ),
+                                            adjustments = currentAdjustments(),
                                             preview = shot
                                         )
                                     }
                                 }
                                 aiLoading = false
-                                outcome.onSuccess { aiText = it }
-                                    .onFailure { aiError = it.message ?: "分析失败" }
+                                outcome.onSuccess { result ->
+                                    aiResult = result
+                                    aiApplied = false
+                                    aiSnapshot = currentAdjustments()
+                                }.onFailure { aiError = it.message ?: "分析失败" }
+                            }
+                        },
+                        onApply = { suggestion ->
+                            aiSnapshot = currentAdjustments()
+                            exposure = suggestion.exposureEv
+                            contrast = suggestion.contrast
+                            saturation = suggestion.saturation
+                            temperature = suggestion.temperature
+                            aiApplied = true
+                        },
+                        onCancel = {
+                            aiSnapshot?.let {
+                                exposure = it.exposureEv
+                                contrast = it.contrast
+                                saturation = it.saturation
+                                temperature = it.temperature
+                            }
+                            aiApplied = false
+                        },
+                        onDismiss = {
+                            aiResult = null
+                            aiApplied = false
+                            aiSnapshot = null
+                            followUpText = ""
+                        },
+                        onFollowUpSend = {
+                            val prev = (aiResult as? RawAiAnalyzer.AiResult.Suggested)?.suggestion
+                                ?: return@AiPanel
+                            val text = followUpText.trim()
+                            if (text.isEmpty()) return@AiPanel
+                            aiLoading = true
+                            aiError = null
+                            scope.launch {
+                                val outcome = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        RawAiAnalyzer.followUp(
+                                            context = context,
+                                            meta = info,
+                                            stats = decoded.stats,
+                                            previous = prev,
+                                            followUp = text
+                                        )
+                                    }
+                                }
+                                aiLoading = false
+                                outcome.onSuccess { result ->
+                                    aiResult = result
+                                    aiApplied = false
+                                    aiSnapshot = currentAdjustments()
+                                    followUpText = ""
+                                }.onFailure { aiError = it.message ?: "修改失败" }
                             }
                         }
                     )
@@ -391,10 +459,17 @@ private fun AdjustPanel(
 
 @Composable
 private fun AiPanel(
-    text: String?,
+    result: RawAiAnalyzer.AiResult?,
     loading: Boolean,
     error: String?,
+    applied: Boolean,
+    followUp: String,
+    onFollowUpChange: (String) -> Unit,
     onAnalyze: () -> Unit,
+    onApply: (RawAiAnalyzer.Suggestion) -> Unit,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+    onFollowUpSend: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -417,13 +492,13 @@ private fun AiPanel(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    "把拍摄参数和直方图发给当前模型，看它怎么判这张片",
+                    "参数 + 直方图交给当前模型，建议可直接套到滑块",
                     color = ImColors.textMuted,
                     fontSize = 10.sp
                 )
             }
             Text(
-                text = if (text == null) "开始" else "重新分析",
+                text = if (result == null) "开始" else "重新分析",
                 color = if (loading) ImColors.textMuted else ImColors.green,
                 fontSize = 12.sp,
                 modifier = Modifier
@@ -451,11 +526,110 @@ private fun AiPanel(
             Text(it, color = Color(0xFFE5534B), fontSize = 11.sp)
         }
 
-        text?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it, color = ImColors.text, fontSize = 12.sp)
+        when (result) {
+            null -> Unit
+            is RawAiAnalyzer.AiResult.TextOnly -> {
+                Spacer(Modifier.height(8.dp))
+                Text(result.notes, color = ImColors.text, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.End) {
+                    AiAction("关闭", ImColors.textMuted, onDismiss)
+                }
+            }
+            is RawAiAnalyzer.AiResult.Suggested -> {
+                val s = result.suggestion
+                Spacer(Modifier.height(8.dp))
+                Text(s.notes, color = ImColors.text, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ParamChip("曝光", "%+.2f EV".format(s.exposureEv))
+                    ParamChip("对比", "%+.0f".format(s.contrast * 100))
+                    ParamChip("饱和", "%.0f%%".format(s.saturation * 100))
+                    ParamChip("色温", "%+.0f".format(s.temperature * 100))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!applied) {
+                        AiAction("应用建议", ImColors.green, onClick = { onApply(s) })
+                        AiAction("忽略", ImColors.textMuted, onClick = onDismiss)
+                    } else {
+                        AiAction("已应用 · 取消", ImColors.greenText, onClick = onCancel)
+                        AiAction("关闭", ImColors.textMuted, onClick = onDismiss)
+                    }
+                }
+            }
+        }
+
+        if (result != null && !loading) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ImColors.greenSoft)
+                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                ) {
+                    if (followUp.isEmpty()) {
+                        Text(
+                            "补充意见，让 AI 调整建议…",
+                            color = ImColors.textMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    BasicTextField(
+                        value = followUp,
+                        onValueChange = onFollowUpChange,
+                        singleLine = true,
+                        textStyle = LocalTextStyle.current.copy(
+                            color = ImColors.text,
+                            fontSize = 11.sp
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Text(
+                    "发送",
+                    color = ImColors.green,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clickable(onClick = onFollowUpSend)
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun ParamChip(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(ImColors.greenSoft)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = ImColors.textMuted, fontSize = 10.sp)
+        Spacer(Modifier.width(4.dp))
+        Text(value, color = ImColors.text, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun AiAction(label: String, color: Color, onClick: () -> Unit) {
+    Text(
+        label,
+        color = color,
+        fontSize = 12.sp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    )
 }
 
 @Composable

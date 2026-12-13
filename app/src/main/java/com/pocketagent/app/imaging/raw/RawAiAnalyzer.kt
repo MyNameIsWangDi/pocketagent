@@ -9,7 +9,11 @@ import com.pocketagent.app.data.model.ApiProfile
 import com.pocketagent.app.data.remote.ChatMessageDto
 import com.pocketagent.app.data.remote.OpenAiClient
 import com.pocketagent.app.data.remote.StreamEvent
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -18,10 +22,11 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * 把 RAW 的技术参数 + 直方图统计整理成一段可读的"体检报告"，交给当前配置的模型分析。
+ * 把 RAW 的技术参数 + 直方图统计交给当前配置的模型，产出可直接落到滑块上的建议。
  *
- * 优先连预览图一起发（能看构图和主体），模型不支持图片时自动退回纯文本。
- * 数据本身是硬指标，所以提示词要求模型只基于数字下结论，不要泛泛而谈。
+ * 首轮带预览图（模型支持视觉就看画面）；模型不支持图片时自动退回纯文本。
+ * 解析出结构化参数时返回 [AiResult.Suggested]；模型只给了自然语言时退化为 [AiResult.TextOnly]，不提供应用按钮。
+ * [followUp] 保留上一轮建议作为上下文，按用户补充意见让模型改建议。
  */
 internal object RawAiAnalyzer {
 
@@ -32,7 +37,25 @@ internal object RawAiAnalyzer {
         val temperature: Float,
     )
 
+    @Serializable
+    data class Suggestion(
+        val exposureEv: Float,
+        val contrast: Float,
+        val saturation: Float,
+        val temperature: Float,
+        val notes: String,
+    )
+
+    sealed interface AiResult {
+        /** 解析出了可套用的参数。 */
+        data class Suggested(val suggestion: Suggestion) : AiResult
+        /** 模型只给了文字，给不出结构化参数。 */
+        data class TextOnly(val notes: String) : AiResult
+    }
+
     class AnalysisException(message: String) : IllegalStateException(message)
+
+    private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun analyze(
         context: Context,
@@ -40,7 +63,51 @@ internal object RawAiAnalyzer {
         stats: RawStats,
         adjustments: Adjustments,
         preview: Bitmap?,
-    ): String {
+    ): AiResult {
+        val (client, profile) = resolveClient(context)
+        val system = systemMessage()
+        val user = dataMessage(buildPrompt(meta, stats, adjustments), preview)
+        return runMessages(client, profile, listOf(system, user))
+    }
+
+    /** 多轮追问：把上一轮建议和用户补充意见一起带回去，让模型据此修改。 */
+    suspend fun followUp(
+        context: Context,
+        meta: RawMeta,
+        stats: RawStats,
+        previous: Suggestion,
+        followUp: String,
+    ): AiResult {
+        val (client, profile) = resolveClient(context)
+        val history = ChatMessageDto(
+            role = "assistant",
+            content = JsonPrimitive(Json.encodeToString(Suggestion.serializer(), previous))
+        )
+        val reply = ChatMessageDto(
+            role = "user",
+            content = "用户补充意见：$followUp。\n请据此调整上一轮建议的参数和说明，仍然只输出规定的 JSON。"
+        )
+        return runMessages(
+            client, profile,
+            listOf(
+                systemMessage(),
+                dataMessage(buildPrompt(meta, stats, currentOf(previous)), null),
+                history,
+                reply
+            )
+        )
+    }
+
+    private fun currentOf(suggestion: Suggestion) = Adjustments(
+        exposureEv = suggestion.exposureEv,
+        contrast = suggestion.contrast,
+        saturation = suggestion.saturation,
+        temperature = suggestion.temperature,
+    )
+
+    // ── 调用 ────────────────────────────────────────────────
+
+    private suspend fun resolveClient(context: Context): Pair<OpenAiClient, ApiProfile> {
         val app = context.applicationContext as? PocketAgentApp
             ?: throw AnalysisException("应用上下文不可用")
         val profile = runCatching { app.repository.getDefaultProfile() }.getOrNull()
@@ -48,32 +115,19 @@ internal object RawAiAnalyzer {
         if (!app.openAiClient.canInvoke(profile, AiFeature.CHAT)) {
             throw AnalysisException("当前模型不可用：检查 Key，或登录后使用云端默认模型")
         }
-
-        val prompt = buildPrompt(meta, stats, adjustments)
-        val client = app.openAiClient
-
-        val imageMessage = preview?.let { bitmap ->
-            runCatching { buildVisionMessage(prompt, bitmap) }.getOrNull()
-        }
-        if (imageMessage != null) {
-            val withImage = runCatching { complete(client, profile, imageMessage) }
-            withImage.getOrNull()?.let { return it }
-        }
-        return complete(client, profile, textMessage(prompt))
+        return app.openAiClient to profile
     }
 
-    // ── 调用 ────────────────────────────────────────────────
-
-    private suspend fun complete(
+    private suspend fun runMessages(
         client: OpenAiClient,
         profile: ApiProfile,
-        message: ChatMessageDto,
-    ): String {
+        messages: List<ChatMessageDto>,
+    ): AiResult {
         val builder = StringBuilder()
         var failure: String? = null
         client.streamChatCompletion(
             profile = profile,
-            messages = listOf(message),
+            messages = messages,
             feature = AiFeature.CHAT
         ).collect { event ->
             when (event) {
@@ -83,16 +137,44 @@ internal object RawAiAnalyzer {
             }
         }
         failure?.let { throw AnalysisException(it) }
-        val text = builder.toString().trim()
-        if (text.isEmpty()) throw AnalysisException("模型没有返回内容")
-        return text
+        val raw = builder.toString().trim()
+        if (raw.isEmpty()) throw AnalysisException("模型没有返回内容")
+        return parse(raw)
     }
 
-    private fun textMessage(prompt: String) =
-        ChatMessageDto(role = "user", content = prompt)
+    private fun parse(raw: String): AiResult {
+        val match = Regex("\\{[\\s\\S]*\\}").find(raw) ?: return AiResult.TextOnly(raw)
+        return runCatching {
+            val dto = json.decodeFromString<SuggestionDto>(match.value)
+            val suggestion = Suggestion(
+                exposureEv = (dto.exposureEv ?: 0f).coerceIn(-2f, 2f),
+                contrast = (dto.contrast ?: 0f).coerceIn(-0.5f, 0.5f),
+                saturation = (dto.saturation ?: 1f).coerceIn(0f, 2f),
+                temperature = (dto.temperature ?: 0f).coerceIn(-1f, 1f),
+                notes = dto.notes?.takeIf { it.isNotBlank() } ?: raw
+            )
+            AiResult.Suggested(suggestion)
+        }.getOrElse { AiResult.TextOnly(raw) }
+    }
 
-    private fun buildVisionMessage(prompt: String, bitmap: Bitmap): ChatMessageDto {
-        val encoded = encodePreview(bitmap)
+    // ── 消息构造 ────────────────────────────────────────────
+
+    private fun systemMessage(): ChatMessageDto = ChatMessageDto(
+        role = "system",
+        content = "你是摄影后期工程师。根据 RAW 的技术数据和直方图给出调整建议。\n" +
+            "必须只输出一个 JSON 对象，不要解释、不要 markdown 代码块、不要 JSON 以外的文字。\n" +
+            "字段：\n" +
+            "- exposureEv：数字，-2 到 2，正=提亮，0=不动\n" +
+            "- contrast：数字，-0.5 到 0.5\n" +
+            "- saturation：数字，0 到 2，1=不变\n" +
+            "- temperature：数字，-1 到 1，正=偏暖\n" +
+            "- notes：不超过 200 字的中文判断，说明问题和理由"
+    )
+
+    private fun dataMessage(prompt: String, preview: Bitmap?): ChatMessageDto {
+        if (preview == null) return ChatMessageDto(role = "user", content = prompt)
+        val encoded = runCatching { encodePreview(preview) }.getOrNull()
+            ?: return ChatMessageDto(role = "user", content = prompt)
         val content: JsonArray = buildJsonArray {
             add(buildJsonObject {
                 put("type", "text")
@@ -121,8 +203,7 @@ internal object RawAiAnalyzer {
         }
         val output = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, 85, output)
-        val bytes = output.toByteArray()
-        return Base64.encodeToString(bytes, Base64.NO_WRAP)
+        return Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
     }
 
     // ── 提示词 ──────────────────────────────────────────────
@@ -132,8 +213,7 @@ internal object RawAiAnalyzer {
         stats: RawStats,
         adjustments: Adjustments,
     ): String = buildString {
-        appendLine("你是摄影后期工程师，正在看一张 RAW 的技术体检数据。请判断这张片的曝光、白平衡、色彩倾向和动态范围问题，给出能直接落到滑块上的建议。")
-        appendLine("输出格式：第一句总体判断（好 / 能救 / 有硬伤）；然后分「曝光」「白平衡」「对比度」「色彩」四行，每行给方向和具体数值；最后一句指出最大的一个问题。不要复述参数，不要客套，控制在 300 字内。")
+        appendLine("下面是这张 RAW 的技术体检数据，请据此给调整建议。")
         appendLine()
         appendLine("【文件】")
         appendLine("格式 ${meta.format}，${meta.width}×${meta.height}（${"%.1f".format(meta.megapixels)} MP），位深 ${meta.bitsLabel}")
@@ -165,4 +245,13 @@ internal object RawAiAnalyzer {
             appendLine("注意：高光溢出已经超过 2%，判断时要考虑这部分细节是否还能拉回来。")
         }
     }
+
+    @Serializable
+    private data class SuggestionDto(
+        val exposureEv: Float? = null,
+        val contrast: Float? = null,
+        val saturation: Float? = null,
+        val temperature: Float? = null,
+        val notes: String? = null,
+    )
 }

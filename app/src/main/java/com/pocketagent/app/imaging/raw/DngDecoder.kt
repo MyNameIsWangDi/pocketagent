@@ -375,7 +375,7 @@ object DngDecoder {
                 val b = (bSum / blockSize * gains[2]).coerceIn(0f, 1f)
 
                 pixels[oy * outW + ox] = (0xFF shl 24) or
-                    (gamma(b) shl 16) or (gamma(g) shl 8) or gamma(r)
+                    (gamma(r) shl 16) or (gamma(g) shl 8) or gamma(b)
             }
         }
         return pixels
