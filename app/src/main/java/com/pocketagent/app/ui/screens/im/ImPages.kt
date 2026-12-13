@@ -111,6 +111,7 @@ import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -8409,6 +8410,8 @@ private enum class SettingsPanel {
     PERMISSIONS,
     STORE,
     PHOTO_FRAME,
+    PHOTO_EDITOR,
+    ID_PHOTO,
     ABOUT,
     UPDATE_HISTORY,
     SESSION_POLICY
@@ -8658,6 +8661,7 @@ internal fun SettingsPage(
         add(SettingsSearchEntry("系统权限", "通知、相机、存储等系统授权") { settingsPanel = SettingsPanel.PERMISSIONS })
         add(SettingsSearchEntry("应用商店", "下载并安装云端提供的安装包") { settingsPanel = SettingsPanel.STORE })
         add(SettingsSearchEntry("图片工具", "加边框、圆角、模糊背景、水印") { settingsPanel = SettingsPanel.PHOTO_FRAME })
+        add(SettingsSearchEntry("证件照", "一寸二寸、自动对齐、换底色、排版打印") { settingsPanel = SettingsPanel.ID_PHOTO })
         add(SettingsSearchEntry("手机远程连接", "用电脑网页控制这台手机") { onOpenRemoteControl() })
     }
     val normalizedQuery = settingsQuery.trim()
@@ -8844,7 +8848,19 @@ internal fun SettingsPage(
                                     title = "图片工具",
                                     subtitle = "给照片加边框、圆角、模糊背景和水印",
                                     tint = Color(0xFF0EA5A5)
-                                ) { settingsPanel = SettingsPanel.PHOTO_FRAME }
+                                ) { settingsPanel = SettingsPanel.PHOTO_FRAME },
+                                SettingsHubEntry(
+                                    icon = Icons.Outlined.Tune,
+                                    title = "照片修图",
+                                    subtitle = "曝光、调色、曲线、细节、裁剪，LR 风格调整",
+                                    tint = Color(0xFF8B7CFF)
+                                ) { settingsPanel = SettingsPanel.PHOTO_EDITOR },
+                                SettingsHubEntry(
+                                    icon = Icons.Outlined.Badge,
+                                    title = "证件照",
+                                    subtitle = "一寸二寸、自动对齐人脸、换底色、排版打印",
+                                    tint = Color(0xFF2F7DF6)
+                                ) { settingsPanel = SettingsPanel.ID_PHOTO }
                             )
                         )
                     }
@@ -9348,6 +9364,12 @@ internal fun SettingsPage(
                 onBack = { settingsPanel = null }
             )
             SettingsPanel.PHOTO_FRAME -> com.pocketagent.app.ui.screens.photo.PhotoFramePage(
+                onBack = { settingsPanel = null }
+            )
+            SettingsPanel.PHOTO_EDITOR -> com.pocketagent.app.ui.screens.photo.PhotoEditorPage(
+                onBack = { settingsPanel = null }
+            )
+            SettingsPanel.ID_PHOTO -> com.pocketagent.app.ui.screens.photo.IdPhotoPage(
                 onBack = { settingsPanel = null }
             )
             SettingsPanel.ABOUT -> AboutPocketAgentPanel(

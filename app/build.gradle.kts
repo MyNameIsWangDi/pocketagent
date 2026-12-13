@@ -14,8 +14,13 @@ android {
         applicationId = "com.pocketagent.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 172
+        versionName = "1.1.170"
+
+        // 只打真机 ABI：ONNX Runtime 每多一个 ABI 就多十几 MB 原生库。
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -35,10 +40,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -48,6 +49,25 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+
+    // 本机 JDK 在自动选择 Parallel GC 时会让派生 JVM 启动即崩（退出码 268435466），
+    // 显式指定堆与 GC，保证单测与 Kotlin/Java 编译进程都能正常启动。
+    testOptions {
+        unitTests.all {
+            it.jvmArgs("-Xmx1024m", "-XX:+UseSerialGC", "-Dfile.encoding=UTF-8")
+            it.maxParallelForks = 1
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_1_9)
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_1_9)
+        @Suppress("DEPRECATION")
+        useK2.set(false)
     }
 }
 
@@ -71,8 +91,16 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.rhino)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
+    implementation(libs.zxing.core)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

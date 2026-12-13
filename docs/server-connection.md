@@ -134,7 +134,97 @@ Android 端地址在 `app/src/main/java/com/pocketagent/app/data/social/SocialCo
 发布方式：编译出二进制后放入新的 `releases/<时间戳>`，切换 `current` 软链，
 再 `systemctl restart pocketagent`。回滚只需把软链切回旧 release。
 
-当前线上版本：`releases/20261211-aikeyfix3`（2026-12-11 API Key 与云端路由修复：
+当前线上版本：`releases/20261212-noauction`（2026-12-12 删除拍卖/竞价：
+服务端移除 `auction.list / auction.create / auction.bid`，未知 action 实测返回 `UNKNOWN_ACTION`；
+Android 端同步删除拍卖模型、仓库、ViewModel、路由、发现页入口与校园拍卖页面；
+网页发现页移除“校园拍卖”入口；旧 CloudBase 云函数同步清理拍卖代码，仅作历史归档。
+同时包含 `releases/20261212-legal1` 的合规整改首批内容：隐私政策、用户协议与社区公约，
+注册与登录记录协议版本；身份认证敏感信息单独同意，学生证照片 30 天后自动删除；
+AI 回复与机器人消息标注「内容由 AI 生成」；AI 聊天与伴侣机器人危机干预；
+平台 AI 网关默认只允许境内端点；校园集市违禁品类拦截；应用商店安装前校验首方签名。
+真实临时账号验证危机干预返回热线后已注销。
+上一版 `releases/webclient-20261212-2149`（2026-12-12 网页端登录设备判定修复：
+网页端登录与注册显式上报 `client=web` 和浏览器稳定设备 ID；服务端在旧网页漏传 `client` 时按
+`User-Agent` / `Referer` 兜底识别浏览器，Web 登录不再被记成手机端；登录设备管理、登录事件和
+会话限额现在都按 Web 端统计。真实临时账号验证显式 Web 注册得到 `mobile=0 web=1`，
+浏览器漏传 `client` 登录得到 `mobile=1 web=1`（手机注册会话 + Web 登录会话）。
+上一版 `releases/club-system-20261212-212851`（2026-12-12 社团系统全量升级：
+新增社团审批入社、人数上限、加入申请与批量审批；社团资料、公告、封面、标签、招新与入社方式可配置；
+新增成员搜索/职称/禁言/移出、社长转让与输入社名解散；社团帖子支持置顶、精华、删除，
+`posts` 新增 `essence` 列与置顶/精华索引；新增社团活动发布、报名、取消与开始前 30 分钟群内提醒；
+新增社团相册与职称编辑页；`club.list` 支持分类、关键词、游标分页并批量聚合帖子数/今日帖子数；
+真实接口已验证创建社团、审批入社、人数校验、活动报名、置顶/加精/删除和解散。
+上一版 `releases/20261212-loginsec2-20261212-210341`（2026-12-12 多端登录与登录安全：
+新增 `users.max_sessions_mobile / web / desktop / miniapp` 与 `sessions.client_type / device_id`，
+手机、Web、电脑、小程序每端可分别设置 1-5 台在线设备；同一设备重新登录替换旧会话，不额外占名额；
+降低上限时服务端自动清理较旧会话，保留最新会话；管理后台使用独立 `admin` 会话，不占普通 Web 名额；
+Web 端登录补齐 `client=web` 与稳定设备 ID；新增 `login_events` 记录每次登录的 IP、端类型、设备、
+User-Agent、成功/失败原因和风险标记；新网络登录写入站内安全提醒，10 分钟内多地登录标记 `multi_ip`，
+同一 IP 10 分钟内失败过多会在密码校验前临时限流；会话限额校验在用户行锁内重读策略，避免与修改限额并发超限；
+`go test ./...` 通过，临时账号实测同设备替换、超限拒绝、改上限放行、降上限踢旧会话、新网络通知后已删除。
+上一版 `releases/20261212-adminsec3-201226`（2026-12-12 管理后台安全加固：
+后台 API 增加同源校验，跨站 GET/POST/DELETE 均在鉴权前拒绝；
+后台页面增加 CSP、禁止嵌入、Referrer-Policy，API 禁止缓存；
+登录 Cookie 在 HTTPS/反代 HTTPS 下自动加 Secure，并移除登录响应里的明文 token；
+CSV 导出防止 `= + - @` 开头内容触发 Excel/WPS 公式注入；
+静态资源限制在嵌入目录内，缺失的静态文件不再误回落到首页；
+管理员被封禁时立即清理会话并拒绝后台访问；
+后台证件/媒体只允许白名单类型内联，未知扩展强制下载并以 `default-src 'none'` 沙箱返回；
+新增跨站写请求、Cookie、CSV、媒体类型与静态路径安全测试，`go test ./...` 通过。
+上一版 `releases/20261212-audit6`（2026-12-12 可用性、审核与性能审计：
+注册按真实客户端 IP 限流，同一来源 10 分钟最多 10 次注册尝试；
+Argon2id 密码哈希限制为最多 2 个并发，避免 64MB 级内存占用把 894MB 服务器拖垮；
+上一版 `releases/20261212-audit5`（2026-12-12 可用性、审核与性能审计：
+补齐评论频控索引，评论量增长后频控查询仍走索引；
+后台处理举报后给举报人写入处理结果通知；
+保留 `audit4` 的结构化消息审核、发帖与评论频控、登录防爆破、媒体上传硬限制、
+广场置顶游标分页修复、集市越权修复和输入状态内存清理；
+上一版 `releases/20261212-audit4`（2026-12-12 可用性、审核与性能审计：
+聊天投票 / 接龙 / 清单 / 问卷等结构化消息整段纳入违规词审核，帖子卡片正文同样审核；
+发帖增加 8 秒冷却与 24 小时 100 条上限，评论增加 1.2 秒冷却，登录失败 10 次锁定 10 分钟；
+修复广场置顶帖在游标翻页时重复出现、挤掉正常内容的问题；
+集市下架 / 删除改为先校验卖家身份，非本人不再静默返回成功；
+媒体上传增加服务端真实字节上限（图片/文件 20MB、视频 80MB），不再只信任客户端上报的 size；
+清理“正在输入”内存表中的过期成员，长时间运行后不再无限增长；
+移除校论坛首页无真实数据时不可点击的假轮播；
+后台新增审核员 / 运营 / 超管三级权限，封禁与 AI 配置仅超管可用；
+同一图片并发加载合并请求，降低九宫格与快速滑动的重复下载和解码。
+上一版 `releases/20261212-moderation5` 的内容审核全链路补齐：
+个人资料、状态、时光胶囊、辩论、习惯、拍卖、悬赏、心愿墙、搭子、Citywalk、接龙、
+专栏、食堂与菜品点评、群介绍和标签全部接入审核开关；
+新增 `rejectModeration` 统一开关判断，并补充开关生效单元测试；
+真实接口验证个人资料、状态、辩论的违规内容返回 `CONTENT_REJECTED`，正常内容不受影响；
+社团分区搜索入口已接通，所有 Android action 均有 Go handler；
+上一版 `releases/20261212-moderation3` 的功能可用性与集市审核补齐如下：
+校园集市发布和编辑的标题、描述、分类、成色、校区统一接入审核开关；
+机器人后台气泡不再每秒重复投递两次；远程清理任务缩进与执行顺序整理；
+上一版 `releases/20261212-moderation2` 的内容审核加固与机器人解析兜底如下：
+群名称、群公告、群 AI 管家配置纳入违规词审核，审核开关关闭后仍可正常保存；
+`extractBubbles` 增加迭代上限，供应商返回畸形 JSON 时不再可能卡死请求；
+新增内容审核规则测试、机器人流式解析终止测试，以及 Android `call("action")` 与 Go handler 全量映射测试；
+真实接口验证违规群名、群公告、群管家返回 `CONTENT_REJECTED`，正常群创建不受影响，测试账号已注销；
+`go test ./internal/app -count=1` 与 action 映射测试通过，`/healthz` 正常）。
+上一版 `releases/20261212-clubscope4`（2026-12-12 社团学校隔离与跨校合作：
+社团新增 `scope`（school/cross）与 `schoolId`；本校社团在 `club.list` 中只返回给同校用户，
+跨校合作社团对所有绑定学校用户可见；`club.join`、`club.posts` 与帖子可见性均按学校校验；
+`feed.delete` 允许部长及以上社团管理员删除本社团帖子；社团名称/分类/招新宣言纳入违规词审核；
+客户端社团列表新增「本校社团 / 跨校合作」分区，创建社团可选择归属范围，成员与职称管理改为全屏页。
+真实接口验证同校可见、外校不可见、外校可浏览跨校社团、外校不可加入本校社团、
+跨校非成员可浏览合作帖，测试账号与社团数据已清理；`go test ./internal/app -count=1` 通过，`/healthz` 正常）。
+补丁：`feed.list` 携带 `clubId` 时也执行学校/跨校可见性校验，修复可绕过 `club.posts`
+直接拉取外校社团帖的越权入口；跨校社团保存发起学校名称用于展示。
+上一版 `releases/20261212-clubscope3`（2026-12-12 跨校社团发起学校展示与社团帖子分页配套）。
+上一版 `releases/20261212-clubscope2`（2026-12-12 社团学校隔离与跨校合作第二次部署）。
+上一版 `releases/20261212-clubscope`（2026-12-12 社团学校隔离与跨校合作首次部署）。
+上一版 `releases/20261212-roles-moderation`（2026-12-12 社团职称体系与内容审核：
+新增 `035_clubs.sql` 与 `036_content_moderation.sql`；社团帖子按 `club_id` 独立归属并自动创建社团群聊；
+默认社长 / 副社长 / 部长 / 干事 / 社员五级职称，社长可自定义职称名称与 20-90 等级，服务端按等级校验
+成员管理权限；聊天、评论、发帖和编辑帖子在审核开启时拦截广告、诈骗、辱骂、低俗、违法和隐私违规词。
+真实接口验证社长权限、成员改职、越权拒绝、自定义职称、重复等级拒绝、审核开关与放行均正常，
+测试账号已注销；`go test ./internal/app -count=1` 通过，`/healthz` 正常）。
+上一版 `releases/20261212-clubs1`（2026-12-12 社团基础闭环：跨校小组升级为校园社团，创建自动生成
+社团群聊，加入同步进群，社团帖子不混入普通广场，支持退出社团）。
+上一版 `releases/20261211-aikeyfix3`（2026-12-11 API Key 与云端路由修复：
 `ai.config` 只下发供应商密钥有效的路由；补齐缺失的 `chat` 路由，迁移
 `034_ai_chat_route.sql` 保证主聊天功能位至少挂一条可用模型；平台网关强制使用
 服务端路由的 `max_tokens`，避免客户端本地上限绕过后台成本控制。真实接口验证
@@ -325,7 +415,23 @@ App 更新分发目录：`/srv/pocketagent/shared/app/`
 ```text
 latest.json                 版本清单
 PocketAgent-latest.apk      当前最新安装包
-PocketAgent-1.1.142.apk     当前版本留档（广场横滑优化、帖子视频仅展示封面）
+PocketAgent-1.1.165.apk     当前版本留档（登录页记住账号密码、Keystore 加密保存、多账号一键登录）
+PocketAgent-1.1.164.apk     上一版本留档（社团系统全量升级：审批入社、人数上限、成员/职称/禁言、置顶/精华、活动与相册）
+PocketAgent-1.1.163.apk     上一版本留档（多端登录设备上限、登录 IP 安全检测与失败限流）
+PocketAgent-1.1.159.apk     上一版本留档（食堂“添加食堂”改为独立页面）
+PocketAgent-1.1.158.apk     上一版本留档（聊天“+”表单弹窗溢出、按钮换行与标签栏自适应）
+PocketAgent-1.1.157.apk     上一版本留档（聊天拍摄闪退、附件入口异常兜底、位置权限引导）
+PocketAgent-1.1.156.apk     上一版本留档（注册限流、密码哈希并发上限、图片下载硬上限）
+PocketAgent-1.1.155.apk     上一版本留档（多端未读校准、举报结果通知、评论频控索引）
+PocketAgent-1.1.152.apk     上一版本留档（全链路内容审核、社团搜索接通、审核开关测试）
+PocketAgent-1.1.151.apk     上一版本留档（页面不可见停止后台轮询、在线绿点、空回调修复、集市审核）
+PocketAgent-1.1.148.apk     上一版本留档（社团帖子加载更多、跨校社团来源学校、clubId 越权修复）
+PocketAgent-1.1.147.apk     上一版本留档（社团按学校隔离、跨校合作交流、社团管理员删帖）
+PocketAgent-1.1.146.apk     上一版本留档（校园社团、职称权限体系、内容审核）
+PocketAgent-1.1.145.apk     上一版本留档（广场滚动重组、邻页请求门控、图片图层与解码优化）
+PocketAgent-1.1.144.apk     上一版本留档（帖子图片缩略图解码、尺寸化内存缓存）
+PocketAgent-1.1.143.apk     上一版本留档（应用商店与云端安装包）
+PocketAgent-1.1.142.apk     上一版本留档（广场横滑优化、帖子视频仅展示封面）
 PocketAgent-1.1.141.apk     上一版本留档（通讯录合并到消息页，顶部消息 / 通讯录切换）
 PocketAgent-1.1.140.apk     上一版本留档（广场横滑卡顿与页面重复自动刷新修复）
 PocketAgent-1.1.139.apk     上一版本留档（左侧侧栏展开后点击修复）
@@ -626,6 +732,38 @@ ssh -i ~/.ssh/aliyun-aaa.pem root@101.201.51.220 \
 - App 侧已内置预设「自建 Qwen (我的服务器)」：`http://101.201.51.220/qwen/v1` + 占位 Key `relay-no-key`（中继不校验），工具调用关闭。
 - Colab 掉线后的恢复步骤见 `/opt/qwen-relay/README.md`：改 `COLAB_URL` → `systemctl daemon-reload` → `systemctl restart qwen-relay`。
 
+## 6.8 Web 前端站点（2026-12-12）
+
+- 访问地址：<http://101.201.51.220/web/>（深链接如 `/web/messages` 直接可开，Nginx 回落 `index.html`）。
+- 源码：本机 `F:\ruanjian\ai-web`（React 19 + TypeScript + Vite 7 + react-router-dom 7，与安卓端同一套 `/social` 协议）。
+- 静态目录：`/srv/pocketagent/shared/web/`，构建产物 `dist/` 直接覆盖（`index.html` + `assets/`）。
+- Nginx：在 `sites-available/pocketagent` 的 server 块内新增
+
+  ```nginx
+  location = /web { return 301 /web/; }
+  location /web/ {
+      root /srv/pocketagent/shared;
+      index index.html;
+      try_files $uri $uri/ /web/index.html;
+      add_header Cache-Control "no-cache";
+      location ~* ^/web/assets/ { expires 7d; add_header Cache-Control "public"; }
+  }
+  ```
+
+  备份在 `/tmp/nginx-pocketagent.bak`；改完 `nginx -t && systemctl reload nginx`。
+- 构建与发布：`cd F:\ruanjian\ai-web && npm run build`，然后 `scp -r dist/* root@101.201.51.220:/srv/pocketagent/shared/web/`。生产构建 base 为 `/web/`，`BrowserRouter` basename 取 `import.meta.env.BASE_URL`。
+- 数据：默认 live 直连同源 `/social`，AI 走 `/ai/chat`（SSE，Bearer token）；本地 dev 因不同源自动改用 `http://101.201.51.220/social` 绝对地址。设置页可切回演示数据。
+- 登录 / 注册：显式上报 `client=web` 与本机 `localStorage` 稳定 `deviceId`；旧网页漏传时服务端按浏览器特征兜底，Web 登录不会被记成手机端。
+- 已对齐接口：`auth.login/register/logout/me/update/privacy/changePassword`、`chat.list/messages/send/read/flag/media/search/open/recall/react`、`group.create/members/add/leave/rename/announcement/kick/transfer/dismiss/discover/join`、`friend.list/requests/request/accept/reject/suggestions`、`user.profile/follow/block/unblock/blocks`、`feed.list/detail/like/favorite/comment(s)/commentLike/commentDelete/publish/delete/userPosts/favorites/liked`、`notify.*`、`omni.search/omni.hot`、`draft.save/list/delete`、`report.submit`、`media.upload`（申请 URL + PUT）。
+- 本轮（2026-12-12 补功能）新增：聊天消息右键/长按菜单（表情回应 `chat.react`、引用回复 `replyToId`、撤回 `chat.recall`、复制、举报 `report.submit`）、会话内搜索 `chat.search`、图片灯箱、群管理面板（改名/公告/邀请/踢人/转让/解散/退群）、通讯录建群与发现群聊（`group.discover`、`group.join`）、全局搜索真实化（`omni.search`/`omni.hot` 分页 + 热门词 + 推荐群）、帖子/评论举报与评论点赞删除、我的页动态/收藏/赞过/草稿走真实接口、发帖页「存草稿」与草稿续写、用户主页发消息（`chat.open`）/举报/拉黑、设置页隐私开关写回 `auth.privacy` + 修改密码 + 黑名单管理。
+- 已知限制：聊天页语音/视频通话、小程序容器未做；群「共享文件」只在演示模式展示；部分历史媒体 403 时气泡显示「图片不可见或已过期」；Web 端同一账号只允许 1 台设备登录（换新 profile 调试需复用原 `deviceId` 或先退出其他设备）。
+- 本轮（2026-12-12 社团 + 消息头部）新增：
+  - 社团模块：端点 `/web/clubs`、`/web/clubs/:clubId`，对应后端 26 个 `club.*` action（`club.list/get/create/join/leave/posts/members/update/requests/request.handle/member.role/member.remove/member.mute/transfer/dissolve/roles.update/post.pin/post.essence/post.remove/recruit.submit/activity.create/activity.list/activity.join/activity.leave/activity.cancel`），`feed.publish` 支持 `clubId`；建社要求已绑定学校（`school.bind`，30 天冷却），社团按学校可见；覆盖建社/招新申请/入社审批/自定义职称/成员管理（设职称、禁言、移出、转让）/活动发起与报名/社团内发帖/精华与置顶/解散二次确认。
+  - 线上演示数据：社团「夜跑俱乐部」`club_c3cf1015d446aada4c6b6f265a08a9a3`（郑州大学，体育类），含群聊 `conv_bb1ae8457ecd02c12a231c851be582c0`、活动 `clubact_df93792af8b067b6cbf424b49ad8b89b`（12-14 20:30 东操场）、社团帖 `post_1696e5201d8746035d428ef04fdef7f7`；测试账号 `webtest20261212` 仍绑定 `sch_zzu`。
+  - 消息列表头部重做：去掉常驻搜索框，标题行右侧放搜索与「+」，点搜索图标才展开搜索框（0.36s 高度/位移/透明度过渡 + 图标切换 + 品牌色高亮，Esc 收起并清空）；手机端把会话统计（`N 条未读 · M 个会话`）与搜索/新建按钮整块并进顶部标题栏（`AppShell` 的 `useMobileTopbar` 插槽），列表头只保留可展开搜索区与筛选行，顶栏不再重复显示全局搜索。
+  - 当前构建：`assets/index-CBfqPzq8.js`（528.31 kB / gzip 159.43 kB）、`assets/index-CKQO9C55.css`（110.98 kB / gzip 20.81 kB）。
+
+
 ## 7. 安全约定
 
 - 私钥只保存在本机固定路径，不提交到 Git，不粘贴到对话。
@@ -653,7 +791,24 @@ ssh -i ~/.ssh/aliyun-aaa.pem root@101.201.51.220 \
   - 收录 `/srv/pocketagent/shared/app/store/*.apk` 里的其他安装包；可选同名 sidecar（`xxx.apk.json`）提供 `name / packageName / icon / category / versionName / versionCode / notes`，缺省用文件名兜底。
   - 脚本自动算 `sha256` 与 `size`，App 下载后按 sha256 校验，不匹配会删除重下。
 - 发布规则：每次发布除 `versionCode` / `versionName` / `apkUrl` / `sha256` / `size` / `notes` 外，还要在 `latest.unsigned.json` 的 `history` 数组头部追加一条（versionCode、versionName、date、notes）。App「关于 → 更新历史」直接读取该字段；不追加的话用户看不到本次更新内容。发布完成后记得再跑一次 `gen-store.py`。
-- 当前线上版本：`1.1.143` / `versionCode 145`（新增「应用商店」：设置里可浏览云端安装包、带下载进度与 sha256 校验，下完直接调起系统安装器；未授权时跳转「未知应用安装」页，返回后自动继续安装；已装版本显示「打开」，商店版本更新时显示「更新」；服务端新增 `/srv/pocketagent/bin/gen-store.py` 生成 `store.json`，上架新包不用再发版；已上架测试包「原小助 2.2.26」）
+- 当前线上版本：`1.1.168` / `versionCode 170`（删除拍卖/竞价：发现页入口、校园拍卖页面、模型、仓库、ViewModel 与后端 auction action 全部移除，线上 `auction.list` 已返回 UNKNOWN_ACTION；修复群聊名称、群聊备注、添加好友等表单：ImFormDialog 与二级页补齐输入法底部安全区，键盘弹出时保存按钮不再出屏；添加朋友页改为整页滚动，搜索结果和我的二维码不再被底部裁掉）
+- 上一线上版本：`1.1.166` / `versionCode 168`（合规整改首批：新增完整隐私政策、用户协议与社区公约，注册同意记录版本号；身份认证提交前单独同意敏感信息，学生证照片审核通过 30 天后自动删除；AI 回复与机器人消息标注「内容由 AI 生成」；AI 聊天与伴侣机器人加入危机干预，命中自伤风险返回 12356 / 110 / 120；应用商店仅允许安装同签名首方 APK；校园集市服务端拦截违禁品类；设置新增未成年人模式并隐藏交易入口；境外 AI 端点需显式确认，平台网关默认只走境内端点）
+- 上一线上版本：`1.1.165` / `versionCode 167`（登录页支持记住账号密码：默认勾选，账号密码使用 Android Keystore AES-256-GCM 加密保存在本机，不落明文；登录页展示「本机登录过的账号」，点账号或「登录」即可一键登录，最多保存 8 个，可单独移除；不自动登录避免误登；同时发布网页端登录设备判定修复：Web 登录与注册上报 `client=web` 和浏览器设备 ID，旧网页漏传时服务端按浏览器特征兜底，登录设备管理不再把 Web 记成手机端）
+- 上一线上版本：`1.1.164` / `versionCode 166`（社团系统全量升级：新社团默认社长审批入社，支持直接加入/暂停加入；人数上限 20-2000 由社长设置；新增加入申请页、成员管理、禁言、移出、转让社长与输入社名解散；社团资料/公告/封面/标签/招新可配置；社团帖子支持置顶、精华、删除，精华 Tab 与社团相册上线；新增社团活动发布、报名、取消和开始前 30 分钟群内提醒；社团列表支持分类、关键词、我的社团分组和真实帖子数；后端新增 `club.get/update/requests/request.handle/members/member.mute/transfer/dissolve/post.pin/post.essence/post.remove/activity.*` 等 action，发布 `posts.essence` 与 `club_join_requests`、`club_activities` 迁移）
+- 上一线上版本：`1.1.163` / `versionCode 165`（多端登录设置与登录安全：账号可分别设置手机 / Web / 电脑 / 小程序允许同时在线的设备数 1-5 台；同设备重登替换旧会话，降低上限自动下线较旧设备；服务端记录每次登录 IP、端类型、设备与结果，新网络登录写站内提醒、多地登录标记风险、同 IP 失败过多临时限流；管理后台会话独立不占 Web 名额；同时包含更新清单签名/哈希校验、下载白名单、安装签名校验和食堂美食评分独立页面）
+- 上一线上版本：`1.1.161` / `versionCode 163`（食堂美食评分编辑从弹窗改为独立页面：独立顶栏、正文滚动和底部固定保存；返回、移除卡片与发帖草稿状态保持；“添加食堂”和“加一道菜”继续使用完整页面）
+- 上一线上版本：`1.1.160` / `versionCode 162`（管理后台安全审计：后台 API 同源校验、CSP 与禁止嵌入、API 禁止缓存、HTTPS 下 Cookie 自动 Secure、移除登录响应明文 token、CSV 公式注入防护、封禁管理员会话立即失效、证件/媒体白名单内联；新增跨站、Cookie、CSV、媒体类型与静态路径回归测试；同时包含 1.1.159 的食堂添加页面改造）
+- 上一线上版本：`1.1.159` / `versionCode 161`（校园食堂“添加食堂”从底部弹窗改为独立页面，支持完整返回栈；页面内编辑食堂名称、位置和楼层，创建成功自动回到食堂首页并刷新；小屏和键盘弹出时可正常滚动，不再出现按钮被遮挡）
+- 上一线上版本：`1.1.158` / `versionCode 160`（修复聊天“+”里红包、猜词、问卷、AI 帮写、定时发送、AA 记账、对时间、阅后即焚、抽签、共享清单、群管家等表单弹窗在小屏和键盘弹出时按钮出屏的问题，统一改为可滚动底部面板；全局 AlertDialog 底部按钮改为自动换行；聊天内容聚合页标签栏支持横向滚动；传统“+”面板图标改为等宽自适应）
+- 上一线上版本：`1.1.157` / `versionCode 159`（修复聊天“拍摄”点击闪退：先检查并申请相机权限，永久拒绝时引导去系统设置；拍摄取消或未生成照片时自动清理缓存并明确提示；聊天“+”面板的相册、拍摄、视频、文件、位置入口统一异常兜底并自动收起面板；位置权限永久拒绝时提供设置引导；AURA 更多面板补回小程序入口）
+- 上一线上版本：`1.1.156` / `versionCode 158`（注册按真实客户端 IP 限流，同一来源 10 分钟最多 10 次注册尝试；Argon2id 密码哈希最多 2 个并发，避免小内存服务器被批量登录/注册拖垮；远程图片下载增加 20MB 硬上限；保留 1.1.155 的多端未读校准、举报通知、评论频控索引和 1.1.154 的内容审核与可用性修复）
+- 上一线上版本：`1.1.152` / `versionCode 154`（内容审核扩展到个人资料、状态、时光胶囊、辩论、习惯、拍卖、悬赏、心愿墙、搭子、Citywalk、接龙、专栏、食堂与菜品点评、群介绍和标签；统一遵守设置中的审核开关；修复广场社团分区搜索按钮；全量核对 173 个 Android action 均有后端 handler）
+- 上一线上版本：`1.1.151` / `versionCode 153`（聊天正在输入、机器人世界、灵魂匹配、自习室、时光胶囊和拍卖等周期刷新在页面不可见时停止；服务端机器人气泡不再重复投递；会话列表与聊天头像显示在线绿点；我的动态、收藏和看一看中的作者、标签、活动、联系作者入口全部接通；校园集市发布和编辑补齐内容审核，并继续受设置中的审核开关控制）
+- 上一线上版本：`1.1.147` / `versionCode 149`（社团按学校隔离：本校社团只有同校同学能看到，其他学校不可浏览、不可加入；新增跨校社团合作交流，创建社团可选本校社团或跨校合作，跨校社团所有绑定学校的用户都能看到并加入；社团管理员部长及以上可直接删除社团内违规帖；社团名称、分类、招新宣言纳入违规词审核；成员与职务管理、社团职称编辑改为全屏页；移除调试用聊天详情 Mock 预览入口）
+- 上一线上版本：`1.1.146` / `versionCode 148`（跨校小组升级为校园社团：创建社团自动生成社团群聊，加入同步进群，社团帖子按 clubId 独立归属、不再混入普通广场，支持退出社团；新增默认职称社长 Lv.100 / 副社长 Lv.80 / 部长 Lv.60 / 干事 Lv.40 / 社员 Lv.10，社长可自定义职称名称与 20-90 等级，服务端按等级校验成员管理权限，支持调整成员职称与移除成员；新增内容审核，聊天、评论、发帖和编辑帖子前检查广告、诈骗、辱骂、低俗、违法和隐私违规词，设置 → 聊天与 AI → 安全与审核 可自行开关）
+- 上一线上版本：`1.1.145` / `versionCode 147`（广场性能优化：顶栏滚动进度改由顶栏内部订阅，滚动时不再重组整个 Pager 和帖子列表；公共广场与食堂页增加可见性门控，Pager 预组合时不再主动发请求；帖子图片、列表封面和小头像按显示尺寸解码，九宫格移除不必要的淡入图层与加载转圈；分类条只在溢出状态变化时重组，帖子模型标记为稳定以减少卡片无效重组）
+- 上一线上版本：`1.1.144` / `versionCode 146`（帖子图片默认按缩略图解码：九宫格 480px、单图与封面 720px；内存缓存改为按尺寸分键，缩略图与高清预览互不覆盖；限制并发解码并精确缩放到目标长边，修复九宫格采样过小导致的模糊；小尺寸聊天卡片、食堂缩略图、发帖选图同步降低解码尺寸；「认识新朋友」卡迁移到新的朋友页）
+- 上一线上版本：`1.1.143` / `versionCode 145`（新增「应用商店」：设置里可浏览云端安装包、带下载进度与 sha256 校验，下完直接调起系统安装器；未授权时跳转「未知应用安装」页，返回后自动继续安装；已装版本显示「打开」，商店版本更新时显示「更新」；服务端新增 `/srv/pocketagent/bin/gen-store.py` 生成 `store.json`，上架新包不用再发版；已上架测试包「原小助 2.2.26」）
 - 上一线上版本：`1.1.142` / `versionCode 144`（广场左右滑动优化：恢复预组合相邻一页，避免手指开始拖动时才创建整页长列表；视频卡片未点播放前不再创建 PlayerView；视频封面按内存淘汰、缩放到 720px 并限制 2 张并发抽帧；帖子视频统一只展示封面，不再内嵌播放器或提供播放入口；保留通讯录合并到消息页与顶部消息 / 通讯录切换）
 - 上一线上版本：`1.1.141` / `versionCode 143`（通讯录合并到消息页：底部导航收为「消息 / 广场 / 我的」三项；消息页顶部新增「消息 / 通讯录」双文字切换，点击即可互相切换；通讯录模式复用消息页容器，好友搜索、好友申请、下拉刷新与个人页通讯录入口保持可用；通讯录模式返回键先回到消息列表，不再直接退出）
 - 上一线上版本：`1.1.140` / `versionCode 142`（修复广场横向滑动卡顿：关闭相邻公共广场、食堂、精选等重页面预组合，避免一次组合三页长列表与媒体；精选按筛选条件复用结果，来回滑到精选不再自动请求；公共广场与食堂首页增加 5 分钟内存缓存，小组加载增加 2 分钟节流；保留侧栏点击修复与顶部 tab 指示条偏移修复）
@@ -775,3 +930,13 @@ ssh -i ~/.ssh/aliyun-aaa.pem root@101.201.51.220 \
 
 3. 客户端会校验 ECDSA P-256 签名，签名不匹配时拒绝本次更新。
 4. 当前仍是 HTTP 明文；拿到域名后应切 HTTPS。签名只保证清单未被篡改，不替代 TLS。
+
+## 按需下载的静态资源（models）
+
+证件照的抠图模型不打进 APK，放在服务器上按需下载：
+
+- 目录：`/srv/pocketagent/shared/models/`
+- 清单：`http://101.201.51.220/models/models.json`
+- 模型：`http://101.201.51.220/models/hivision_modnet.onnx`（25,888,609 字节）
+- nginx 已在 `sites-enabled/pocketagent` 加 `location /models/ { alias /srv/pocketagent/shared/models/; }`；静态文件支持 Range，客户端可以断点续传。
+- 换模型时同步改 `models.json` 的 `size` / `sha256`；客户端校验不通过会删掉半截文件重下。
