@@ -17,6 +17,8 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <exception>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -131,9 +133,7 @@ Java_com_pocketagent_app_imaging_raw_LibRawBridge_nativeVersion(JNIEnv *env, job
     return env->NewStringUTF(libraw_version());
 }
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_pocketagent_app_imaging_raw_LibRawBridge_nativeProbe(
-        JNIEnv *env, jobject, jstring jpath) {
+static jstring probeImpl(JNIEnv *env, jstring jpath) {
     if (!jpath) return env->NewStringUTF("{\"ok\":false,\"error\":\"路径为空\"}");
     const char *path = env->GetStringUTFChars(jpath, nullptr);
     if (!path) return env->NewStringUTF("{\"ok\":false,\"error\":\"路径无效\"}");
@@ -199,9 +199,24 @@ Java_com_pocketagent_app_imaging_raw_LibRawBridge_nativeProbe(
     return env->NewStringUTF(json.c_str());
 }
 
-extern "C" JNIEXPORT jobject JNICALL
-Java_com_pocketagent_app_imaging_raw_LibRawBridge_nativeDecode(
-        JNIEnv *env, jobject, jstring jpath, jint maxEdge, jint quality) {
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pocketagent_app_imaging_raw_LibRawBridge_nativeProbe(
+        JNIEnv *env, jobject, jstring jpath) {
+    try {
+        return probeImpl(env, jpath);
+    } catch (const std::bad_alloc &) {
+        setError("内存不足");
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"内存不足\"}");
+    } catch (const std::exception &e) {
+        setError(e.what());
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"探测失败\"}");
+    } catch (...) {
+        setError("探测时发生未知错误");
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"探测失败\"}");
+    }
+}
+
+static jobject decodeImpl(JNIEnv *env, jstring jpath, jint maxEdge, jint quality) {
     if (!jpath) {
         setError("路径为空");
         return nullptr;
@@ -223,8 +238,9 @@ Java_com_pocketagent_app_imaging_raw_LibRawBridge_nativeDecode(
     auto &P = raw.imgdata.params;
     const long long pixels =
             (long long) raw.imgdata.sizes.iwidth * (long long) raw.imgdata.sizes.iheight;
-    // 超过 2500 万像素先按半尺寸解（Bayer 两两合并），耗时和内存都省一半。
-    if (pixels > 25000000LL) P.half_size = 1;
+    // LibRaw 的中间缓冲是每像素 4 个 ushort（8 字节），像素数一上去就是几百 MB
+    // native 内存；4000 万像素以上先半尺寸解，避免低内存机型被系统直接杀进程。
+    if (pixels > 40000000LL) P.half_size = 1;
 
     P.output_bps = 8;
     P.output_color = 1;      // sRGB
@@ -331,4 +347,23 @@ Java_com_pocketagent_app_imaging_raw_LibRawBridge_nativeDecode(
     raw.dcraw_clear_mem(image);
     g_lastError.clear();
     return bitmap;
+}
+
+// 解码会 malloc 几百 MB，低内存机型上 new 抛 bad_alloc 很常见；
+// 不接住就是 SIGABRT 整进程崩溃，接住至少能回给 Kotlin 一句人话。
+extern "C" JNIEXPORT jobject JNICALL
+Java_com_pocketagent_app_imaging_raw_LibRawBridge_nativeDecode(
+        JNIEnv *env, jobject, jstring jpath, jint maxEdge, jint quality) {
+    try {
+        return decodeImpl(env, jpath, maxEdge, quality);
+    } catch (const std::bad_alloc &) {
+        setError("内存不足，这张图太大，换个文件或降低导出尺寸");
+        return nullptr;
+    } catch (const std::exception &e) {
+        setError(e.what());
+        return nullptr;
+    } catch (...) {
+        setError("解码时发生未知错误");
+        return nullptr;
+    }
 }

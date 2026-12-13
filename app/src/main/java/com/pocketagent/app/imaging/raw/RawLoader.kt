@@ -80,6 +80,37 @@ internal object RawLoader {
         }
     }
 
+    /**
+     * 只解码、不统计，给导出用。
+     *
+     * 导出走的是同一套解压路径，只是 [maxEdge] 放大到 4096；
+     * 顺手跳过直方图，能省掉一份几十兆的 IntArray。
+     */
+    fun decodeFull(
+        context: Context,
+        uri: Uri,
+        fileName: String,
+        maxEdge: Int = 4096,
+    ): Bitmap {
+        val extension = fileName.substringAfterLast('.', "").lowercase()
+        if (extension in dngExtensions) {
+            val attempt = runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("文件读不出来")
+                val dng = DngFile.load(bytes)
+                if (!dng.info.compressionSupported) {
+                    error("${dng.info.compressionLabel()} 压缩的 DNG，内置解码不支持")
+                }
+                DngDecoder.decode(dng, maxEdge).bitmap
+            }
+            attempt.getOrNull()?.let { return it }
+        }
+        if (!LibRawBridge.available) error("原生库没有加载成功，无法解码这个文件")
+        return withLocalPath(context, uri) { path ->
+            LibRawBridge.decode(path, maxEdge, quality = 3)
+        }
+    }
+
     /** 直方图统计直接吃解码后的 Bitmap，保证屏幕上的图和直方图是同一份数据。 */
     private fun statsOf(bitmap: Bitmap): RawStats {
         val width = bitmap.width
