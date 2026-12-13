@@ -9,17 +9,25 @@ plugins {
 android {
     namespace = "com.pocketagent.app"
     compileSdk = 35
+    ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId = "com.pocketagent.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 172
-        versionName = "1.1.170"
+        versionCode = 175
+        versionName = "1.1.173"
 
         // 只打真机 ABI：ONNX Runtime 每多一个 ABI 就多十几 MB 原生库。
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+
+        externalNativeBuild {
+            cmake {
+                cppFlags += listOf("-std=c++17", "-fexceptions", "-frtti")
+                arguments += listOf("-DANDROID_STL=c++_static")
+            }
         }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -57,6 +65,14 @@ android {
         unitTests.all {
             it.jvmArgs("-Xmx1024m", "-XX:+UseSerialGC", "-Dfile.encoding=UTF-8")
             it.maxParallelForks = 1
+        }
+    }
+
+    // RAW 相机原包解码：app/src/main/cpp 里编 LibRaw 成 librawbridge.so
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 }

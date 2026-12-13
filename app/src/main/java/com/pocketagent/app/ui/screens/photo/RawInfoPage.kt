@@ -45,12 +45,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pocketagent.app.imaging.raw.DngDecoder
-import com.pocketagent.app.imaging.raw.DngFile
-import com.pocketagent.app.imaging.raw.DngInfo
 import com.pocketagent.app.imaging.raw.RawDecodeResult
+import com.pocketagent.app.imaging.raw.RawLoader
+import com.pocketagent.app.imaging.raw.RawMeta
 import com.pocketagent.app.imaging.raw.RawStats
 import com.pocketagent.app.imaging.raw.contrastApprox
+import com.pocketagent.app.imaging.raw.formatBytes
+import com.pocketagent.app.imaging.raw.formatDateTime
+import com.pocketagent.app.imaging.raw.formatExposure
+import com.pocketagent.app.imaging.raw.trimNumber
 import com.pocketagent.app.ui.components.ImColors
 import com.pocketagent.app.ui.screens.im.ImPageScaffold
 import kotlinx.coroutines.Dispatchers
@@ -59,10 +62,10 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
- * RAW 信息页：读 DNG → 去马赛克 → 展示拍摄参数、亮度/通道/色相分布。
+ * RAW 信息页：读 RAW → 去马赛克 → 展示拍摄参数、亮度/通道/色相分布。
  *
- * 解码只做到「能看、能统计」，不做影调。统计和预览用的是同一批采样点，
- * 所以直方图反映的就是屏幕上那张图。
+ * 解码器由 [RawLoader] 挑：DNG 走内置实现，CR2/NEF/ARW 这类厂商原包走 LibRaw。
+ * 只做「能看、能统计」，不做影调；统计和预览用的是同一张图。
  */
 @Composable
 internal fun RawInfoPage(onBack: () -> Unit) {
@@ -70,7 +73,7 @@ internal fun RawInfoPage(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     var fileName by remember { mutableStateOf("") }
-    var info by remember { mutableStateOf<DngInfo?>(null) }
+    var meta by remember { mutableStateOf<RawMeta?>(null) }
     var result by remember { mutableStateOf<RawDecodeResult?>(null) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -86,21 +89,18 @@ internal fun RawInfoPage(onBack: () -> Unit) {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
                     val name = queryFileName(context, uri)
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: error("文件读不出来")
-                    val dng = DngFile.load(bytes)
-                    val decoded = DngDecoder.decode(dng, maxEdge = 2048)
-                    Triple(name, dng.info, decoded)
+                    name to RawLoader.load(context, uri, name, maxEdge = 2048)
                 }
             }
             loading = false
-            outcome.onSuccess { (name, meta, decoded) ->
+            outcome.onSuccess { (name, loaded) ->
                 fileName = name
-                info = meta
-                result = decoded
-                bitmap = decoded.bitmap
+                meta = loaded.meta
+                result = loaded.decode
+                bitmap = loaded.decode.bitmap
             }.onFailure {
                 error = it.message ?: "解析失败"
+                meta = null
             }
         }
     }
@@ -131,7 +131,7 @@ internal fun RawInfoPage(onBack: () -> Unit) {
                         color = ImColors.green
                     )
                     Spacer(Modifier.width(10.dp))
-                    Text("正在解码 RAW，几十兆的图要几秒…", color = ImColors.textSub, fontSize = 12.sp)
+                    Text("正在解码 RAW，相机原包要几秒…", color = ImColors.textSub, fontSize = 12.sp)
                 }
                 error != null -> Box(
                     modifier = Modifier
@@ -142,15 +142,15 @@ internal fun RawInfoPage(onBack: () -> Unit) {
                 ) {
                     Text(error ?: "", color = ImColors.text, fontSize = 12.sp)
                 }
-                result != null && info != null -> RawContent(
+                result != null && meta != null -> RawContent(
                     fileName = fileName,
-                    info = info!!,
+                    meta = meta!!,
                     result = result!!,
                     bitmap = bitmap
                 )
                 else -> Text(
-                    "手机专业模式拍的 DNG、Adobe DNG Converter 转出来的都行。\n" +
-                        "暂时支持未压缩和 Deflate 压缩，CR2/NEF 这类相机原包还不行。",
+                    "支持 DNG，以及佳能 CR2/CR3、尼康 NEF、索尼 ARW、富士 RAF、" +
+                        "奥林巴斯 ORF、松下 RW2、宾得 PEF 等相机原包。",
                     color = ImColors.textMuted,
                     fontSize = 12.sp
                 )
@@ -163,7 +163,7 @@ internal fun RawInfoPage(onBack: () -> Unit) {
 @Composable
 private fun RawContent(
     fileName: String,
-    info: DngInfo,
+    meta: RawMeta,
     result: RawDecodeResult,
     bitmap: Bitmap?
 ) {
@@ -181,7 +181,8 @@ private fun RawContent(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "预览 ${result.sampledWidth}×${result.sampledHeight}（1/${result.step} 抽样）· 解码 ${result.elapsedMs} ms",
+                "预览 ${result.sampledWidth}×${result.sampledHeight}（1/${result.step} 尺寸）" +
+                    " · 解码 ${result.elapsedMs} ms · ${meta.engine}",
                 color = ImColors.textMuted,
                 fontSize = 10.sp
             )
@@ -189,28 +190,30 @@ private fun RawContent(
 
         Section("文件")
         MetaRow("文件名", fileName.ifBlank { "—" })
-        MetaRow("大小", formatBytes(info.fileSize))
-        MetaRow("尺寸", "${info.width} × ${info.height}")
-        MetaRow("像素", String.format("%.1f MP", info.megapixels))
-        MetaRow("位深", "${info.bitsPerSample} bit")
-        MetaRow("通道", if (info.samplesPerPixel == 1) "1（Bayer CFA）" else "${info.samplesPerPixel}")
-        MetaRow("CFA", info.cfaLabel)
-        MetaRow("压缩", info.compressionLabel())
-        MetaRow("数据块", "${info.tileCount} 段")
-        MetaRow("内嵌缩略图", if (info.hasThumbnail) "有" else "无")
+        MetaRow("大小", if (meta.fileSize > 0) formatBytes(meta.fileSize) else "—")
+        MetaRow("格式", meta.format)
+        MetaRow("解码引擎", meta.engine)
+        MetaRow("尺寸", "${meta.width} × ${meta.height}")
+        MetaRow("像素", String.format("%.1f MP", meta.megapixels))
+        MetaRow("位深", meta.bitsLabel)
+        MetaRow("通道", meta.channels)
+        MetaRow("CFA", meta.cfa)
+        MetaRow("压缩", meta.compression)
+        MetaRow("数据块", meta.dataBlocks)
+        MetaRow("内嵌缩略图", if (meta.hasThumbnail) "有" else "无")
 
         Section("拍摄")
-        MetaRow("相机", listOf(info.make, info.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "—" })
-        MetaRow("镜头", info.lensModel.ifBlank { "—" })
-        MetaRow("软件", info.software.ifBlank { "—" })
-        MetaRow("时间", formatDateTime(info.dateTime))
-        MetaRow("ISO", if (info.iso > 0) info.iso.toString() else "—")
-        MetaRow("快门", formatExposure(info.exposureSeconds))
-        MetaRow("光圈", if (info.fNumber > 0) "f/${trimNumber(info.fNumber)}" else "—")
-        MetaRow("焦距", if (info.focalLengthMm > 0) "${trimNumber(info.focalLengthMm)} mm" else "—")
-        MetaRow("白平衡", formatNeutral(info.asShotNeutral))
-        MetaRow("黑电平", trimNumber(info.blackLevel))
-        MetaRow("白电平", info.whiteLevel.toString())
+        MetaRow("相机", meta.cameraLabel)
+        MetaRow("镜头", meta.lens.ifBlank { "—" })
+        MetaRow("软件", meta.software.ifBlank { "—" })
+        MetaRow("时间", formatDateTime(meta.dateTime))
+        MetaRow("ISO", if (meta.iso > 0) meta.iso.toString() else "—")
+        MetaRow("快门", formatExposure(meta.exposureSeconds))
+        MetaRow("光圈", if (meta.fNumber > 0) "f/${trimNumber(meta.fNumber)}" else "—")
+        MetaRow("焦距", if (meta.focalLengthMm > 0) "${trimNumber(meta.focalLengthMm)} mm" else "—")
+        MetaRow("白平衡", meta.whiteBalance)
+        MetaRow("黑电平", meta.blackLevel)
+        MetaRow("白电平", meta.whiteLevel)
 
         Section("亮度分布")
         HistogramCard(
@@ -355,8 +358,6 @@ private fun PillAction(text: String, onClick: () -> Unit) {
     )
 }
 
-// ── 格式化 ────────────────────────────────────────────────
-
 private fun queryFileName(context: Context, uri: Uri): String {
     return runCatching {
         context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -364,38 +365,4 @@ private fun queryFileName(context: Context, uri: Uri): String {
             if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else ""
         } ?: uri.lastPathSegment.orEmpty()
     }.getOrDefault(uri.lastPathSegment.orEmpty())
-}
-
-private fun formatBytes(bytes: Long): String = when {
-    bytes >= 1024L * 1024 * 1024 -> String.format("%.2f GB", bytes / 1024.0 / 1024 / 1024)
-    bytes >= 1024L * 1024 -> String.format("%.1f MB", bytes / 1024.0 / 1024)
-    bytes >= 1024 -> String.format("%.0f KB", bytes / 1024.0)
-    else -> "$bytes B"
-}
-
-private fun formatDateTime(raw: String): String {
-    if (raw.isBlank()) return "—"
-    // TIFF 的格式是 2026:12:13 14:05:00，前两个冒号换成日期分隔符更好读。
-    val parts = raw.trim().split(" ")
-    val date = parts.getOrNull(0)?.replace(':', '-') ?: raw
-    val time = parts.getOrNull(1) ?: ""
-    return if (time.isBlank()) date else "$date $time"
-}
-
-private fun formatExposure(seconds: Double): String = when {
-    seconds <= 0.0 -> "—"
-    seconds >= 1.0 -> "${trimNumber(seconds)} s"
-    else -> "1/${(1.0 / seconds).roundToInt()} s"
-}
-
-private fun trimNumber(value: Double): String {
-    if (value == value.toLong().toDouble()) return value.toLong().toString()
-    return String.format("%.2f", value).trimEnd('0').trimEnd('.')
-}
-
-private fun formatNeutral(neutral: DoubleArray?): String {
-    if (neutral == null || neutral.size < 3) return "未记录"
-    val gains = neutral.map { if (it > 0) 1.0 / it else 1.0 }
-    val g = gains[1].coerceAtLeast(1e-6)
-    return "R %.2f / G %.2f / B %.2f".format(gains[0] / g, 1.0, gains[2] / g)
 }
