@@ -8500,6 +8500,9 @@ internal fun SettingsPage(
     var pullStyle by remember { mutableStateOf(initialPullStyle) }
     var settingsQuery by remember { mutableStateOf("") }
     var settingsPanel by remember { mutableStateOf<SettingsPanel?>(null) }
+    // RAW 信息页「转入修图」时携带的源文件，避免用户二次选图。
+    var photoEditorSeed by remember { mutableStateOf<android.net.Uri?>(null) }
+    var photoEditorSeedRaw by remember { mutableStateOf(false) }
     val profileStyle by ProfileStyleStore.style.collectAsState()
     var showProfileStyleDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { ProfileStyleStore.init(context) }
@@ -9391,13 +9394,24 @@ internal fun SettingsPage(
                 onBack = { settingsPanel = null }
             )
             SettingsPanel.PHOTO_EDITOR -> com.pocketagent.app.ui.screens.photo.PhotoEditorPage(
-                onBack = { settingsPanel = null }
+                onBack = {
+                    settingsPanel = null
+                    photoEditorSeed = null
+                    photoEditorSeedRaw = false
+                },
+                initialUri = photoEditorSeed,
+                initialRaw = photoEditorSeedRaw
             )
             SettingsPanel.ID_PHOTO -> com.pocketagent.app.ui.screens.photo.IdPhotoPage(
                 onBack = { settingsPanel = null }
             )
             SettingsPanel.RAW_INFO -> com.pocketagent.app.ui.screens.photo.RawInfoPage(
-                onBack = { settingsPanel = null }
+                onBack = { settingsPanel = null },
+                onOpenEditor = { uri ->
+                    photoEditorSeed = uri
+                    photoEditorSeedRaw = true
+                    settingsPanel = SettingsPanel.PHOTO_EDITOR
+                }
             )
             SettingsPanel.ABOUT -> AboutPocketAgentPanel(
                 version = version,

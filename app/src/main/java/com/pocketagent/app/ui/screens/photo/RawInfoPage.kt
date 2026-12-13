@@ -60,6 +60,7 @@ import com.pocketagent.app.imaging.raw.RawAiAnalyzer
 import com.pocketagent.app.imaging.raw.RawDecodeResult
 import com.pocketagent.app.imaging.raw.RawLoader
 import com.pocketagent.app.imaging.raw.RawMeta
+import com.pocketagent.app.ui.screens.media.MediaPickerPage
 import com.pocketagent.app.imaging.raw.RawStats
 import com.pocketagent.app.imaging.raw.contrastApprox
 import com.pocketagent.app.imaging.raw.formatBytes
@@ -81,7 +82,7 @@ import kotlin.math.roundToInt
  * 预览交给 GPU（零成本实时），导出在 CPU 上按同一张矩阵重画，所以所见即所得。
  */
 @Composable
-internal fun RawInfoPage(onBack: () -> Unit) {
+internal fun RawInfoPage(onBack: () -> Unit, onOpenEditor: ((Uri) -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -120,8 +121,7 @@ internal fun RawInfoPage(onBack: () -> Unit) {
     }
     val isNeutral = exposure == 0f && contrast == 0f && saturation == 1f && temperature == 0f
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun loadUri(uri: Uri) {
         loading = true
         error = null
         exportNote = null
@@ -158,6 +158,25 @@ internal fun RawInfoPage(onBack: () -> Unit) {
         }
     }
 
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) loadUri(uri)
+    }
+
+    var showMediaPicker by remember { mutableStateOf(false) }
+
+    if (showMediaPicker) {
+        MediaPickerPage(
+            onBack = { showMediaPicker = false },
+            rawOnly = true,
+            title = "选择 RAW",
+            onPicked = { item ->
+                showMediaPicker = false
+                loadUri(item.uri)
+            }
+        )
+        return
+    }
+
     ImPageScaffold(title = "RAW 信息", onBack = onBack) {
         Column(
             modifier = Modifier
@@ -169,8 +188,14 @@ internal fun RawInfoPage(onBack: () -> Unit) {
                 PillAction("选择 RAW 文件") {
                     runCatching { picker.launch(arrayOf("*/*")) }
                 }
+                PillAction("从媒体库选") { showMediaPicker = true }
                 if (result != null) {
                     PillAction("换一张") { runCatching { picker.launch(arrayOf("*/*")) } }
+                }
+                if (result != null && onOpenEditor != null) {
+                    PillAction("转入修图") {
+                        sourceUri?.let(onOpenEditor)
+                    }
                 }
                 if (result != null) {
                     PillAction(
