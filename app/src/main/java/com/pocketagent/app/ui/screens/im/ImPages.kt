@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.pocketagent.app.ui.screens.im
 
 import android.Manifest
@@ -61,6 +63,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
@@ -2334,7 +2337,10 @@ internal fun EditProfilePage(
                     .background(ImColors.surface)
                     .padding(16.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     (0..7).forEach { index ->
                         Box(
                             modifier = Modifier
@@ -3905,7 +3911,7 @@ private fun PostComposerTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .height(56.dp)
+                .heightIn(min = 56.dp)
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -5612,7 +5618,7 @@ internal fun PostDetailPage(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(40.dp)
+                                    .heightIn(min = 40.dp)
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(SquareColors.inputFill)
                                     .clickable { inputFocus.requestFocus() }
@@ -7827,11 +7833,16 @@ internal fun GroupListPage(
                 Spacer(Modifier.height(6.dp))
                 Text("选几个好友，或输入群口令加入", color = ImColors.textMuted, fontSize = 12.sp)
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(modifier = Modifier.width(120.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
                         ImPrimaryButton(text = "发起群聊", onClick = onCreateGroup)
                     }
-                    Box(modifier = Modifier.width(120.dp)) {
+                    Box(modifier = Modifier.weight(1f)) {
                         ImPrimaryButton(text = "口令进群") { joinDialogOpen = true }
                     }
                 }
@@ -8412,6 +8423,7 @@ private enum class SettingsPanel {
     PHOTO_FRAME,
     PHOTO_EDITOR,
     ID_PHOTO,
+    RAW_INFO,
     ABOUT,
     UPDATE_HISTORY,
     SESSION_POLICY
@@ -8662,6 +8674,7 @@ internal fun SettingsPage(
         add(SettingsSearchEntry("应用商店", "下载并安装云端提供的安装包") { settingsPanel = SettingsPanel.STORE })
         add(SettingsSearchEntry("图片工具", "加边框、圆角、模糊背景、水印") { settingsPanel = SettingsPanel.PHOTO_FRAME })
         add(SettingsSearchEntry("证件照", "一寸二寸、自动对齐、换底色、排版打印") { settingsPanel = SettingsPanel.ID_PHOTO })
+        add(SettingsSearchEntry("RAW 信息", "读 DNG、拍摄参数、亮度与色彩分布") { settingsPanel = SettingsPanel.RAW_INFO })
         add(SettingsSearchEntry("手机远程连接", "用电脑网页控制这台手机") { onOpenRemoteControl() })
     }
     val normalizedQuery = settingsQuery.trim()
@@ -8860,7 +8873,13 @@ internal fun SettingsPage(
                                     title = "证件照",
                                     subtitle = "一寸二寸、自动对齐人脸、换底色、排版打印",
                                     tint = Color(0xFF2F7DF6)
-                                ) { settingsPanel = SettingsPanel.ID_PHOTO }
+                                ) { settingsPanel = SettingsPanel.ID_PHOTO },
+                                SettingsHubEntry(
+                                    icon = Icons.Outlined.Analytics,
+                                    title = "RAW 信息",
+                                    subtitle = "读 DNG、看拍摄参数、亮度和色彩分布",
+                                    tint = Color(0xFF0F766E)
+                                ) { settingsPanel = SettingsPanel.RAW_INFO }
                             )
                         )
                     }
@@ -9181,6 +9200,11 @@ internal fun SettingsPage(
                         }
                     }
                     val glassConfig by AuraGlassStore.config.collectAsState()
+                    val dockStyle by com.pocketagent.app.ui.aura.AuraDockStyleStore.style.collectAsState()
+                    com.pocketagent.app.ui.aura.AuraDockStyleCard(
+                        current = dockStyle,
+                        onSelect = { com.pocketagent.app.ui.aura.AuraDockStyleStore.set(context, it) }
+                    )
                     AuraGlassSettingsCard(
                         config = glassConfig,
                         onUpdate = { AuraGlassStore.set(context, it) }
@@ -9372,6 +9396,9 @@ internal fun SettingsPage(
             SettingsPanel.ID_PHOTO -> com.pocketagent.app.ui.screens.photo.IdPhotoPage(
                 onBack = { settingsPanel = null }
             )
+            SettingsPanel.RAW_INFO -> com.pocketagent.app.ui.screens.photo.RawInfoPage(
+                onBack = { settingsPanel = null }
+            )
             SettingsPanel.ABOUT -> AboutPocketAgentPanel(
                 version = version,
                 checkingUpdate = checkingUpdate,
@@ -9498,6 +9525,16 @@ internal fun SettingsPage(
                 UiStyleSwitcherCard(
                     current = LocalUiStyle.current,
                     onSelect = { UiStyleStore.set(context, it) },
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+            }
+
+            item(key = "dock_style") {
+                val dockStyle by com.pocketagent.app.ui.aura.AuraDockStyleStore.style.collectAsState()
+                Spacer(Modifier.height(10.dp))
+                com.pocketagent.app.ui.aura.AuraDockStyleCard(
+                    current = dockStyle,
+                    onSelect = { com.pocketagent.app.ui.aura.AuraDockStyleStore.set(context, it) },
                     modifier = Modifier.padding(horizontal = 12.dp)
                 )
             }
