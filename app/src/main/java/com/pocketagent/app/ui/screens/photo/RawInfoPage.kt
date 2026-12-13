@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pocketagent.app.imaging.core.PhotoExporter
+import com.pocketagent.app.imaging.raw.RawAiAnalyzer
 import com.pocketagent.app.imaging.raw.RawDecodeResult
 import com.pocketagent.app.imaging.raw.RawLoader
 import com.pocketagent.app.imaging.raw.RawMeta
@@ -98,6 +99,10 @@ internal fun RawInfoPage(onBack: () -> Unit) {
     var exporting by remember { mutableStateOf(false) }
     var exportNote by remember { mutableStateOf<String?>(null) }
 
+    var aiText by remember { mutableStateOf<String?>(null) }
+    var aiLoading by remember { mutableStateOf(false) }
+    var aiError by remember { mutableStateOf<String?>(null) }
+
     val matrix = remember(exposure, contrast, saturation, temperature) {
         buildColorMatrix(exposure, contrast, saturation, temperature)
     }
@@ -108,6 +113,8 @@ internal fun RawInfoPage(onBack: () -> Unit) {
         loading = true
         error = null
         exportNote = null
+        aiText = null
+        aiError = null
         result = null
         bitmap = null
         scope.launch {
@@ -257,6 +264,43 @@ internal fun RawInfoPage(onBack: () -> Unit) {
                         }
                     )
 
+                    AiPanel(
+                        text = aiText,
+                        loading = aiLoading,
+                        error = aiError,
+                        onAnalyze = {
+                            val source = bitmap
+                            aiLoading = true
+                            aiError = null
+                            scope.launch {
+                                val outcome = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val shot = when {
+                                            source == null -> null
+                                            isNeutral -> source
+                                            else -> renderWithMatrix(source, matrix)
+                                        }
+                                        RawAiAnalyzer.analyze(
+                                            context = context,
+                                            meta = info,
+                                            stats = decoded.stats,
+                                            adjustments = RawAiAnalyzer.Adjustments(
+                                                exposureEv = exposure,
+                                                contrast = contrast,
+                                                saturation = saturation,
+                                                temperature = temperature,
+                                            ),
+                                            preview = shot
+                                        )
+                                    }
+                                }
+                                aiLoading = false
+                                outcome.onSuccess { aiText = it }
+                                    .onFailure { aiError = it.message ?: "分析失败" }
+                            }
+                        }
+                    )
+
                     RawContent(meta = info, result = decoded, fileName = fileName)
                     }
                 }
@@ -342,6 +386,75 @@ private fun AdjustPanel(
             },
             onChange = onTemperature
         )
+    }
+}
+
+@Composable
+private fun AiPanel(
+    text: String?,
+    loading: Boolean,
+    error: String?,
+    onAnalyze: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(ImColors.surface)
+            .padding(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "AI 分析",
+                    color = ImColors.text,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "把拍摄参数和直方图发给当前模型，看它怎么判这张片",
+                    color = ImColors.textMuted,
+                    fontSize = 10.sp
+                )
+            }
+            Text(
+                text = if (text == null) "开始" else "重新分析",
+                color = if (loading) ImColors.textMuted else ImColors.green,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(enabled = !loading, onClick = onAnalyze)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+
+        if (loading) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.width(14.dp).height(14.dp),
+                    strokeWidth = 2.dp,
+                    color = ImColors.green
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("模型正在读数据…", color = ImColors.textMuted, fontSize = 11.sp)
+            }
+        }
+
+        error?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = Color(0xFFE5534B), fontSize = 11.sp)
+        }
+
+        text?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = ImColors.text, fontSize = 12.sp)
+        }
     }
 }
 
